@@ -27,6 +27,31 @@ impl Drop for OwnIndex {
     }
 }
 
+pub(super) struct OwnGitDir {
+    path: PathBuf,
+    index: OwnIndex,
+}
+
+impl OwnGitDir {
+    pub(super) fn index(&self) -> &OwnIndex {
+        &self.index
+    }
+
+    pub(super) fn env<'a>(&'a self, worktree: &'a Path) -> [(&'static str, &'a OsStr); 3] {
+        [
+            ("GIT_DIR", self.path.as_os_str()),
+            ("GIT_WORK_TREE", worktree.as_os_str()),
+            ("GIT_INDEX_FILE", self.index.path.as_os_str()),
+        ]
+    }
+}
+
+impl Drop for OwnGitDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
 pub(super) struct IndexLock {
     real: PathBuf,
     lock: PathBuf,
@@ -68,25 +93,61 @@ impl Drop for IndexLock {
     }
 }
 
+fn fresh_name() -> String {
+    format!(
+        "{}-{}",
+        std::process::id(),
+        SERIAL.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 impl Git {
     pub(super) fn empty_index(&self) -> Result<OwnIndex> {
         let dir = self.project.join(".x100/index");
         fs::create_dir_all(&dir).map_err(io(&dir))?;
         Ok(OwnIndex {
-            path: dir.join(format!(
-                "{}-{}",
-                std::process::id(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            )),
+            path: dir.join(fresh_name()),
         })
     }
 
-    pub(super) fn stage(&self, worktree: &Path) -> Result<OwnIndex> {
+    fn copied_index(&self, worktree: &Path) -> Result<OwnIndex> {
         let index = self.empty_index()?;
         let real = index_of(worktree)?;
-        if fs::symlink_metadata(&real).is_ok_and(|m| m.is_file()) {
-            fs::copy(&real, &index.path).map_err(io(&index.path))?;
+        let Ok(meta) = fs::symlink_metadata(&real) else {
+            return Ok(index);
+        };
+        if !meta.is_file() {
+            return Ok(index);
         }
+        fs::copy(&real, &index.path).map_err(io(&index.path))?;
+        let copy = fs::File::options()
+            .write(true)
+            .open(&index.path)
+            .map_err(io(&index.path))?;
+        let written = meta.modified().map_err(io(&real))?;
+        copy.set_modified(written).map_err(io(&index.path))?;
+        Ok(index)
+    }
+
+    pub(super) fn own_git_dir(&self, worktree: &Path, head: &str) -> Result<OwnGitDir> {
+        let common = out(
+            &self.project,
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            &[],
+        )?;
+        let index = self.copied_index(worktree)?;
+        let path = self.project.join(".x100/merge").join(fresh_name());
+        fs::create_dir_all(&path).map_err(io(&path))?;
+        let own = OwnGitDir { path, index };
+        for (name, body) in [("commondir", common), ("HEAD", format!("ref: {head}"))] {
+            let at = own.path.join(name);
+            fs::write(&at, format!("{body}\n")).map_err(io(&at))?;
+        }
+        Ok(own)
+    }
+
+    pub(super) fn stage(&self, worktree: &Path) -> Result<OwnIndex> {
+        let index = self.copied_index(worktree)?;
         let nested = nested_repositories(worktree, &index)?;
         let names: Vec<u8> = nested
             .keys()
@@ -109,12 +170,12 @@ impl Git {
 }
 
 fn index_of(worktree: &Path) -> Result<PathBuf> {
-    let gitdir = out(
+    out(
         worktree,
-        ["rev-parse", "--path-format=absolute", "--git-dir"],
+        ["rev-parse", "--path-format=absolute", "--git-path", "index"],
         &[],
-    )?;
-    Ok(PathBuf::from(gitdir).join("index"))
+    )
+    .map(PathBuf::from)
 }
 
 fn nested_repositories(worktree: &Path, index: &OwnIndex) -> Result<BTreeMap<Vec<u8>, String>> {

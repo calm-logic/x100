@@ -21,7 +21,7 @@ use crate::error::{Error, Result, io};
 
 pub use blob::Entry;
 pub use branch::MergeOutcome;
-pub use private::{Private, Synced};
+pub use private::{Layout, Private, Synced};
 pub use review::{CredentialFiles, DiffPage, Landed, Prepared};
 pub use snapshot::{Change, ChangeKind, Diff, Undone};
 
@@ -285,6 +285,13 @@ where
     for (k, v) in IDENTITY {
         c.env(k, v);
     }
+    if dir.is_absolute()
+        && let Some(view) = private::in_place_view(dir)
+    {
+        for (k, v) in view {
+            c.env(k, v);
+        }
+    }
     for (k, v) in env {
         c.env(k, v);
     }
@@ -435,8 +442,8 @@ fn add_all(dir: &Path, env: &[(&str, &OsStr)]) -> Result<()> {
     run(dir, &args, env).map(drop)
 }
 
-fn unmerged(dir: &Path) -> Result<Vec<String>> {
-    let listed = run(dir, ["ls-files", "-u", "-z"], &[])?.stdout;
+fn unmerged(dir: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<String>> {
+    let listed = run(dir, ["ls-files", "-u", "-z"], env)?.stdout;
     let mut files: Vec<String> = listed
         .split(|b| *b == 0)
         .filter_map(|e| e.splitn(2, |b| *b == b'\t').nth(1))

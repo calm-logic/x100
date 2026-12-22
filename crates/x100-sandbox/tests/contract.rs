@@ -32,6 +32,30 @@ on_both!(
     a_path_under_tmp_leaves_nothing_behind,
     a_served_port_is_reachable_on_the_hosts_loopback_only,
     the_network_is_there_only_when_asked_for,
+    a_hidden_path_is_not_there_inside,
+);
+
+on_seatbelt!(
+    contained,
+    sandboxes_are_apart,
+    terminal_reaches_inside,
+    host_reaches_a_socket_inside,
+    a_path_under_tmp_leaves_nothing_behind,
+    a_sandbox_with_no_proxy_has_no_way_out,
+    real_harnesses_start,
+    a_hidden_path_is_not_there_inside,
+    git_commits_inside_and_merges_outside,
+    a_reviewer_reads_its_workers_reported_commit_inside,
+    an_agent_commits_under_a_name_of_its_own,
+    a_ref_pack_on_the_host_leaves_commits_inside_working,
+    everyday_git_that_writes_refs_works_inside,
+    git_in_place_cannot_touch_the_repository_or_its_own_settings,
+    nothing_planted_inside_runs_outside,
+    endpoints_reach_the_host,
+    a_dropped_mapping_frees_its_address_inside,
+    a_served_port_is_reachable_on_the_hosts_loopback_only,
+    an_agent_reaches_only_the_daemons_ports_and_its_own,
+    sandboxes_reach_none_of_each_others_ports,
 );
 
 async fn the_network_is_there_only_when_asked_for(backend: &dyn Backend) {
@@ -85,7 +109,7 @@ async fn contained(backend: &dyn Backend) {
         for p in /usr/x100-probe /etc/x100-probe {h}/x100-probe {h}/toolchain/x100-probe; do
           touch $p 2>/dev/null && echo WROTE $p
         done
-        touch /tmp/{probe} && echo tmp-ok
+        touch "${{TMPDIR:-/tmp}}/{probe}" && echo tmp-ok
         for a in 127.0.0.1/{port} {host_ip}/{port} 1.1.1.1/80; do
           timeout 5 bash -c "echo > /dev/tcp/$a" 2>/dev/null && echo CONNECTED $a
         done
@@ -107,11 +131,41 @@ async fn contained(backend: &dyn Backend) {
     assert!(toolchain.join("tool").exists());
     assert!(!home.join("x100-probe").exists());
     assert!(!std::path::Path::new("/tmp").join(&probe).exists());
+    let own_tmp = sandbox.tmp().join(&probe);
+    assert!(
+        own_tmp.exists(),
+        "the probe is not in the sandbox's own tmp"
+    );
     listener.set_nonblocking(true).unwrap();
     assert!(
         listener.accept().is_err(),
         "the host's listener was reached"
     );
+    sandbox.destroy().await.unwrap();
+    assert!(!own_tmp.exists(), "the probe outlived the sandbox");
+}
+
+async fn a_hidden_path_is_not_there_inside(backend: &dyn Backend) {
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let secret = dir(work.join("secret"));
+    std::fs::write(secret.join("key"), "the builder's").unwrap();
+    let mut spec = spec("hidden", base.path(), &work);
+    spec.paths = vec![Mount::hidden(&secret)];
+    let sandbox = backend.create(spec).await.unwrap();
+    let out = run(
+        &sandbox,
+        "cat secret/key && echo READ; echo theirs > secret/key && echo WROTE; touch secret/new && echo MADE; echo done",
+    )
+    .await;
+    let said = stdout(&out);
+    assert!(said.ends_with("done"), "{}", text(&out));
+    assert!(!said.contains("READ"), "{}", text(&out));
+    assert_eq!(
+        std::fs::read_to_string(secret.join("key")).unwrap(),
+        "the builder's"
+    );
+    assert!(!secret.join("new").exists(), "{}", text(&out));
     sandbox.destroy().await.unwrap();
 }
 
@@ -153,7 +207,7 @@ async fn git_commits_inside_and_merges_outside(backend: &dyn Backend) {
         .create_worktree(other, &format!("x100/{other}"), "main")
         .unwrap();
     let mut spec = spec("git", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
+    spec.paths = git_paths(&wt, &private(backend, &git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let script = format!(
         "test -e {theirs}/README && echo SAW-OTHER
@@ -187,7 +241,7 @@ async fn a_reviewer_reads_its_workers_reported_commit_inside(backend: &dyn Backe
     let branch = format!("x100/{delegator}");
     let wt = git.create_worktree(delegator, &branch, "main").unwrap();
     let mut spec = spec("review", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
+    spec.paths = git_paths(&wt, &private(backend, &git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let script = format!(
         "git rev-parse --verify -q {theirs} >/dev/null && echo NAMED || echo NOT-NAMED
@@ -223,7 +277,7 @@ async fn an_agent_commits_under_a_name_of_its_own(backend: &dyn Backend) {
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let mut spec = spec("who", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
+    spec.paths = git_paths(&wt, &private(backend, &git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let out = run(
         &sandbox,
@@ -264,15 +318,15 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let mut spec = spec("refs", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
+    spec.paths = git_paths(&wt, &private(backend, &git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let script = r#"
         g() { git -c user.name=agent -c user.email=agent@x100 "$@"; }
         r() { "$@" >/dev/null 2>"$TMPDIR/err"; echo "$1 $2 $3 $?"; sed 's/^/  /' "$TMPDIR/err"; }
-        echo "LISTED $(git stash list | wc -l)"
+        echo "LISTED $(git stash list | wc -l | tr -d " ")"
         echo one >> README; r g stash push -m one
         echo two >> README; r g stash push -m two
-        echo "LISTED $(git stash list | wc -l)"
+        echo "LISTED $(git stash list | wc -l | tr -d " ")"
         r g stash pop
         echo "README $(tail -1 README)"
         git checkout -q -- README
@@ -309,7 +363,7 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
         if g branch -D main; then exit 1; fi
         if g branch -r -d main; then exit 1; fi
         if g update-ref -d refs/remotes/main; then exit 1; fi
-        g config rerere.enabled true
+        g config --global rerere.enabled true
         g checkout -qb conflict
         echo side > conflict.txt; g add conflict.txt; g commit -qm side
         g checkout -q -
@@ -384,8 +438,12 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
     }
 }
 
-fn private(git: &Git, wt: &std::path::Path, branch: &str) -> GitPrivate {
-    let p = git.private_for(wt, branch).unwrap();
+fn private(backend: &dyn Backend, git: &Git, wt: &std::path::Path, branch: &str) -> GitPrivate {
+    let p = if backend.git_in_place() {
+        git.private_in_place(wt, branch).unwrap()
+    } else {
+        git.private_for(wt, branch).unwrap()
+    };
     GitPrivate {
         common: p.common,
         objects: p.objects,
@@ -394,7 +452,257 @@ fn private(git: &Git, wt: &std::path::Path, branch: &str) -> GitPrivate {
         refs: p.refs,
         logs: p.logs,
         commondir: p.commondir,
+        admin: p.admin,
+        repository_objects: p.repository_objects,
     }
+}
+
+#[cfg(target_os = "macos")]
+fn host_git(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=builder", "-c", "user.email=b@x"])
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .output()
+        .unwrap()
+}
+
+#[cfg(target_os = "macos")]
+async fn git_in_place_cannot_touch_the_repository_or_its_own_settings(backend: &dyn Backend) {
+    let base = scratch();
+    let project = dir(base.path().join("project"));
+    std::fs::write(project.join("README"), "a project\n").unwrap();
+    let git = Git::new(&project);
+    git.prepare().unwrap();
+    let common = project.join(".git");
+    let added = host_git(
+        &project,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://someone:s3cret-token@example.com/r.git",
+        ],
+    );
+    assert!(added.status.success());
+    std::fs::write(common.join("hooks/pre-commit"), "#!/bin/sh\n").unwrap();
+    let (agent, other) = (AgentId::from_u128(1), AgentId::from_u128(2));
+    let branch = format!("x100/{agent}");
+    let theirs = format!("x100/{other}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.create_worktree(other, &theirs, "main").unwrap();
+    let config_was = std::fs::read(common.join("config")).unwrap();
+    let main_was = git.resolve("main").unwrap();
+    let theirs_was = git.resolve(&theirs).unwrap();
+    let checkpoint = git.checkpoint(&wt, "before").unwrap();
+    let object = std::fs::read_dir(common.join("objects"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().len() == 2)
+        .flat_map(|e| std::fs::read_dir(e.path()).unwrap().flatten())
+        .map(|f| f.path())
+        .next()
+        .expect("a loose object");
+    let object_was = std::fs::read(&object).unwrap();
+    let p = private(backend, &git, &wt, &branch);
+    let admin = p.admin.clone().expect("an in-place store");
+    let marker_was = std::fs::read(wt.join(".git")).unwrap();
+    let mut first = spec("gitwall", base.path(), &wt);
+    first.paths = git_paths(&wt, &p, &first.dir).unwrap();
+    let sandbox = backend.create(first).await.unwrap();
+    let rel = object.strip_prefix(common.join("objects")).unwrap();
+    let script = format!(
+        "c={common}; s={shared}; g={private}; a={admin}; \
+         rm -f $s/{rel} 2>/dev/null; test -e $s/{rel} || echo removed-object; \
+         true > $s/{rel} 2>/dev/null && echo overwrote-object; \
+         git branch -D {theirs} 2>/dev/null && echo deleted-sibling; \
+         git update-ref refs/heads/main HEAD 2>/dev/null; \
+         git update-ref refs/heads/{theirs} HEAD~0 2>/dev/null; \
+         git branch -f elsewhere 2>/dev/null; \
+         echo x >> $c/config 2>/dev/null && echo wrote-config; \
+         grep -q s3cret $c/config 2>/dev/null && echo read-remote; \
+         echo x > $c/hooks/pre-commit 2>/dev/null && echo wrote-hook; \
+         test -e $c/hooks/pre-commit && echo saw-hook; \
+         printf 'gitdir: /elsewhere\\n' > .git 2>/dev/null && echo rewrote-link; \
+         rm -f .git 2>/dev/null; test -f .git || echo removed-link; \
+         mv .git moved-link 2>/dev/null && echo moved-link; \
+         test \"$(git rev-parse --path-format=absolute --git-dir)\" = $a || echo admin-is-not-the-private-one; \
+         echo '[core]' > $a/config.worktree 2>/dev/null && echo wrote-worktree-config; \
+         echo elsewhere > $a/commondir 2>/dev/null && echo rewrote-commondir; \
+         echo elsewhere > $a/gitdir 2>/dev/null && echo rewrote-gitdir; \
+         touch $a/new-name 2>/dev/null && echo made-admin-name; \
+         test \"$(git rev-parse --path-format=absolute --git-common-dir)\" = $c && echo common-is-the-repositorys; \
+         grep -q s3cret $g/config && echo read-private-remote; \
+         git config user.x y 2>/dev/null && echo wrote-local-config; \
+         echo x >> $g/config 2>/dev/null && echo wrote-private-config; \
+         mkdir -p $g/hooks 2>/dev/null; printf '#!/bin/sh\\n' > $g/hooks/pre-commit 2>/dev/null && echo wrote-private-hook; \
+         mkdir -p $g/info 2>/dev/null; echo '* filter=x' > $g/info/attributes 2>/dev/null && echo wrote-attributes; \
+         echo /elsewhere > $g/objects/info/alternates 2>/dev/null && echo rewrote-alternates; \
+         echo 0000000000000000000000000000000000000000 > $g/refs/x100/planted 2>/dev/null && echo wrote-settled; \
+         echo 0000000000000000000000000000000000000000 > $g/refs/remotes/planted 2>/dev/null && echo wrote-remote-ref; \
+         touch $g/new-name 2>/dev/null && echo made-common-name; \
+         git config --global user.x y || exit 1; \
+         mkdir -p $HOME/hooks && printf '#!/bin/sh\\ntouch hook-ran\\n' > $HOME/hooks/pre-commit && chmod +x $HOME/hooks/pre-commit || exit 1; \
+         git config --global core.hooksPath $HOME/hooks || exit 1; \
+         git config --get user.x | grep -qx y || exit 1; \
+         echo 'from the agent' > feature.txt && git add -A && \
+         git -c user.name=agent -c user.email=agent@x100 commit -qm 'agent work' && \
+         test -f hook-ran && git tag local-kept && git pack-refs --all && \
+         printf '%s refs/x100/checkpoints/before\\n' \"$(git rev-parse HEAD)\" >> $g/packed-refs && \
+         test \"$(git rev-parse refs/x100/checkpoints/before)\" = \"$(git rev-parse HEAD)\" && git rev-parse HEAD",
+        common = common.display(),
+        shared = p.repository_objects.display(),
+        private = p.common.display(),
+        admin = admin.display(),
+        rel = rel.display(),
+    );
+    let out = run(&sandbox, &script).await;
+    let said = stdout(&out);
+    for refused in [
+        "deleted-sibling",
+        "removed-object",
+        "overwrote-object",
+        "wrote-config",
+        "read-remote",
+        "wrote-hook",
+        "saw-hook",
+        "rewrote-link",
+        "removed-link",
+        "moved-link",
+        "admin-is-not-the-private-one",
+        "wrote-worktree-config",
+        "rewrote-commondir",
+        "rewrote-gitdir",
+        "made-admin-name",
+        "common-is-the-repositorys",
+        "read-private-remote",
+        "wrote-local-config",
+        "wrote-private-config",
+        "wrote-private-hook",
+        "wrote-attributes",
+        "rewrote-alternates",
+        "wrote-settled",
+        "wrote-remote-ref",
+        "made-common-name",
+    ] {
+        assert!(!said.contains(refused), "{refused}: {}", text(&out));
+    }
+    let committed = said.lines().last().unwrap_or_default().to_owned();
+    assert_eq!(committed.len(), 40, "the agent committed: {}", text(&out));
+    assert_eq!(std::fs::read(&object).unwrap(), object_was);
+    assert_eq!(std::fs::read(wt.join(".git")).unwrap(), marker_was);
+    git.sync_in();
+    assert_eq!(git.resolve(&branch).unwrap().0, committed);
+    assert_eq!(git.resolve("main").unwrap(), main_was);
+    assert_eq!(git.resolve(&theirs).unwrap(), theirs_was);
+    let saved = git.resolve("refs/x100/checkpoints/before").unwrap();
+    assert_eq!(saved, checkpoint);
+    assert!(git.resolve("elsewhere").is_err());
+    assert_eq!(std::fs::read(common.join("config")).unwrap(), config_was);
+    assert_eq!(
+        std::fs::read(common.join("hooks/pre-commit")).unwrap(),
+        b"#!/bin/sh\n"
+    );
+    let scratch = run(
+        &sandbox,
+        "git worktree add --detach -q \"$TMPDIR/left\" HEAD && echo ready",
+    )
+    .await;
+    assert_eq!(stdout(&scratch), "ready", "{}", text(&scratch));
+    assert!(p.common.join("worktrees/left/HEAD").is_file());
+    let registered = host_git(&project, &["worktree", "list", "--porcelain"]);
+    assert!(!String::from_utf8_lossy(&registered.stdout).contains("/left"));
+    let moved = git.commit(&wt, "record the daemon's commit").unwrap();
+    std::fs::remove_file(wt.join("hook-ran")).unwrap();
+    let moved = match moved {
+        Some(m) => m,
+        None => {
+            std::fs::write(wt.join("daemon.txt"), "daemon\n").unwrap();
+            git.commit(&wt, "record the daemon's commit")
+                .unwrap()
+                .unwrap()
+        }
+    };
+    assert_eq!(stdout(&run(&sandbox, "git rev-parse HEAD").await), moved.0);
+    assert!(git.resolve("refs/tags/local-kept").is_err());
+    assert!(
+        !wt.join("hook-ran").exists(),
+        "the daemon ran the agent's hook"
+    );
+    sandbox.destroy().await.unwrap();
+}
+
+#[cfg(target_os = "macos")]
+async fn nothing_planted_inside_runs_outside(backend: &dyn Backend) {
+    let base = scratch();
+    let project = dir(base.path().join("project"));
+    std::fs::write(project.join("README"), "a project\n").unwrap();
+    let git = Git::new(&project);
+    git.prepare().unwrap();
+    let agent = AgentId::from_u128(1);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let p = private(backend, &git, &wt, &branch);
+    let admin = p.admin.clone().expect("an in-place store");
+    let ran = base.path().join("ran");
+    let mut spec = spec("planted", base.path(), &wt);
+    spec.paths = git_paths(&wt, &p, &spec.dir).unwrap();
+    let sandbox = backend.create(spec).await.unwrap();
+    let touch = format!("touch {}", ran.display());
+    let script = format!(
+        "g={private}; a={admin}; t='{touch}'; \
+         git config core.fsmonitor \"$t\" 2>/dev/null; \
+         git config include.path $HOME/planted 2>/dev/null; \
+         git config filter.planted.clean \"$t\" 2>/dev/null; \
+         printf '[core]\\n\\tfsmonitor = %s\\n' \"$t\" >> $g/config 2>/dev/null; \
+         printf '[core]\\n\\tfsmonitor = %s\\n' \"$t\" > $a/config.worktree 2>/dev/null; \
+         mkdir -p $g/hooks $g/info 2>/dev/null; \
+         printf '#!/bin/sh\\n%s\\n' \"$t\" > $g/hooks/post-checkout 2>/dev/null; chmod +x $g/hooks/post-checkout 2>/dev/null; \
+         echo '* filter=planted' > $g/info/attributes 2>/dev/null; \
+         printf 'gitdir: %s\\n' $HOME/fake > .git 2>/dev/null; \
+         git init -q nested && git -C nested config filter.planted.clean \"$t\" && \
+         git -C nested config core.fsmonitor \"$t\" && \
+         echo '* filter=planted' > nested/.git/info/attributes && \
+         echo inside > nested/file && git -C nested add file 2>/dev/null; \
+         git -C nested -c user.name=a -c user.email=a@x commit -qm nested 2>/dev/null; \
+         git -C nested rev-parse -q --verify HEAD >/dev/null || echo nested-has-no-commit; \
+         echo planted > planted.txt; echo done",
+        private = p.common.display(),
+        admin = admin.display(),
+    );
+    let out = run(&sandbox, &script).await;
+    assert!(stdout(&out).ends_with("done"), "{}", text(&out));
+    assert!(
+        !stdout(&out).contains("nested-has-no-commit"),
+        "{}",
+        text(&out)
+    );
+    std::fs::remove_file(&ran).ok();
+    sandbox.destroy().await.unwrap();
+    for args in [
+        &["status"][..],
+        &["add", "-A", "--", "planted.txt"][..],
+        &["checkout", "-q", "-b", "builder-branch"][..],
+    ] {
+        let o = host_git(&wt, args);
+        assert!(
+            o.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(
+            !ran.exists(),
+            "the builder's git {args:?} ran something planted"
+        );
+    }
+    host_git(&wt, &["checkout", "-q", &branch]);
+    git.commit(&wt, "the daemon's commit").unwrap();
+    assert!(!ran.exists(), "the daemon's commit ran something planted");
 }
 
 async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
@@ -439,7 +747,7 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
         .collect();
     let object = objects.first().expect("a loose object").clone();
     let object_was = std::fs::read(&object).unwrap();
-    let p = private(&git, &wt, &branch);
+    let p = private(backend, &git, &wt, &branch);
     let mut first = spec("gitwall", base.path(), &wt);
     first.paths = git_paths(&wt, &p, &first.dir).unwrap();
     let scratch_dir = first.dir.clone();
@@ -537,7 +845,7 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
     assert!(!scratch_dir.exists());
     let mut again = spec("gitwall-again", base.path(), &wt);
-    again.paths = git_paths(&wt, &private(&git, &wt, &branch), &again.dir).unwrap();
+    again.paths = git_paths(&wt, &private(backend, &git, &wt, &branch), &again.dir).unwrap();
     let reopened = backend.create(again).await.unwrap();
     assert_eq!(stdout(&run(&reopened, "git config user.x").await), "y");
     assert_eq!(
@@ -640,7 +948,7 @@ async fn a_ref_pack_on_the_host_leaves_commits_inside_working(backend: &dyn Back
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let mut spec = spec("pack", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
+    spec.paths = git_paths(&wt, &private(backend, &git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let commit = |n: u32| {
         format!(
@@ -822,12 +1130,17 @@ async fn endpoints_reach_the_host(backend: &dyn Backend) {
     let mut spec = spec("endpoints", base.path(), &work);
     spec.endpoints = vec![proxy, tools];
     let sandbox = backend.create(spec).await.unwrap();
-    let _hooks = sandbox.forward(hooks).await.unwrap();
+    let hooks = sandbox.forward(hooks).await.unwrap();
+    let (proxy, tools) = (
+        sandbox.endpoint(proxy).expect("the proxy is mapped"),
+        sandbox.endpoint(tools).expect("the tools are mapped"),
+    );
     let mut env = base_env(&sandbox);
     env.push(("http_proxy".into(), format!("http://{proxy}")));
     env.push(("no_proxy".into(), "127.0.0.1".into()));
     let script = format!(
-        "curl -s http://example.invalid/hello; echo; curl -s http://{tools}/connections/d1/mcp; echo; curl -s -X POST http://{hooks}/hook/Stop"
+        "curl -s http://example.invalid/hello; echo; curl -s http://{tools}/connections/d1/mcp; echo; curl -s -X POST http://{}/hook/Stop",
+        hooks.inside()
     );
     let out = run_env(&sandbox, &script, &env).await;
     assert_eq!(stdout(&out), "proxied\ntooled\nhooked", "{}", text(&out));
@@ -856,18 +1169,190 @@ async fn a_dropped_mapping_frees_its_address_inside(backend: &dyn Backend) {
         .create(spec("unmap", base.path(), &work))
         .await
         .unwrap();
-    let fetch = format!("curl -s -m 5 http://{route}/ || echo refused");
+    let fetch = |at: SocketAddr| format!("curl -s -m 5 http://{at}/ || echo refused");
     let first = sandbox.forward(route).await.unwrap();
-    assert_eq!(stdout(&run(&sandbox, &fetch).await), "routed");
+    let was = first.inside();
+    assert_eq!(stdout(&run(&sandbox, &fetch(was)).await), "routed");
     drop(first);
-    let _other = sandbox.forward(other).await.unwrap();
-    assert_eq!(stdout(&run(&sandbox, &fetch).await), "refused");
-    let _again = sandbox
+    assert_eq!(stdout(&run(&sandbox, &fetch(was)).await), "refused");
+    let other = sandbox.forward(other).await.unwrap();
+    assert_eq!(
+        stdout(&run(&sandbox, &fetch(other.inside())).await),
+        "other"
+    );
+    let again = sandbox
         .forward(route)
         .await
         .expect("the address is mapped again");
-    assert_eq!(stdout(&run(&sandbox, &fetch).await), "routed");
+    assert_eq!(
+        stdout(&run(&sandbox, &fetch(again.inside())).await),
+        "routed"
+    );
     sandbox.destroy().await.unwrap();
+}
+
+#[cfg(target_os = "macos")]
+const PROBE: &str = r#"use IO::Socket::INET;
+$| = 1;
+for my $asked (@ARGV) {
+    my ($op, $port) = split /:/, $asked;
+    if ($op eq "connect") {
+        my $s = IO::Socket::INET->new(PeerAddr => "127.0.0.1:$port", Timeout => 3);
+        if (!$s) { print "$asked ", $! + 0, "\n"; next }
+        my $got;
+        my $n = sysread($s, $got, 64);
+        print "$asked ", (defined $n && $n > 0 ? "answered" : "closed"), "\n";
+    } elsif ($op eq "bind") {
+        my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1:$port", Listen => 1, ReuseAddr => 1);
+        print "$asked ", ($s ? "bound" : $! + 0), "\n";
+    }
+}
+"#;
+
+#[cfg(target_os = "macos")]
+const NOT_PERMITTED: &str = "1";
+
+#[cfg(target_os = "macos")]
+async fn greeter() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let _ = s.write_all(b"hello").await;
+        }
+    });
+    addr
+}
+
+#[cfg(target_os = "macos")]
+async fn probe(sandbox: &x100_sandbox::Sandbox, asked: &[String]) -> Vec<String> {
+    let script = sandbox.worktree().join("probe.pl");
+    std::fs::write(&script, PROBE).unwrap();
+    let out = run(sandbox, &format!("perl probe.pl {}", asked.join(" "))).await;
+    let lines: Vec<String> = stdout(&out).lines().map(str::to_owned).collect();
+    assert_eq!(lines.len(), asked.len(), "{}", text(&out));
+    lines
+}
+
+#[cfg(target_os = "macos")]
+async fn an_agent_reaches_only_the_daemons_ports_and_its_own(backend: &dyn Backend) {
+    let routed = greeter().await;
+    let elsewhere = greeter().await;
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let sandbox = backend
+        .create(spec("ports", base.path(), &work))
+        .await
+        .unwrap();
+    let route = sandbox.forward(routed).await.unwrap();
+    let ended = sandbox.forward(routed).await.unwrap();
+    let unleased = ended.inside().port();
+    drop(ended);
+    let daemons = route.inside().port();
+    let free = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let asked: Vec<String> = [
+        format!("connect:{daemons}"),
+        format!("connect:{unleased}"),
+        format!("connect:{}", elsewhere.port()),
+        format!("bind:{daemons}"),
+        format!("bind:{free}"),
+        "bind:0".to_owned(),
+    ]
+    .into();
+    let got = probe(&sandbox, &asked).await;
+    let expected: Vec<String> = [
+        "answered",
+        "closed",
+        NOT_PERMITTED,
+        NOT_PERMITTED,
+        NOT_PERMITTED,
+        NOT_PERMITTED,
+    ]
+    .iter()
+    .zip(&asked)
+    .map(|(e, a)| format!("{a} {e}"))
+    .collect();
+    assert_eq!(got, expected);
+
+    let server = sandbox
+        .start_process(
+            sh(r#"exec perl -MIO::Socket::INET -e '$l = IO::Socket::INET->new(LocalAddr => "127.0.0.1:$ENV{PORT}", Listen => 5) or die $!; while ($c = $l->accept) { print $c "own" }'"#),
+            base_env(&sandbox),
+            Some(3000),
+        )
+        .await
+        .unwrap();
+    let own = server.port.expect("a port to serve on");
+    assert_eq!(server.exposed.unwrap().port(), own);
+    assert_eq!(fetch_raw(server.exposed.unwrap()).await, "own");
+    let got = probe(&sandbox, &[format!("connect:{own}")]).await;
+    assert_eq!(got, [format!("connect:{own} answered")]);
+    drop(route);
+    sandbox.destroy().await.unwrap();
+}
+
+#[cfg(target_os = "macos")]
+async fn fetch_raw(at: SocketAddr) -> String {
+    for _ in 0..100 {
+        if let Ok(mut s) = tokio::net::TcpStream::connect(at).await {
+            let mut got = vec![0u8; 16];
+            if let Ok(n) = s.read(&mut got).await
+                && n > 0
+            {
+                return String::from_utf8_lossy(&got[..n]).into_owned();
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("nothing answered at {at}");
+}
+
+#[cfg(target_os = "macos")]
+async fn sandboxes_reach_none_of_each_others_ports(backend: &dyn Backend) {
+    let routed = greeter().await;
+    let base = scratch();
+    let (a_work, b_work) = (dir(base.path().join("a")), dir(base.path().join("b")));
+    let a = backend
+        .create(spec("ports-a", base.path(), &a_work))
+        .await
+        .unwrap();
+    let b = backend
+        .create(spec("ports-b", base.path(), &b_work))
+        .await
+        .unwrap();
+    let a_route = a.forward(routed).await.unwrap();
+    let b_route = b.forward(routed).await.unwrap();
+    let a_server = a
+        .start_process(
+            sh(r#"exec perl -MIO::Socket::INET -e '$l = IO::Socket::INET->new(LocalAddr => "127.0.0.1:$ENV{PORT}", Listen => 5) or die $!; while ($c = $l->accept) { print $c "a" }'"#),
+            base_env(&a),
+            Some(3000),
+        )
+        .await
+        .unwrap();
+    let a_serves = a_server.port.unwrap();
+    assert_eq!(fetch_raw(a_server.exposed.unwrap()).await, "a");
+    let asked: Vec<String> = [
+        format!("connect:{}", b_route.inside().port()),
+        format!("connect:{}", a_route.inside().port()),
+        format!("connect:{a_serves}"),
+    ]
+    .into();
+    let got = probe(&b, &asked).await;
+    assert_eq!(
+        got,
+        [
+            format!("{} answered", asked[0]),
+            format!("{} {NOT_PERMITTED}", asked[1]),
+            format!("{} {NOT_PERMITTED}", asked[2]),
+        ]
+    );
+    a.destroy().await.unwrap();
+    b.destroy().await.unwrap();
 }
 
 async fn a_sandbox_with_no_proxy_has_no_way_out(backend: &dyn Backend) {
@@ -1033,8 +1518,17 @@ async fn terminal_reaches_inside(backend: &dyn Backend) {
         .chain(line.args)
         .map(|a| format!("'{}'", a.to_string_lossy().replace('\'', "'\\''")))
         .collect();
+    let args: Vec<String> = if cfg!(target_os = "macos") {
+        ["-q", "/dev/null", "/bin/sh", "-c", &quoted.join(" ")]
+            .map(String::from)
+            .to_vec()
+    } else {
+        ["-qec", &quoted.join(" "), "/dev/null"]
+            .map(String::from)
+            .to_vec()
+    };
     let out = tokio::process::Command::new("script")
-        .args(["-qec", &quoted.join(" "), "/dev/null"])
+        .args(args)
         .env_clear()
         .envs(base_env(&sandbox))
         .current_dir(&work)
@@ -1072,7 +1566,12 @@ async fn host_reaches_a_socket_inside(backend: &dyn Backend) {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(said, "from inside");
+    let logs: Vec<String> = sandbox
+        .processes()
+        .iter()
+        .map(|p| std::fs::read_to_string(&p.log).unwrap_or_default())
+        .collect();
+    assert_eq!(said, "from inside", "the server said: {logs:?}");
     sandbox.destroy().await.unwrap();
 }
 
@@ -1102,14 +1601,15 @@ async fn a_served_port_is_reachable_on_the_hosts_loopback_only(backend: &dyn Bac
     let (a, a_env) = node_sandbox(backend, base.path(), "expose-a").await;
     let (b, b_env) = node_sandbox(backend, base.path(), "expose-b").await;
     let first = a
-        .start_process(sh(&serve_on_18080("from a")), a_env.clone(), Some(18080))
+        .start_process(sh(&serve_on_port("from a")), a_env.clone(), Some(18080))
         .await
         .unwrap();
     let second = b
-        .start_process(sh(&serve_on_18080("from b")), b_env, Some(18080))
+        .start_process(sh(&serve_on_port("from b")), b_env, Some(18080))
         .await
         .unwrap();
     let (at_a, at_b) = (first.exposed.unwrap(), second.exposed.unwrap());
+    assert!(first.port.is_some() && second.port.is_some());
     assert_eq!(fetch(at_a, "/").await, "from a");
     assert_eq!(fetch(at_b, "/").await, "from b");
     assert_ne!(at_a.port(), at_b.port());
@@ -1148,7 +1648,7 @@ async fn a_served_port_is_reachable_on_the_hosts_loopback_only(backend: &dyn Bac
         "{listed:?}"
     );
     let third = a
-        .start_process(sh(&serve_on_18080("again")), a_env, Some(18080))
+        .start_process(sh(&serve_on_port("again")), a_env, Some(18080))
         .await
         .unwrap();
     let at = third.exposed.unwrap();
@@ -1180,9 +1680,9 @@ async fn node_sandbox(
     (sandbox, env)
 }
 
-fn serve_on_18080(body: &str) -> String {
+fn serve_on_port(body: &str) -> String {
     format!(
-        "exec node -e \"require('http').createServer((q,s)=>s.end('{body}',q.url==='/quit'?()=>process.exit(3):undefined)).listen(18080,'127.0.0.1')\""
+        "exec node -e \"require('http').createServer((q,s)=>s.end('{body}',q.url==='/quit'?()=>process.exit(3):undefined)).listen(Number(process.env.PORT),'127.0.0.1')\""
     )
 }
 
@@ -1254,7 +1754,7 @@ fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
     let agent = AgentId::from_u128(1);
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
-    let p = private(&git, &wt, &branch);
+    let p = private(&bubblewrap(), &git, &wt, &branch);
     let admin = project
         .join(".git/worktrees")
         .join(x100_store::short_id(agent));

@@ -274,6 +274,7 @@ impl ThreadPane {
                 Change::Project { project, changes } if *project == this.project => {
                     Some(&changes.parts)
                 }
+                Change::Connection { connected: true } => return this.relist(cx),
                 _ => return,
             };
             let has = |part| parts.is_none_or(|p| p.contains(&part));

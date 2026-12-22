@@ -1289,7 +1289,7 @@ mod login_tests {
         );
         for m in &mounts {
             let from = match &m.source {
-                Source::Same => m.path.clone(),
+                Source::Same | Source::Named | Source::Prefix => m.path.clone(),
                 Source::Host(from) => from.clone(),
                 Source::Nothing => continue,
             };
