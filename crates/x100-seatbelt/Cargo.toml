@@ -1,0 +1,17 @@
+[package]
+name = "x100-seatbelt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The few calls into macOS that tell which processes a Seatbelt profile holds. `lib.rs` denies unsafe
+# code and allows it only on the `kernel` module. Everywhere but macOS the crate is empty.
+[lints.rust]
+unsafe_code = "warn"
+
+[lints.clippy]
+all = "warn"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"

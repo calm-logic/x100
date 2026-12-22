@@ -6,9 +6,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::process::Command;
 
+use crate::expose::tunnelled;
 use crate::{
-    Access, Backend, CommandLine, Enter, Error, Layout, Sandbox, SandboxSpec, Source, io, mounts,
-    sandbox_env,
+    Access, Backend, CommandLine, Enter, Error, Layout, ProcessId, Sandbox, SandboxSpec, Source,
+    io, mounts, sandbox_env,
 };
 
 #[derive(Debug, Clone)]
@@ -55,7 +56,7 @@ impl Backend for Bubblewrap {
         } else {
             "ip link set lo up && exec \"$0\" tunnel"
         });
-        let anchor = Command::new("unshare")
+        let mut anchor = Command::new("unshare")
             .args(unshare)
             .arg(&self.helper)
             .env_clear()
@@ -71,15 +72,8 @@ impl Backend for Bubblewrap {
         let enter = Enterer {
             prefix: prefix(pid, tools, &spec, &layout),
         };
-        Sandbox::assemble(
-            spec,
-            layout,
-            Arc::new(enter),
-            anchor,
-            Duration::from_secs(10),
-            None,
-        )
-        .await
+        let ways = tunnelled(&mut anchor, Duration::from_secs(10)).await?;
+        Sandbox::assemble(spec, layout, Arc::new(enter), anchor, ways).await
     }
 }
 
@@ -88,7 +82,7 @@ struct Enterer {
 }
 
 impl Enter for Enterer {
-    fn command(&self, line: CommandLine) -> CommandLine {
+    fn command(&self, line: CommandLine, _id: Option<ProcessId>) -> CommandLine {
         let mut args: Vec<std::ffi::OsString> = self.prefix[1..].iter().map(Into::into).collect();
         args.push(line.program.into_os_string());
         args.extend(line.args);
@@ -96,10 +90,6 @@ impl Enter for Enterer {
             program: PathBuf::from(&self.prefix[0]),
             args,
         }
-    }
-
-    fn teardown(&self) -> Option<std::process::Command> {
-        None
     }
 }
 

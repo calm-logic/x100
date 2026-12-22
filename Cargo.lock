@@ -9651,8 +9651,16 @@ dependencies = [
  "tokio",
  "x100-core",
  "x100-harness",
+ "x100-seatbelt",
  "x100-skills",
  "x100-store",
+]
+
+[[package]]
+name = "x100-seatbelt"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
