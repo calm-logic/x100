@@ -129,6 +129,7 @@ pub fn settings() -> Settings {
         max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
         code_mode: false,
         after_merge: None,
+        pipeline: Vec::new(),
         reflection: Default::default(),
         allowed: BTreeSet::from([id(HarnessId::new, 2)]),
     }

@@ -259,3 +259,64 @@ async fn a_failed_run_is_told_to_the_project_lead_and_stays_told_after_a_restart
     daemon.terminate();
     assert_eq!(notices(&env, project), expected);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_release_pipeline_is_kept_across_a_restart_with_the_after_merge_command_first() {
+    use x100_core::pipeline::{Stage, StageEnvironment};
+
+    let env = Env::new();
+    let mut daemon = env.spawn();
+    let client = daemon.client(&env).await;
+    let project = create_project(&client, &env, "site").await;
+    let stage = |name: &str, command: &str, environment, needs_yes| Stage {
+        name: name.into(),
+        command: command.into(),
+        environment,
+        needs_yes,
+    };
+    let after = AfterMerge::new("make install");
+    client
+        .change_setting(project, SettingChange::AfterMerge(Some(after.clone())))
+        .await
+        .expect("the builder sets the after-merge command");
+    let stages = vec![
+        stage("ship", "make ship", StageEnvironment::Staging, true),
+        stage(
+            "release",
+            "make release",
+            StageEnvironment::Production,
+            true,
+        ),
+    ];
+    client
+        .change_setting(project, SettingChange::Pipeline(stages.clone()))
+        .await
+        .expect("the builder sets the pipeline");
+    let empty = stage("ship", "  ", StageEnvironment::Development, false);
+    assert!(
+        client
+            .change_setting(project, SettingChange::Pipeline(vec![empty]))
+            .await
+            .is_err(),
+        "a stage with an empty command is refused"
+    );
+    drop(client);
+    daemon.terminate();
+
+    let mut daemon = env.spawn();
+    let client = daemon.client(&env).await;
+    let p = caught_up(&client, project).await;
+    let settings = &p.project().unwrap().settings;
+    assert_eq!(settings.pipeline, stages);
+    let names: Vec<_> = settings.stages().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["after-merge", "ship", "release"]);
+    assert_eq!(settings.stages()[0], Stage::after_merge(&after));
+    let purposes: Vec<_> = p.environments().map(|e| e.purpose).collect();
+    assert!(
+        !purposes.contains(&x100_core::environment::EnvironmentPurpose::Production)
+            && !purposes.contains(&x100_core::environment::EnvironmentPurpose::Staging),
+        "the stages name a purpose with no environment yet, so none is made for it: {purposes:?}"
+    );
+    drop(client);
+    daemon.terminate();
+}

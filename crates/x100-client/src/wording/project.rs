@@ -62,6 +62,7 @@ pub(super) fn setting(n: &Names, change: &SettingChange) -> String {
             words::after_merge(a)
         ),
         SettingChange::AfterMerge(None) => "Cleared the after-merge command".into(),
+        SettingChange::Pipeline(stages) => pipeline(stages),
         SettingChange::Sandbox(setup) => sandbox_setup(setup),
         SettingChange::Specs(true) => "Turned specs on".into(),
         SettingChange::Specs(false) => {
@@ -183,5 +184,13 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
                 n.agent(*agent)
             )
         }
+    }
+}
+
+fn pipeline(stages: &[x100_core::pipeline::Stage]) -> String {
+    match stages {
+        [] => "Cleared the release pipeline".into(),
+        [_] => "Set the release pipeline to 1 stage".into(),
+        _ => format!("Set the release pipeline to {} stages", stages.len()),
     }
 }
