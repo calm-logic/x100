@@ -3961,8 +3961,9 @@ before it becomes `sandbox-exec`, and what it starts inherits none.
 *What does not work inside for this reason:*
 - *The user's name by number.* `whoami` prints `501`, and Node's `os.userInfo()` and Python's `pwd.getpwuid` fail.
   Programs that read `USER` or `HOME` are not affected, so the daemon should set `USER` and `LOGNAME`.
-- *The system's certificate check* (`trustd`). Programs that carry their own roots work. How the proxy's certificate is
-  trusted is part of step 5.
+- *The system's certificate check* (`trustd`). A program that relies on it cannot check a certificate. Node carries its
+  own roots and does not need it. No TLS connection was tried in this step: how programs trust the proxy's certificate
+  is part of step 5.
 - *A browser that needs the window server.* See below.
 
 The rest of the toolchain needs no service: `git`, `node`, `npm`, `cargo`, `rustc`, `cc`, `swiftc`, `python3`, `make`,
