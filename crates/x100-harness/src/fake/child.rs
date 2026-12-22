@@ -383,7 +383,10 @@ impl Player {
                     _ = self.interrupted() => return Flow::Interrupted,
                 }
             }
-            Step::Background => out(&FromFake::Background),
+            Step::Background => {
+                out(&FromFake::Background);
+                return Flow::Park;
+            }
             Step::Crash(code) => std::process::exit(*code),
             Step::Stall => return Flow::Park,
             Step::Fail { kind, detail } => match self.fill(detail) {

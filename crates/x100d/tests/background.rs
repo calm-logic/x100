@@ -27,8 +27,8 @@ steps = [{ text = "Started it." }, { background = true }]
         .send_chat(project, "Run the build", vec![], None)
         .await
         .unwrap();
-    until(&client, project, "the turn ends", |p| {
-        (!working(p) && p.leases().any(|l| l.turns > 0)).then_some(())
+    until(&client, project, "the turn leaves work running", |p| {
+        p.leases().any(|l| l.background).then_some(())
     })
     .await;
     daemon.terminate();
@@ -42,7 +42,7 @@ steps = [{ text = "Started it." }, { background = true }]
             .unwrap()
             .iter()
             .filter(|e| {
-                matches!(&e.body, x100_core::thread::ItemBody::Input { text, .. }
+                matches!(&e.body, x100_core::thread::ItemBody::Input { kind: x100_core::thread::InputKind::Delivery, text, .. }
                 if text.contains("Every process it had started stopped with it"))
             })
             .count()
