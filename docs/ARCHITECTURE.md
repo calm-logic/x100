@@ -5659,12 +5659,17 @@ with the usual answer that tells the agent to end it, and no `wait` is held. It 
 turns end; a turn still running a stall timeout after the drain began stops with the daemon, recorded failed
 because the daemon restarted, and the new build takes it over as after any restart. The daemon then stops as on
 SIGTERM, every connection ended and its socket, pid file and log let go, and the program starts the new one in its
-place with the same arguments and `--upgraded-from` its build, in its own process group. The new daemon waits up
+place with the same arguments and `--upgraded-from` its build, in a session of its own. The new daemon waits up
 to 30 s for the old one to let go of the data directory's lock, which happens when the old process ends however
 it ends, and its log names both builds. A host after-merge run, in a process group of its own, goes on through
 the move and is recorded once, by the new daemon, as through any restart. A client's own `replace_if_idle` and a
 daemon client started while nothing answered race the new daemon for the lock; one wins and the rest exit, so
 one daemon serves.
+
+**The daemon has no terminal.** Before anything else `x100d` starts a session of its own, so neither it nor anything it
+starts has the terminal it was started from as its own. A daemon started by hand leads its session already and cannot
+leave it, so it starts itself again as a child, passes on a request to end, and ends with it. Tested by `x100d`'s
+`tests/started_in_a_terminal.rs`, in both ways.
 
 | Option | For | Against |
 |---|---|---|
