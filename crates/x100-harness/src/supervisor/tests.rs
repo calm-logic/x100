@@ -17,6 +17,7 @@ use crate::wire::{Incoming, Wire};
 struct Echo {
     holds: bool,
     background: bool,
+    silence: Duration,
 }
 
 impl Protocol for Echo {
@@ -30,7 +31,10 @@ impl Protocol for Echo {
 
     fn line(&mut self, line: &str, fx: &mut Effects) {
         self.holds = line == "a call";
-        self.background = line == "in the background";
+        self.background = line == "in the background" || line == "asleep for an hour";
+        if line == "asleep for an hour" {
+            self.silence = Duration::from_secs(3_600);
+        }
         fx.emit(ConnectionOutput::Text(line.to_owned()));
     }
 
@@ -44,6 +48,10 @@ impl Protocol for Echo {
 
     fn waits_in_background(&self) -> bool {
         self.background
+    }
+
+    fn expected_silence(&self) -> Duration {
+        self.silence
     }
 
     fn closing(&mut self, fx: &mut Effects) {
@@ -160,4 +168,30 @@ async fn a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_ha
         panic!("the turn stalls once the longer limit passes: {out:?}");
     };
     assert_eq!(silent_for, 32 * minute);
+}
+
+#[tokio::test]
+async fn a_turn_that_said_how_long_it_will_be_silent_is_not_stalled_before_then() {
+    let minute = Duration::from_secs(60);
+    let stall = StallPolicy {
+        silent: minute,
+        while_tool_runs: 30 * minute,
+        check_every: Duration::from_millis(10),
+    };
+    let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1)));
+    let (mut handle, lines) = echo_with(stall, Arc::clone(&clock)).await;
+    handle.turn("go").await.unwrap();
+    let asleep = "asleep for an hour";
+    lines.send(Incoming::Line(asleep.into())).unwrap();
+    assert_eq!(handle.next().await, Some(text(asleep)));
+    clock.advance(59 * minute);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(read(&mut handle), []);
+    clock.advance(2 * minute);
+    assert_eq!(handle.next().await, Some(text("closing")));
+    let out = handle.next().await;
+    let Some(ConnectionOutput::Failed(Failure::Stalled { silent_for })) = out else {
+        panic!("the turn stalls once the time it named has passed: {out:?}");
+    };
+    assert_eq!(silent_for, 61 * minute);
 }
