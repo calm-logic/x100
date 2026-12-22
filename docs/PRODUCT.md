@@ -1126,7 +1126,7 @@ unknown outcome and the builder checks what happened upstream before another wri
   another limit. Each start and end is a line in the Log; one that does not pass waits for the builder, with
   the end of what it printed and Run it again, until one passes. The command is given `X100_COMMIT`, the main it
   runs for. Architecture: [After a merge into main](ARCHITECTURE.md#after-a-merge-into-main).
-- **proposed (2026-12-18, T-017)** The release pipeline: an ordered list of stages, each with a name, a command,
+- **proposed (2026-12-18, #5)** The release pipeline: an ordered list of stages, each with a name, a command,
   the environment it runs in by purpose (development, staging or production) and whether it needs the builder's yes.
   Only the builder sets it, through the builder's MCP `change_setting` as `{"pipeline": [...]}` or with
   `x100 pipeline add` and `x100 pipeline clear`; an empty list clears it. Stage names are unique and `after-merge` is

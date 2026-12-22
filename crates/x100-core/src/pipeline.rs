@@ -49,7 +49,7 @@ impl Stage {
             name: AFTER_MERGE_STAGE.into(),
             command: after.command.clone(),
             environment: StageEnvironment::Development,
-            needs_yes: after.on_host,
+            needs_yes: false,
         }
     }
 
@@ -114,6 +114,17 @@ mod tests {
         .unwrap();
         assert_eq!(s.environment, StageEnvironment::Production);
         assert!(!s.needs_yes);
+    }
+
+    #[test]
+    fn an_after_merge_command_asks_no_yes_before_a_run_even_on_the_host() {
+        for on_host in [false, true] {
+            let after = AfterMerge {
+                on_host,
+                ..AfterMerge::new("make install")
+            };
+            assert!(!Stage::after_merge(&after).needs_yes);
+        }
     }
 
     #[test]
