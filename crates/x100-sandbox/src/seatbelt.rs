@@ -1,20 +1,25 @@
 use std::ffi::OsString;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use tokio::process::Command;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::expose::Ways;
+use crate::marks::Marks;
 use crate::ports::{AGENT_PORTS, DAEMON_PORTS, Ports};
 use crate::{
-    Access, Backend, CommandLine, Enter, Error, Layout, Mount, Sandbox, SandboxSpec, Source, io,
-    mounts,
+    Access, Backend, CommandLine, Enter, Error, Layout, Mount, ProcessId, Sandbox, SandboxSpec,
+    Source, io, mounts, watcher,
 };
 
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+
+const ENV: &str = "/usr/bin/env";
 
 const SYSTEM_TREES: &[&str] = &[
     "/usr",
@@ -137,7 +142,13 @@ pub(crate) struct Net<'a> {
     pub agent: &'a [u16],
 }
 
-pub(crate) fn profile(spec: &SandboxSpec, layout: &Layout, helper: &Path, net: &Net) -> Profile {
+pub(crate) fn profile(
+    spec: &SandboxSpec,
+    layout: &Layout,
+    helper: &Path,
+    marks: &Marks,
+    net: &Net,
+) -> Profile {
     let mut r = Rules::default();
     r.text.push_str(
         "(version 1)\n(deny default)\n(import \"system.sb\")\n\
@@ -214,6 +225,21 @@ pub(crate) fn profile(spec: &SandboxSpec, layout: &Layout, helper: &Path, net: &
             }
         }
     }
+    r.rule(
+        "deny",
+        "file-read* file-write*",
+        "(subpath {})",
+        &[real(marks.dir())],
+    );
+    r.rule("allow", "file-read*", "(literal {})", &[marks.sandbox()]);
+    r.text
+        .push_str("(allow file-read*\n  (literal (param \"MARK\")))\n");
+    r.rule(
+        "allow",
+        "file-read-metadata",
+        "(literal {})",
+        &[marks.gate()],
+    );
     r.ports("network-outbound", "remote", net.daemon);
     r.ports("network-bind network-inbound", "local", net.agent);
     r.ports("network-outbound", "remote", net.agent);
@@ -245,6 +271,17 @@ fn refuse(spec: &SandboxSpec) -> Result<(), Error> {
     Ok(())
 }
 
+fn nameable(helper: &Path) -> Result<(), Error> {
+    if helper.is_absolute() && !helper.as_os_str().as_encoded_bytes().contains(&b'=') {
+        return Ok(());
+    }
+    Err(Error::Spec(format!(
+        "the sandbox's helper {} must have an absolute path with no = in it, or {ENV} would take it \
+         for a variable",
+        helper.display()
+    )))
+}
+
 fn developer_bin() -> Option<PathBuf> {
     let out = std::process::Command::new("/usr/bin/xcode-select")
         .arg("-p")
@@ -255,23 +292,27 @@ fn developer_bin() -> Option<PathBuf> {
     bin.join("git").is_file().then_some(bin)
 }
 
-fn prefix(file: &Path, profile: &Profile, tmp: &Path, developer: Option<&Path>) -> Vec<OsString> {
-    let mut a: Vec<OsString> = vec![SANDBOX_EXEC.into(), "-f".into(), file.into()];
+fn prefix(profile: &Profile, gate: &Path, tmp: &Path, developer: Option<&Path>) -> Vec<OsString> {
+    let mut a: Vec<OsString> = Vec::new();
     for (k, v) in &profile.params {
         a.push("-D".into());
         a.push(format!("{k}={v}").into());
     }
-    let setup = match developer {
-        Some(_) => format!(
-            "export TMPDIR=\"$1\" PATH=\"$2:${{PATH:-{SEARCH_PATH}}}\"; shift 2; exec \"$@\""
-        ),
-        None => "export TMPDIR=\"$1\"; shift; exec \"$@\"".to_owned(),
+    let path = match developer {
+        Some(_) => format!(" PATH=\"$3:${{PATH:-{SEARCH_PATH}}}\""),
+        None => String::new(),
     };
+    let shown = if developer.is_some() { 3 } else { 2 };
+    let setup = format!(
+        "[ -e \"$1\" ] || {{ echo 'x100: this sandbox has ended' >&2; exit 125; }}; \
+         export TMPDIR=\"$2\"{path}; shift {shown}; exec \"$@\""
+    );
     a.extend([
         "/bin/sh".into(),
         "-c".into(),
         setup.into(),
         "x100-sandbox".into(),
+        gate.into(),
     ]);
     let mut tmp = tmp.as_os_str().to_owned();
     tmp.push("/");
@@ -290,6 +331,7 @@ impl Backend for Seatbelt {
 
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error> {
         refuse(&spec)?;
+        nameable(&self.helper)?;
         if !Path::new(SANDBOX_EXEC).is_file() {
             return Err(Error::Spec(format!(
                 "{SANDBOX_EXEC} is not on this machine, so no sandbox can be made"
@@ -301,59 +343,204 @@ impl Backend for Seatbelt {
             daemon: ports.daemon(),
             agent: ports.agent(),
         };
-        let made = profile(&spec, &layout, &self.helper, &net);
-        let own = spec.dir.join("seatbelt");
+        let own = spec.dir.join(OWN);
         std::fs::create_dir_all(&own).map_err(io(format!("making {}", own.display())))?;
+        let marks = marks_in(&spec.dir);
+        marks.make()?;
+        let made = profile(&spec, &layout, &self.helper, &marks, &net);
         let file = own.join("profile.sb");
         std::fs::write(&file, &made.text).map_err(io(format!("writing {}", file.display())))?;
+        let (watcher, held) = self.watch(&marks).await?;
         let enter = Enterer {
-            prefix: prefix(&file, &made, &real(&layout.tmp), developer_bin().as_deref()),
+            helper: self.helper.clone(),
+            file,
+            prefix: prefix(
+                &made,
+                &marks.gate(),
+                &real(&layout.tmp),
+                developer_bin().as_deref(),
+            ),
+            marks,
+            held: Mutex::new(Some(held)),
         };
-        let line = enter.command(CommandLine {
-            program: self.helper.clone(),
-            args: vec!["tunnel".into()],
-        });
-        let anchor = Command::new(&line.program)
-            .args(&line.args)
+        let sandbox = Sandbox::assemble(
+            spec,
+            layout,
+            Arc::new(enter),
+            watcher,
+            ports as Arc<dyn Ways>,
+        )
+        .await?;
+        match self.prove(&sandbox).await {
+            Ok(()) => Ok(sandbox),
+            Err(e) => {
+                let _ = sandbox.destroy().await;
+                Err(e)
+            }
+        }
+    }
+}
+
+const OWN: &str = "seatbelt";
+
+fn marks_in(sandbox: &Path) -> Marks {
+    Marks::at(real(&sandbox.join(OWN)).join("marks"))
+}
+
+impl Seatbelt {
+    pub async fn end_leftovers(&self, sandboxes: &Path) -> Result<(), Error> {
+        let sandboxes = sandboxes.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            let entries = match std::fs::read_dir(&sandboxes) {
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+                entries => entries.map_err(io(format!("reading {}", sandboxes.display())))?,
+            };
+            for entry in entries.flatten() {
+                if entry.path().join(OWN).is_dir() {
+                    marks_in(&entry.path()).end_all()?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| Error::Spec(e.to_string()))?
+    }
+
+    async fn watch(&self, marks: &Marks) -> Result<(Child, ChildStdin), Error> {
+        let mut watcher = Command::new(&self.helper)
+            .arg("watch")
+            .arg(marks.dir())
             .env_clear()
             .env("PATH", SEARCH_PATH)
-            .current_dir(&spec.worktree)
+            .current_dir("/")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .process_group(0)
+            .spawn()
+            .map_err(io("starting the sandbox's watcher"))?;
+        let (Some(held), Some(says)) = (watcher.stdin.take(), watcher.stdout.take()) else {
+            return Err(Error::Spec("the sandbox's watcher has no pipes".into()));
+        };
+        let said = first_line(says).await?;
+        if said != watcher::READY {
+            return Err(Error::Spec(format!(
+                "the sandbox's watcher did not start: it said {said:?}"
+            )));
+        }
+        Ok((watcher, held))
+    }
+
+    async fn prove(&self, sandbox: &Sandbox) -> Result<(), Error> {
+        let cannot = |why: &str| {
+            Error::Spec(format!(
+                "a sandbox on this machine cannot be ended, so none is made: {why}"
+            ))
+        };
+        let line = sandbox.wrap().apply(CommandLine {
+            program: self.helper.clone(),
+            args: vec!["linger".into()],
+        });
+        let mut command = Command::new(&line.program)
+            .args(&line.args)
+            .env_clear()
+            .env("PATH", SEARCH_PATH)
+            .current_dir(sandbox.worktree())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
             .kill_on_drop(true)
             .spawn()
             .map_err(io(format!("starting {SANDBOX_EXEC}")))?;
-        Sandbox::assemble(
-            spec,
-            layout,
-            Arc::new(enter),
-            anchor,
-            Duration::from_secs(10),
-            Some(ports as Arc<dyn Ways>),
-        )
-        .await
+        let (Some(held), Some(says)) = (command.stdin.take(), command.stdout.take()) else {
+            return Err(cannot("a command in it has no pipes"));
+        };
+        let said = first_line(says).await?;
+        let Ok(detached) = said.parse::<i32>() else {
+            drop(held);
+            let out = command.wait_with_output().await;
+            let why = out.map(|o| String::from_utf8_lossy(&o.stderr).trim().to_owned());
+            return Err(cannot(&format!(
+                "a command in it did not run: {}",
+                why.unwrap_or_default()
+            )));
+        };
+        let marks = marks_in(sandbox.dir());
+        let me = std::process::id().cast_signed();
+        if !marks.holds(&marks.sandbox(), detached)? {
+            return Err(cannot("a process that detached itself is not found"));
+        }
+        if marks.holds(&marks.sandbox(), me)? {
+            return Err(cannot("a process outside it is taken for one of its own"));
+        }
+        drop(held);
+        let _ = command.wait().await;
+        let until = Instant::now() + PROOF_TAKES;
+        while marks.holds(&marks.sandbox(), detached)? {
+            if Instant::now() >= until {
+                return Err(cannot("a process that detached itself was not ended"));
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        Ok(())
     }
 }
 
+const PROOF_TAKES: Duration = Duration::from_secs(10);
+
+async fn first_line(says: ChildStdout) -> Result<String, Error> {
+    let mut line = String::new();
+    tokio::time::timeout(PROOF_TAKES, BufReader::new(says).read_line(&mut line))
+        .await
+        .map_err(|_| Error::Spec("the sandbox did not start in time".into()))?
+        .map_err(io("starting the sandbox"))?;
+    Ok(line.trim().to_owned())
+}
+
 struct Enterer {
+    helper: PathBuf,
+    file: PathBuf,
     prefix: Vec<OsString>,
+    marks: Marks,
+    held: Mutex<Option<ChildStdin>>,
 }
 
 impl Enter for Enterer {
-    fn command(&self, line: CommandLine) -> CommandLine {
-        let mut args: Vec<OsString> = self.prefix[1..].to_vec();
+    fn command(&self, line: CommandLine, id: Option<ProcessId>) -> CommandLine {
+        let mut args: Vec<OsString> = vec![
+            self.helper.clone().into(),
+            "confine".into(),
+            "--marks".into(),
+            self.marks.dir().into(),
+            "--profile".into(),
+            self.file.clone().into(),
+        ];
+        if let Some(id) = id {
+            args.extend(["--name".into(), id.to_string().into()]);
+        }
+        args.push("--".into());
+        args.extend(self.prefix.iter().cloned());
         args.push(line.program.into_os_string());
         args.extend(line.args);
         CommandLine {
-            program: PathBuf::from(&self.prefix[0]),
+            program: ENV.into(),
             args,
         }
     }
 
-    fn teardown(&self) -> Option<std::process::Command> {
-        None
+    fn finish(&self, id: ProcessId) -> Result<(), Error> {
+        self.marks.end_command(&id.to_string())
+    }
+
+    fn end(&self) -> Result<(), Error> {
+        self.marks.end_all()
+    }
+
+    fn let_go(&self, _anchor: u32) {
+        if let Ok(mut held) = self.held.lock() {
+            held.take();
+        }
     }
 }
 
@@ -397,7 +584,13 @@ mod tests {
         let mut spec = spec_in(base.path());
         spec.paths = vec![Mount::read_only(&odd)];
         let layout = Layout::make(&spec).unwrap();
-        let made = profile(&spec, &layout, Path::new("/usr/bin/true"), &NO_NET);
+        let made = profile(
+            &spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        );
         assert!(!made.text.contains("allow default"), "{}", made.text);
         assert!(!made.text.contains('/'), "{}", made.text);
         name_of(&made, &odd);
@@ -448,7 +641,13 @@ mod tests {
             Mount::read_only(&marker),
         ];
         let layout = Layout::make(&spec).unwrap();
-        let made = profile(&spec, &layout, Path::new("/usr/bin/true"), &NO_NET);
+        let made = profile(
+            &spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        );
         let work = rule_at(&made, &spec.worktree, "allow file-read* file-write*");
         assert!(rule_at(&made, &secret, "deny file-read* file-write*") > work);
         assert!(rule_at(&made, &marker, "deny file-write*") > work);
@@ -464,7 +663,13 @@ mod tests {
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
         spec.paths = vec![Mount::named(&lock, Access::ReadWrite)];
         let layout = Layout::make(&spec).unwrap();
-        let made = profile(&spec, &layout, Path::new("/usr/bin/true"), &NO_NET);
+        let made = profile(
+            &spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        );
         let real_lock = real(&lock);
         assert_eq!(real_lock.file_name().unwrap(), "HEAD.lock");
         assert!(real_lock.parent().unwrap().exists());
@@ -479,7 +684,13 @@ mod tests {
         let mut spec = spec_in(base.path());
         spec.paths = vec![Mount::read_only(&shown)];
         let layout = Layout::make(&spec).unwrap();
-        let made = profile(&spec, &layout, Path::new("/usr/bin/true"), &NO_NET);
+        let made = profile(
+            &spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        );
         for p in [&spec.worktree, &layout.home, &layout.tmp] {
             rule_at(&made, p, "allow file-read* file-write*");
         }
@@ -531,7 +742,13 @@ mod tests {
             daemon: &[41001, 41002],
             agent: &[21001],
         };
-        let made = profile(&spec, &layout, Path::new("/usr/bin/true"), &net);
+        let made = profile(
+            &spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &net,
+        );
         let rules: Vec<&str> = made
             .text
             .split("\n(")
@@ -552,6 +769,42 @@ mod tests {
         assert!(rules[2].contains("(remote ip \"localhost:21001\")"));
         assert!(!made.text.contains(":*"), "{}", made.text);
         assert!(!made.text.contains("\"*"), "{}", made.text);
+    }
+
+    #[test]
+    fn a_command_that_starts_after_the_gate_closed_runs_nothing() {
+        let base = tempfile::tempdir().unwrap();
+        let gate = base.path().join("gate");
+        std::fs::write(&gate, "").unwrap();
+        let nothing = Profile {
+            text: String::new(),
+            params: Vec::new(),
+        };
+        let developer = Path::new("/developer/bin");
+        for developer in [None, Some(developer)] {
+            let line = prefix(&nothing, &gate, Path::new("/own/tmp"), developer);
+            let started = || {
+                let out = std::process::Command::new(&line[0])
+                    .args(&line[1..])
+                    .args(["/bin/sh", "-c", "echo \"$TMPDIR $PATH\""])
+                    .env_clear()
+                    .env("PATH", "/bin")
+                    .output()
+                    .unwrap();
+                (
+                    out.status.code(),
+                    String::from_utf8(out.stdout).unwrap().trim().to_owned(),
+                )
+            };
+            let path = match developer {
+                Some(_) => "/own/tmp/ /developer/bin:/bin",
+                None => "/own/tmp/ /bin",
+            };
+            assert_eq!(started(), (Some(0), path.to_owned()));
+            std::fs::remove_file(&gate).unwrap();
+            assert_eq!(started(), (Some(125), String::new()));
+            std::fs::write(&gate, "").unwrap();
+        }
     }
 
     #[test]

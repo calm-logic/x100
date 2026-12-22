@@ -135,6 +135,17 @@ pub fn sh(script: &str) -> CommandLine {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+pub const DETACHED: &str = "setsid";
+
+#[cfg(target_os = "macos")]
+pub const DETACHED: &str =
+    "perl -MPOSIX -e 'exit if getpgrp == $$ && fork; POSIX::setsid; exec @ARGV or die'";
+
+pub fn beating(file: &str) -> String {
+    format!("{DETACHED} sh -c 'while :; do echo x >> {file}; sleep 0.05; done'")
+}
+
 pub fn base_env(sandbox: &Sandbox) -> Vec<(String, String)> {
     vec![
         ("PATH".into(), "/usr/bin:/bin".into()),

@@ -4,6 +4,8 @@ mod expose;
 mod git;
 pub mod helper;
 #[cfg(target_os = "macos")]
+mod marks;
+#[cfg(target_os = "macos")]
 mod ports;
 mod processes;
 mod programs;
@@ -11,6 +13,8 @@ mod programs;
 mod seatbelt;
 pub mod toolchain;
 pub mod tunnel;
+#[cfg(target_os = "macos")]
+mod watcher;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -34,7 +38,7 @@ pub use seatbelt::Seatbelt;
 pub use toolchain::Toolchain;
 pub use x100_harness::{CommandLine, CommandWrapper};
 
-use expose::{Tunnelled, Ways};
+use expose::Ways;
 use processes::Processes;
 
 #[async_trait]
@@ -170,6 +174,10 @@ pub enum Error {
     },
     #[error("no process {0} in this sandbox")]
     NoProcess(ProcessId),
+    #[error("process {id} ended but not all it started: {left}")]
+    Left { id: ProcessId, left: String },
+    #[error("still running after they were ended: {0}")]
+    StillRunning(String),
 }
 
 pub(crate) fn io(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> Error {
@@ -178,9 +186,17 @@ pub(crate) fn io(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> Erro
 }
 
 pub(crate) trait Enter: Send + Sync {
-    fn command(&self, line: CommandLine) -> CommandLine;
-    fn teardown(&self) -> Option<std::process::Command>;
-    fn stop_grace(&self) -> std::time::Duration {
+    fn command(&self, line: CommandLine, id: Option<ProcessId>) -> CommandLine;
+    fn finish(&self, _id: ProcessId) -> Result<(), Error> {
+        Ok(())
+    }
+    fn end(&self) -> Result<(), Error> {
+        Ok(())
+    }
+    fn let_go(&self, anchor: u32) {
+        signal(anchor, Signal::SIGKILL);
+    }
+    fn stop_grace(&self) -> Duration {
         processes::GRACE
     }
 }
@@ -192,7 +208,6 @@ pub struct Sandbox {
     anchor: u32,
     alive: Arc<AtomicBool>,
     anchor_task: Option<JoinHandle<()>>,
-    _tunnel: Arc<tunnel::Host>,
     ways: Arc<dyn Ways>,
     endpoints: Vec<Mapping>,
     processes: Processes,
@@ -305,13 +320,9 @@ impl Sandbox {
         layout: Layout,
         enter: Arc<dyn Enter>,
         mut anchor: Child,
-        wait: Duration,
-        ways: Option<Arc<dyn Ways>>,
+        ways: Arc<dyn Ways>,
     ) -> Result<Sandbox, Error> {
         let pid = anchor.id().unwrap_or_default();
-        let (Some(to), Some(from)) = (anchor.stdin.take(), anchor.stdout.take()) else {
-            return Err(Error::Spec("the anchor has no pipes".into()));
-        };
         let alive = Arc::new(AtomicBool::new(true));
         let anchor_task = tokio::spawn({
             let alive = Arc::clone(&alive);
@@ -320,22 +331,13 @@ impl Sandbox {
                 alive.store(false, Ordering::SeqCst);
             }
         });
-        let tunnel = match tunnel::Host::start(from, to, wait).await {
-            Ok(t) => Arc::new(t),
-            Err(e) => {
-                signal(pid, Signal::SIGKILL);
-                return Err(io("starting the sandbox")(e));
-            }
-        };
-        let ways = ways.unwrap_or_else(|| Arc::new(Tunnelled(Arc::clone(&tunnel))));
         let mut sandbox = Sandbox {
-            processes: Processes::new(spec.dir.join("processes"), enter.stop_grace()),
+            processes: Processes::new(spec.dir.join("processes"), Arc::clone(&enter)),
             home: layout.home,
             enter,
             anchor: pid,
             alive,
             anchor_task: Some(anchor_task),
-            _tunnel: tunnel,
             ways,
             endpoints: Vec::new(),
             spec,
@@ -376,16 +378,7 @@ impl Sandbox {
     pub fn wrap(&self) -> CommandWrapper {
         let enter = Arc::clone(&self.enter);
         let alive = Arc::clone(&self.alive);
-        CommandWrapper::new(move |line| {
-            if alive.load(Ordering::SeqCst) {
-                enter.command(line)
-            } else {
-                CommandLine {
-                    program: PathBuf::from("/nonexistent/x100-sandbox-is-gone"),
-                    args: Vec::new(),
-                }
-            }
-        })
+        CommandWrapper::new(move |line| wrapped(&*enter, &alive, line, None))
     }
 
     pub async fn forward(&self, to: SocketAddr) -> Result<Mapping, Error> {
@@ -435,12 +428,12 @@ impl Sandbox {
             env.push(("PORT".into(), port.to_string()));
         }
         let exposed = exposure.as_ref().map(|(_, addr, _)| *addr);
-        let wrapped = self.wrap().apply(line.clone());
+        let line_of = line.clone();
         let (id, exit) = self
             .processes
             .start(
                 line,
-                &wrapped,
+                |id| wrapped(&*self.enter, &self.alive, line_of, Some(id)),
                 &env,
                 &self.spec.worktree,
                 exposure.map(|(_, addr, held)| (addr, held)),
@@ -463,9 +456,10 @@ impl Sandbox {
     }
 
     pub async fn destroy(mut self) -> Result<(), Error> {
-        if let Some(mut teardown) = self.enter.teardown() {
-            let _ = tokio::task::spawn_blocking(move || teardown.output()).await;
-        }
+        let enter = Arc::clone(&self.enter);
+        let ended = tokio::task::spawn_blocking(move || enter.end())
+            .await
+            .map_err(|e| Error::Spec(e.to_string()))?;
         if self.alive.load(Ordering::SeqCst) {
             signal(self.anchor, Signal::SIGKILL);
         }
@@ -473,6 +467,7 @@ impl Sandbox {
             let _ = task.await;
         }
         self.processes.stop_all().await;
+        ended?;
         let dir = self.spec.dir.clone();
         tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&dir))
             .await
@@ -485,10 +480,25 @@ impl Sandbox {
     }
 }
 
+fn wrapped(
+    enter: &dyn Enter,
+    alive: &AtomicBool,
+    line: CommandLine,
+    id: Option<ProcessId>,
+) -> CommandLine {
+    if alive.load(Ordering::SeqCst) {
+        return enter.command(line, id);
+    }
+    CommandLine {
+        program: PathBuf::from("/nonexistent/x100-sandbox-is-gone"),
+        args: Vec::new(),
+    }
+}
+
 impl Drop for Sandbox {
     fn drop(&mut self) {
         if self.alive.load(Ordering::SeqCst) {
-            signal(self.anchor, Signal::SIGKILL);
+            self.enter.let_go(self.anchor);
         }
         self.processes.kill_all();
     }

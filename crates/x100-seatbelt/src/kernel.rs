@@ -1,0 +1,125 @@
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::io;
+
+const PROC_UID_ONLY: u32 = 4;
+const PROC_PIDUNIQIDENTIFIERINFO: c_int = 17;
+const SANDBOX_FILTER_PATH: c_int = 1;
+const SANDBOX_CHECK_NO_REPORT: c_int = 0x4000_0000;
+const READ: &CStr = c"file-read-data";
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct AuditToken {
+    val: [u32; 8],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct UniqueInfo {
+    uuid: [u8; 16],
+    unique: u64,
+    parent_unique: u64,
+    version: i32,
+    parent_version: i32,
+    reserved: [u64; 2],
+}
+
+unsafe extern "C" {
+    fn sandbox_check_by_audit_token(
+        token: AuditToken,
+        operation: *const c_char,
+        filter: c_int,
+        ...
+    ) -> c_int;
+    fn proc_signal_with_audittoken(token: *mut AuditToken, signal: c_int) -> c_int;
+}
+
+pub(crate) struct Identity {
+    pub unique: u64,
+    pub version: i32,
+}
+
+fn token(pid: i32, version: i32) -> AuditToken {
+    let mut token = AuditToken::default();
+    token.val[5] = pid.cast_unsigned();
+    token.val[7] = version.cast_unsigned();
+    token
+}
+
+pub(crate) fn pids() -> io::Result<Vec<i32>> {
+    let uid = unsafe { libc::geteuid() };
+    let mut room = 4096;
+    loop {
+        let mut pids = vec![0i32; room];
+        let bytes = c_int::try_from(size_of_val(pids.as_slice())).expect("a list of pids");
+        let used = unsafe {
+            libc::proc_listpids(
+                PROC_UID_ONLY,
+                uid,
+                pids.as_mut_ptr().cast::<c_void>(),
+                bytes,
+            )
+        };
+        if used <= 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if used < bytes {
+            pids.truncate(used.cast_unsigned() as usize / size_of::<i32>());
+            pids.retain(|p| *p > 0);
+            return Ok(pids);
+        }
+        room *= 2;
+    }
+}
+
+fn info<T: Copy>(pid: i32, flavor: c_int, mut into: T) -> Option<T> {
+    let size = c_int::try_from(size_of::<T>()).expect("a small record");
+    let got = unsafe { libc::proc_pidinfo(pid, flavor, 0, (&raw mut into).cast::<c_void>(), size) };
+    (got == size).then_some(into)
+}
+
+pub(crate) fn identity(pid: i32) -> Option<Identity> {
+    info(pid, PROC_PIDUNIQIDENTIFIERINFO, UniqueInfo::default()).map(|i| Identity {
+        unique: i.unique,
+        version: i.version,
+    })
+}
+
+pub(crate) fn name(pid: i32) -> Option<String> {
+    let empty: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let found = info(pid, libc::PROC_PIDTBSDINFO, empty)?;
+    let name: Vec<u8> = found
+        .pbi_comm
+        .iter()
+        .map(|c| c.to_ne_bytes()[0])
+        .take_while(|c| *c != 0)
+        .collect();
+    Some(String::from_utf8_lossy(&name).into_owned())
+}
+
+pub(crate) fn denied(pid: i32, version: i32, read: Option<&CString>) -> bool {
+    let token = token(pid, version);
+    let verdict = match read {
+        Some(path) => unsafe {
+            sandbox_check_by_audit_token(
+                token,
+                READ.as_ptr(),
+                SANDBOX_FILTER_PATH | SANDBOX_CHECK_NO_REPORT,
+                path.as_ptr(),
+            )
+        },
+        None => unsafe {
+            sandbox_check_by_audit_token(token, std::ptr::null(), SANDBOX_CHECK_NO_REPORT)
+        },
+    };
+    verdict != 0
+}
+
+pub(crate) fn signal(pid: i32, version: i32, signal: i32) -> io::Result<()> {
+    let mut token = token(pid, version);
+    match unsafe { proc_signal_with_audittoken(&raw mut token, signal) } {
+        0 => Ok(()),
+        -1 => Err(io::Error::last_os_error()),
+        code => Err(io::Error::from_raw_os_error(code)),
+    }
+}

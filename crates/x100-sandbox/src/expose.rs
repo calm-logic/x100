@@ -1,9 +1,11 @@
 use std::any::Any;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use tokio::net::TcpListener;
+use tokio::process::Child;
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::tunnel;
@@ -36,7 +38,17 @@ impl Drop for Aborting {
     }
 }
 
-pub(crate) struct Tunnelled(pub(crate) Arc<tunnel::Host>);
+struct Tunnelled(Arc<tunnel::Host>);
+
+pub(crate) async fn tunnelled(anchor: &mut Child, wait: Duration) -> Result<Arc<dyn Ways>, Error> {
+    let (Some(to), Some(from)) = (anchor.stdin.take(), anchor.stdout.take()) else {
+        return Err(Error::Spec("the anchor has no pipes".into()));
+    };
+    let tunnel = tunnel::Host::start(from, to, wait)
+        .await
+        .map_err(io("starting the sandbox"))?;
+    Ok(Arc::new(Tunnelled(Arc::new(tunnel))))
+}
 
 #[async_trait]
 impl Ways for Tunnelled {
@@ -74,7 +86,7 @@ async fn open(tunnel: Arc<tunnel::Host>, port: u16) -> Result<(SocketAddr, Expos
                         let tunnel = Arc::clone(&tunnel);
                         connections.spawn(async move { tunnel.dial(port, socket).await });
                     }
-                    Err(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+                    Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
                 },
                 Some(_) = connections.join_next(), if !connections.is_empty() => {}
             }
