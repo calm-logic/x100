@@ -1233,7 +1233,7 @@ mod tests {
         let off = json!({
             "tool_name": "ScheduleWakeup",
             "tool_use_id": "toolu_3",
-            "tool_input": { "stop": true },
+            "tool_input": { "stop": true, "delaySeconds": 900 },
             "tool_response": {},
         });
         hook(&mut claude, "PreToolUse", off.clone());
