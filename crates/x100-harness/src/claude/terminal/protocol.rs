@@ -354,6 +354,7 @@ impl ClaudeTerminal {
     }
 
     fn end_unless_in_background(&mut self, fx: &mut Effects) {
+        self.background &= self.work_running || self.wake_limit().is_some();
         if !self.background {
             self.end_turn(fx);
             return;
@@ -758,7 +759,6 @@ impl Protocol for ClaudeTerminal {
             }
             Some(Waiting::Calls { tries }) => self.wait_for_calls(tries, fx),
             Some(Waiting::Wake { turn }) if turn == self.turn && self.background => {
-                self.background = self.work_running || self.wake_limit().is_some();
                 self.end_unless_in_background(fx);
             }
             Some(Waiting::Hook { turn, error }) if turn == self.turn && self.phase.is_some() => {
@@ -1223,6 +1223,30 @@ mod tests {
             "{:?}",
             stop.emit
         );
+    }
+
+    #[test]
+    fn a_wakeup_that_expires_while_the_last_text_is_awaited_ends_the_turn() {
+        let (mut claude, _dir) = mid_turn("");
+        let now = fake_clock(&mut claude, 1_000);
+        wake_scheduled(&mut claude, 60);
+        let until = 61_000 + WAKE_MARGIN.as_millis() as u64;
+        now.store(until - 10, Ordering::SeqCst);
+        let mut fx = Effects::default();
+        let call = HookCall {
+            event: "Stop".into(),
+            body: json!({ "last_assistant_message": "never written", "background_tasks": [] }),
+            reply: None,
+        };
+        claude.hook(call, &mut fx);
+        assert!(claude.waits_in_background());
+        while let Some(after) = fx.wake_after {
+            now.fetch_add(after.as_millis() as u64, Ordering::SeqCst);
+            fx = Effects::default();
+            claude.wake(&mut fx);
+        }
+        assert!(ends(&fx.emit), "{:?}", fx.emit);
+        assert!(!claude.waits_in_background());
     }
 
     #[test]
