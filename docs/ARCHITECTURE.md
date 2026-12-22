@@ -2922,9 +2922,10 @@ name, command, `StageEnvironment` (`development`, `staging` or `production`, by 
 `SettingChanged` event written before it reads as an empty pipeline. Only the builder sets it: `SettingChange::Pipeline`
 goes through `projects.change_setting` (MCP `change_setting`, `{"pipeline": [...]}`; `x100 pipeline add` and `clear`
 append to or replace the list the same way), which checks it with
-`pipeline::check_pipeline` before it is taken: a non-empty name and command, no NUL character, names unique, and
-`after-merge` reserved. Refusals are `rejected` with the reason. The fold refuses it from any actor but the builder (`Corrupt::BuildersOnly`,
-with the other builder-only settings) and replaces the list whole; an empty list clears it.
+`pipeline::check_pipeline` before it is taken: a non-empty name and command, no space at either end of a name and no
+control character in it, no NUL character in a command, names unique, and `after-merge` reserved. Refusals are
+`rejected` with the reason. The fold refuses it from any actor but the builder (`Corrupt::BuildersOnly`, with the
+other builder-only settings) and replaces the list whole; an empty list clears it.
 
 `Settings::stages()` is the one reading of it: the after-merge command, when set, comes first as a stage named
 `after-merge`, in the development environment and with no `needs_yes`, then the pipeline's stages in order. A command on

@@ -1220,7 +1220,7 @@ async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
     );
 }
 
-async fn local_project(mcp: &Mcp) -> (String, String) {
+async fn local_project(mcp: &Mcp) -> (tempfile::TempDir, String, String) {
     let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
     std::fs::write(
@@ -1234,7 +1234,7 @@ async fn local_project(mcp: &Mcp) -> (String, String) {
     let created = call(mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
     let project = id_in(&created, "Created project", "prj_");
     let listed = call(mcp, "projects", json!({})).await;
-    (project, listed)
+    (folder, project, listed)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1248,7 +1248,7 @@ async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp()
         .await
         .expect("the daemon answers");
     any_host::on_any_host(&setup).await;
-    let (project, listed) = local_project(&mcp).await;
+    let (_folder, project, listed) = local_project(&mcp).await;
     assert!(listed.contains("Inferred Demo"), "{listed}");
     let reads = |text: &str| {
         text.lines()
@@ -2643,7 +2643,7 @@ async fn the_release_pipeline_is_set_read_and_refused_over_mcp() {
         server: _server,
         mcp,
     } = bare_session().await;
-    let (project, _) = local_project(&mcp).await;
+    let (_folder, project, _) = local_project(&mcp).await;
     let settings = || call(&mcp, "settings", json!({ "project": project }));
     let line = |text: &str| {
         text.lines()

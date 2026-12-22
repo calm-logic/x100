@@ -57,14 +57,23 @@ impl Stage {
         if self.name.trim().is_empty() {
             return Err("a pipeline stage needs a name".into());
         }
+        if self.name.trim() != self.name || self.name.contains(char::is_control) {
+            return Err(format!(
+                "the stage name {:?} cannot start or end with a space or hold a control character",
+                self.name
+            ));
+        }
         if self.name == AFTER_MERGE_STAGE {
             return Err("after-merge names the after-merge command, not a stage".into());
         }
         if self.command.trim().is_empty() {
             return Err(format!("stage {} needs a command", self.name));
         }
-        if self.name.contains('\0') || self.command.contains('\0') {
-            return Err(format!("stage {} cannot hold a NUL character", self.name));
+        if self.command.contains('\0') {
+            return Err(format!(
+                "the command of stage {} cannot hold a NUL character",
+                self.name
+            ));
         }
         Ok(())
     }
@@ -104,6 +113,22 @@ mod tests {
         assert!(check_pipeline(&[stage(AFTER_MERGE_STAGE, "make")]).is_err());
         assert!(check_pipeline(&[stage("deploy", "a"), stage("deploy", "b")]).is_err());
         assert!(check_pipeline(&[stage("deploy", "a"), stage("ship", "b")]).is_ok());
+    }
+
+    #[test]
+    fn a_stage_name_that_reads_like_another_is_refused() {
+        for name in [
+            "after-merge ",
+            " deploy",
+            "deploy ",
+            "deploy\u{a0}",
+            "de\nploy",
+            "de\tploy",
+            "de\0ploy",
+        ] {
+            assert!(check_pipeline(&[stage(name, "make")]).is_err(), "{name:?}");
+        }
+        assert!(check_pipeline(&[stage("deploy to staging", "make")]).is_ok());
     }
 
     #[test]
