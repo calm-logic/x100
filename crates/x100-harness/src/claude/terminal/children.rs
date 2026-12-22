@@ -74,6 +74,10 @@ impl Children {
         Self::with_clock(Box::new(move || start.elapsed()))
     }
 
+    pub fn now(&self) -> Duration {
+        (self.now)()
+    }
+
     pub fn with_clock(now: Box<dyn Fn() -> Duration + Send>) -> Self {
         Self {
             now,

@@ -1882,9 +1882,16 @@ persistent monitor, or one the session's calls did not start, runs until the ses
 command that never ends, such as a web server, looks the same in that list as a build. So the first `Stop` that lists
 such work is answered with `decision: block` and a reason that names each command: the agent stops what never ends by
 itself and ends its turn again. Only the `Stop` after that answer (`stop_hook_active`) waits (2026-12-20; before, a
-worker and its finished work sat for 78 minutes behind two `python3 -m http.server` processes). Meanwhile the idle
+worker and its finished work sat for 78 minutes behind two `python3 -m http.server` processes). A pending
+`ScheduleWakeup` counts the same way: a `Stop` while its `delaySeconds` from the call's input has not yet passed, plus a
+60 s margin (`WAKE_MARGIN`), holds the turn, and the turn ends at that time if nothing else holds it. The delay is read
+as Claude Code runs it, between one minute and one hour, and a call with `stop: true` takes the wake back. Claude Code
+resuming (a `working` state while the turn is held) means the wake has fired, so a stop after it ends the turn at
+once. If work in the background also held the turn, that work may be what resumed it, and a wake not yet due stays
+pending. Meanwhile the idle
 state on the terminal ends nothing, an interrupt ends the turn at once, and the connection stalls only after the
-time a running tool has (`StallPolicy::while_tool_runs`). Why: on T-001 a worker ran its crate's tests in the
+time a running tool has (`StallPolicy::while_tool_runs`), or after the wake's delay and margin if that is longer
+(`Protocol::expected_silence`). Why: on T-001 a worker ran its crate's tests in the
 background and ended its turn to wait for them, and each such end was counted as stopping, twice within two
 minutes, so the task was reported failed while the tests still compiled. Codex has no equivalent: its app-server
 starts a turn only on `turn/start` and reports no background work at `turn/completed` (0.177.4's schema). Tested by
@@ -1894,7 +1901,15 @@ Code against the fake provider), `claude_in_a_terminal_waiting_on_a_monitor_ends
 `a_stop_with_a_command_still_running_asks_once_and_then_waits_for_it`,
 `a_stop_with_work_running_in_the_background_waits_for_the_stop_after_it`,
 `a_stop_with_only_a_monitor_that_runs_until_the_session_ends_ends_the_turn` and
-`a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has`.
+`a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has`, and for a pending wake
+`a_stop_with_a_schedule_wakeup_pending_waits_until_its_time_plus_a_margin`,
+`a_stop_after_a_schedule_wakeup_fired_ends_the_turn_though_its_margin_has_not_passed`,
+`a_stop_past_the_wakeups_time_plus_its_margin_ends_the_turn_as_any_stop_does`,
+`a_schedule_wakeup_that_was_called_off_holds_no_turn`,
+`a_wakeup_that_expires_while_the_last_text_is_awaited_ends_the_turn`,
+`work_that_ends_before_a_wakeup_is_due_leaves_the_wakeup_pending`,
+`a_pending_wakeup_is_expected_to_be_silent_as_long_as_claude_code_lets_it_be` and
+`a_turn_that_said_how_long_it_will_be_silent_is_not_stalled_before_then`.
 
 **proposed (2026-12-17)** When the daemon reports a task failed for its agent after the turns without progress, it
 first commits the agent's working directory to the task's branch, as the agent's own `report` does

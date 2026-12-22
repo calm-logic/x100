@@ -93,5 +93,8 @@ pub(crate) trait Protocol: Send + 'static {
     fn waits_in_background(&self) -> bool {
         false
     }
+    fn expected_silence(&self) -> Duration {
+        Duration::ZERO
+    }
     fn closing(&mut self, _fx: &mut Effects) {}
 }
