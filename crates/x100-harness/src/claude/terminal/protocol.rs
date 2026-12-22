@@ -34,7 +34,30 @@ const ROWS_TRIES: u32 = 100;
 const CHILD_EVERY: Duration = Duration::from_millis(250);
 const ENTER_AFTER_COMMAND: Duration = Duration::from_millis(500);
 const WAKE_MARGIN: Duration = Duration::from_secs(60);
+const SHORTEST_WAKE: f64 = 60.0;
+const LONGEST_WAKE: f64 = 3600.0;
 const COMMAND_SHOWN: usize = 200;
+
+#[derive(Debug, Clone, Copy)]
+struct PendingWake {
+    set: Duration,
+    delay: Duration,
+}
+
+impl PendingWake {
+    fn is_due(self, now: Duration) -> bool {
+        now >= self.set + self.delay
+    }
+
+    fn longest_wait(self) -> Duration {
+        self.delay + WAKE_MARGIN
+    }
+
+    fn left(self, now: Duration) -> Option<Duration> {
+        let until = self.set + self.longest_wait();
+        (now < until).then(|| until - now)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -75,7 +98,7 @@ pub(crate) struct ClaudeTerminal {
     interrupting: bool,
     background: bool,
     work_running: bool,
-    wake_due: Option<Duration>,
+    pending_wake: Option<PendingWake>,
     ending_monitors: HashSet<String>,
     waiting: Option<Waiting>,
     transcript: Option<Transcript>,
@@ -102,7 +125,7 @@ impl ClaudeTerminal {
             interrupting: false,
             background: false,
             work_running: false,
-            wake_due: None,
+            pending_wake: None,
             ending_monitors: HashSet::new(),
             waiting: None,
             transcript: None,
@@ -257,7 +280,7 @@ impl ClaudeTerminal {
         let interrupted = std::mem::take(&mut self.interrupting);
         self.background = false;
         self.work_running = false;
-        self.wake_due = None;
+        self.pending_wake = None;
         self.phase = None;
         self.waiting = None;
         if let Some(context) = self.spent(fx) {
@@ -342,15 +365,13 @@ impl ClaudeTerminal {
     }
 
     fn wake_limit(&self) -> Option<Duration> {
-        let until = self.wake_due? + WAKE_MARGIN;
-        let now = self.children.now();
-        (now < until).then(|| until - now)
+        self.pending_wake?.left(self.children.now())
     }
 
     fn fail(&mut self, failure: Failure, fx: &mut Effects) {
         self.background = false;
         self.work_running = false;
-        self.wake_due = None;
+        self.pending_wake = None;
         self.phase = None;
         self.waiting = None;
         self.spent(fx);
@@ -423,11 +444,14 @@ impl ClaudeTerminal {
     }
 }
 
-fn wake_delay(tool: &str, input: &Value) -> Option<Duration> {
-    (tool == "ScheduleWakeup")
-        .then(|| input["delaySeconds"].as_u64())
-        .flatten()
-        .map(Duration::from_secs)
+fn wake_delay(input: &Value) -> Option<Duration> {
+    if input["stop"] == true {
+        return None;
+    }
+    let seconds = input["delaySeconds"].as_f64()?;
+    Some(Duration::from_secs_f64(
+        seconds.clamp(SHORTEST_WAKE, LONGEST_WAKE),
+    ))
 }
 
 const REPL_TOOL: &str = "REPL";
@@ -483,6 +507,12 @@ impl Protocol for ClaudeTerminal {
 
     fn waits_in_background(&self) -> bool {
         self.background
+    }
+
+    fn expected_silence(&self) -> Duration {
+        self.pending_wake
+            .filter(|_| self.background)
+            .map_or(Duration::ZERO, PendingWake::longest_wait)
     }
 
     fn closing(&mut self, fx: &mut Effects) {
@@ -566,8 +596,10 @@ impl Protocol for ClaudeTerminal {
                     if let Some(task) = ending_monitor(tool, &body["tool_response"]) {
                         self.ending_monitors.insert(task.to_owned());
                     }
-                    if let Some(delay) = wake_delay(tool, &body["tool_input"]) {
-                        self.wake_due = Some(self.children.now() + delay);
+                    if tool == "ScheduleWakeup" {
+                        let set = self.children.now();
+                        self.pending_wake =
+                            wake_delay(&body["tool_input"]).map(|delay| PendingWake { set, delay });
                     }
                     let response = &body["tool_response"];
                     if tool == REPL_TOOL && response.is_object() {
@@ -699,10 +731,14 @@ impl Protocol for ClaudeTerminal {
             }
             Status::Working => {
                 self.idle = false;
-                if std::mem::take(&mut self.background) {
-                    self.wake_due = None;
+                let was_waiting = std::mem::take(&mut self.background);
+                let work_may_have_resumed_it = std::mem::take(&mut self.work_running);
+                if was_waiting {
+                    let now = self.children.now();
+                    self.pending_wake = self
+                        .pending_wake
+                        .filter(|wake| work_may_have_resumed_it && !wake.is_due(now));
                 }
-                self.work_running = false;
             }
             Status::Error | Status::Clear => {}
         }
@@ -1187,6 +1223,52 @@ mod tests {
             "{:?}",
             stop.emit
         );
+    }
+
+    #[test]
+    fn a_schedule_wakeup_that_was_called_off_holds_no_turn() {
+        let (mut claude, _dir) = mid_turn("");
+        fake_clock(&mut claude, 1_000);
+        wake_scheduled(&mut claude, 900);
+        let off = json!({
+            "tool_name": "ScheduleWakeup",
+            "tool_use_id": "toolu_3",
+            "tool_input": { "stop": true },
+            "tool_response": {},
+        });
+        hook(&mut claude, "PreToolUse", off.clone());
+        hook(&mut claude, "PostToolUse", off);
+        let stop = stop_effects(&mut claude);
+        assert!(ends(&stop.emit), "{:?}", stop.emit);
+    }
+
+    #[test]
+    fn work_that_ends_before_a_wakeup_is_due_leaves_the_wakeup_pending() {
+        let running = json!([{ "id": "b1", "type": "shell", "status": "running" }]);
+        for (resumed_at, still_pending) in [(400_000, true), (901_000, false)] {
+            let (mut claude, _dir) = mid_turn("");
+            let now = fake_clock(&mut claude, 1_000);
+            wake_scheduled(&mut claude, 900);
+            assert!(!ends(&stop_with(&mut claude, running.clone())));
+            now.store(resumed_at, Ordering::SeqCst);
+            report(&mut claude, Status::Working);
+            let stop = stop_effects(&mut claude);
+            assert_eq!(!ends(&stop.emit), still_pending, "{:?}", stop.emit);
+            assert_eq!(claude.waits_in_background(), still_pending);
+        }
+    }
+
+    #[test]
+    fn a_pending_wakeup_is_expected_to_be_silent_as_long_as_claude_code_lets_it_be() {
+        for (asked, held) in [(5, 60), (900, 900), (3_600, 3_600), (90_000, 3_600)] {
+            let (mut claude, _dir) = mid_turn("");
+            fake_clock(&mut claude, 1_000);
+            wake_scheduled(&mut claude, asked);
+            assert_eq!(claude.expected_silence(), Duration::ZERO);
+            let wait = Duration::from_secs(held) + WAKE_MARGIN;
+            assert_eq!(stop_effects(&mut claude).wake_after, Some(wait));
+            assert_eq!(claude.expected_silence(), wait);
+        }
     }
 
     const PROMPT_ON_SCREEN: &str =

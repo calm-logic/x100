@@ -317,6 +317,7 @@ impl Supervisor {
         } else {
             self.launch.stall.while_tool_runs
         };
+        let limit = limit.max(self.protocol.expected_silence());
         let silent_for = self.launch.clock.now().since(self.last_activity);
         (silent_for > limit).then_some(Failure::Stalled { silent_for })
     }
