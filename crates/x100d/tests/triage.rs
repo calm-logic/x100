@@ -138,7 +138,6 @@ impl Rig {
             ],
         );
         let client = env.client().await;
-        common::uncontained_if_no_sandbox(&client).await;
         client
             .connect_decision_model(DecisionProvider::Jev, KEY)
             .await

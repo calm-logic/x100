@@ -43,7 +43,7 @@ impl Local {
         let mut o = Options::new(self.env.socket(), "test");
         o.startup_timeout = WAIT;
         let client = Client::connect(o).await.unwrap();
-        common::uncontained_if_no_sandbox(&client).await;
+        common::on_any_host(&client).await;
         client
     }
 

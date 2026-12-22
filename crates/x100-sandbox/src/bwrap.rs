@@ -33,6 +33,7 @@ const ANCHOR_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sb
 #[async_trait]
 impl Backend for Bubblewrap {
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error> {
+        crate::only_mounts(&spec)?;
         let layout = Layout::make(&spec)?;
         let tools = (find("nsenter")?, find("bwrap")?);
         let mut unshare = vec!["--user", "--map-root-user"];
@@ -76,6 +77,7 @@ impl Backend for Bubblewrap {
             Arc::new(enter),
             anchor,
             Duration::from_secs(10),
+            None,
         )
         .await
     }
@@ -167,7 +169,7 @@ fn prefix(
     let all = mounts(spec, layout);
     for m in &all {
         match &m.source {
-            Source::Same => {}
+            Source::Same | Source::Named | Source::Prefix => {}
             Source::Host(from) => {
                 let flag = match m.access {
                     Access::ReadOnly => "--ro-bind",

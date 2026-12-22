@@ -2,7 +2,9 @@ mod common;
 
 use common::*;
 use x100_core::agent::{AgentState, Waiting};
-use x100_proto::CreateProject;
+use x100_core::capacity::ByteCount;
+use x100_core::settings::DaemonSetting;
+use x100_proto::{CreateProject, SetDaemonSetting};
 use x100_tui::app::Tab;
 use x100_tui::remember::Remember;
 
@@ -44,6 +46,15 @@ fn the_budget_tab_shows_a_nearly_spent_window_and_the_queue_in_start_order() {
             })
             .await
             .expect("three workers are queued");
+        for setting in [
+            DaemonSetting::MemoryFloor(ByteCount::gib(1)),
+            DaemonSetting::DiskFloor(ByteCount::gib(2)),
+        ] {
+            client
+                .request(SetDaemonSetting { setting })
+                .await
+                .expect("the setting is taken");
+        }
         project
     });
     let mut screen = run.tui(Remember::none());
@@ -80,6 +91,6 @@ fn the_budget_tab_shows_a_nearly_spent_window_and_the_queue_in_start_order() {
         text.contains("has used 96% of its 5-hour window and this work starts only below 90%"),
         "{text}"
     );
-    assert!(line("Memory").contains("floor 2.0 GB"), "{text}");
-    assert!(line("Disk").contains("floor 50.0 GB"), "{text}");
+    assert!(line("Memory").contains("floor 1.0 GB"), "{text}");
+    assert!(line("Disk").contains("floor 2.0 GB"), "{text}");
 }

@@ -20,7 +20,7 @@ QUEUED
 MACHINE
   local: 3 of 16 connections live
   Memory        [███░░░░░░░░░░░░░░░░░] 25.3 GB free of 31.2 GB, floor 2.0 GB
-  Disk          [██████████████████░░] 80.9 GB free of 1006.9 GB, floor 50.0 GB
+  Disk          [██████████████████░░] 80.9 GB free of 1006.9 GB, floor 25.0 GB
 
 SPEND PER AGENT
   Lead             $0.05
