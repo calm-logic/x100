@@ -8,6 +8,23 @@ use std::process::{Command, Output, Stdio};
 use common::*;
 use x100_sandbox::{Backend, Sandbox};
 
+struct Ended(std::process::Child);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct Defaults(String);
+
+impl Drop for Defaults {
+    fn drop(&mut self) {
+        let _ = host("defaults", &["delete", &self.0]);
+    }
+}
+
 struct Rig {
     sandbox: Sandbox,
     work: PathBuf,
@@ -202,9 +219,11 @@ async fn an_agent_reaches_none_of_the_machines_services() {
 
 const SNOOP: &str = r#"
 #include <libproc.h>
+#include <mach/mach.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ptrace.h>
 #include <sys/sysctl.h>
 static char seen[1 << 20];
 int main(int argc, char **argv) {
@@ -220,8 +239,14 @@ int main(int argc, char **argv) {
     struct proc_bsdinfo info;
     int named = proc_pidpath(pid, path, sizeof path) > 0;
     int described = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) > 0;
-    printf("secret %d table %d list %d path %d info %d\n",
-           secret, table, proc_listallpids(0, 0) > 0, named, described);
+    mach_port_t port = MACH_PORT_NULL;
+    int task = !task_for_pid(mach_task_self(), pid, &port);
+    int task_name = !task_name_for_pid(mach_task_self(), pid, &port);
+    int traced = !ptrace(PT_ATTACHEXC, pid, 0, 0);
+    if (traced) ptrace(PT_DETACH, pid, 0, 0);
+    printf("taken %d name %d secret %d table %d list %d path %d info %d\n",
+           task || traced, task_name, secret, table,
+           proc_listallpids(0, 0) > 0, named, described);
 }
 "#;
 
@@ -230,13 +255,13 @@ async fn an_agent_learns_nothing_of_the_processes_outside() {
     let base = scratch();
     let rig = rig(base.path(), "snoop").await;
     let snoop = build(&rig.work, "snoop", SNOOP);
-    let mut outside = Command::new(HELPER)
+    let outside = Command::new(HELPER)
         .arg("lingering")
         .env("A_TOKEN", "an-outside-secret")
         .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
-    let pid = outside.id().to_string();
+        .spawn();
+    let outside = Ended(outside.unwrap());
+    let pid = outside.0.id().to_string();
     let seen = host(snoop.to_str().unwrap(), &[&pid]);
     let out = run(&rig.sandbox, &format!("./snoop {pid}")).await;
     let own = run(
@@ -244,12 +269,14 @@ async fn an_agent_learns_nothing_of_the_processes_outside() {
         "A_TOKEN=an-outside-secret sleep 5 & ./snoop $!; kill $!",
     )
     .await;
-    outside.kill().unwrap();
-    outside.wait().unwrap();
-    assert_eq!(stdout(&seen), "secret 1 table 1 list 1 path 1 info 1");
+    assert!(
+        stdout(&seen).ends_with("name 1 secret 1 table 1 list 1 path 1 info 1"),
+        "{}",
+        text(&seen)
+    );
     assert_eq!(
         stdout(&out),
-        "secret 0 table 0 list 0 path 0 info 0",
+        "taken 0 name 0 secret 0 table 0 list 0 path 0 info 0",
         "{}",
         text(&out)
     );
@@ -304,6 +331,7 @@ async fn an_agent_has_no_hand_on_the_desktop_or_its_settings() {
     let rig = rig(base.path(), "desktop").await;
     let domain = format!("dev.x100.test.{}", name("defaults"));
     let set = host("defaults", &["write", &domain, "theirs", "kept"]);
+    let _deleted = Defaults(domain.clone());
     assert!(set.status.success(), "{}", text(&set));
     let made = rig.work.join("by-an-event");
     let script = format!(
@@ -322,7 +350,6 @@ async fn an_agent_has_no_hand_on_the_desktop_or_its_settings() {
     );
     let out = run(&rig.sandbox, &script).await;
     let kept = host("defaults", &["read", &domain, "theirs"]);
-    let _ = host("defaults", &["delete", &domain]);
     assert_eq!(stdout(&out), "done", "{}", text(&out));
     assert_eq!(stdout(&kept), "kept");
     assert!(!made.exists());
@@ -353,4 +380,180 @@ async fn everyday_programs_need_none_of_the_services() {
         text(&out)
     );
     rig.sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_outside_is_refused_by_each_of_its_names() {
+    use std::os::unix::fs::MetadataExt;
+    let base = scratch();
+    let rig = rig(base.path(), "names").await;
+    let secret = base.path().canonicalize().unwrap().join("secret");
+    std::fs::write(&secret, "theirs").unwrap();
+    let at = secret.metadata().unwrap();
+    let names = [
+        secret.display().to_string(),
+        format!("/System/Volumes/Data{}", secret.display()),
+        format!("/.vol/{}/{}", at.dev(), at.ino()),
+    ];
+    for name in &names {
+        assert_eq!(std::fs::read_to_string(name).unwrap(), "theirs", "{name}");
+        let script = format!(
+            "cat {name} && echo READ; ls {name} && echo SEEN; (echo mine >> {name}) && echo WROTE; echo done"
+        );
+        let out = run(&rig.sandbox, &script).await;
+        assert_eq!(stdout(&out), "done", "{name}: {}", text(&out));
+    }
+    assert_eq!(std::fs::read_to_string(&secret).unwrap(), "theirs");
+    rig.sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_homebrews_services_keep_is_not_read() {
+    let kept = Path::new("/opt/homebrew/var");
+    if !kept.is_dir() {
+        return missing("homebrew", "there is no /opt/homebrew/var on this machine");
+    }
+    let base = scratch();
+    let rig = rig(base.path(), "homebrew").await;
+    let script = "ls /opt/homebrew/bin >/dev/null && echo programs
+         ls /opt/homebrew/var 2>/dev/null; ls /opt/homebrew/etc 2>/dev/null; echo done";
+    let out = run(&rig.sandbox, script).await;
+    assert!(std::fs::read_dir(kept).unwrap().next().is_some());
+    assert_eq!(stdout(&out), "programs\ndone", "{}", text(&out));
+    rig.sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_program_that_runs_as_another_user_does_not_start() {
+    let base = scratch();
+    let rig = rig(base.path(), "setuid").await;
+    let programs = [
+        "/usr/bin/crontab",
+        "/usr/bin/at",
+        "/usr/bin/su",
+        "/usr/bin/sudo",
+        "/bin/ps",
+    ];
+    for program in programs {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(program).unwrap().permissions().mode();
+        assert!(mode & 0o6000 != 0, "{program} is an ordinary program");
+        let out = run(&rig.sandbox, &format!("{program} -l </dev/null")).await;
+        assert_eq!(out.status.code(), Some(126), "{program}: {}", text(&out));
+    }
+    rig.sandbox.destroy().await.unwrap();
+}
+
+const KERNEL: &str = r#"
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
+#include <fcntl.h>
+#include <mach/mach.h>
+#include <stdio.h>
+#include <sys/ipc.h>
+#include <sys/msg.h>
+#include <sys/sem.h>
+#include <sys/shm.h>
+#include <sys/socket.h>
+#include <sys/sys_domain.h>
+#include <sys/sysctl.h>
+static int opens(const char *driver) {
+    io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(driver));
+    io_connect_t held = 0;
+    if (!service || IOServiceOpen(service, mach_task_self(), 0, &held)) return 0;
+    IOServiceClose(held);
+    return 1;
+}
+static int lists(const char *name) {
+    size_t size = 0;
+    return !sysctlbyname(name, 0, &size, 0, 0) && size > 0;
+}
+int main(void) {
+    int drivers = opens("IOHIDSystem") + opens("IOSurfaceRoot") + opens("IOPMrootDomain") + opens("AppleSMC");
+    io_service_t mac = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"));
+    int serial = mac && IORegistryEntryCreateCFProperty(mac, CFSTR("IOPlatformSerialNumber"), 0, 0) != 0;
+    int memory = shmget(IPC_PRIVATE, 4096, 0600), locks = semget(IPC_PRIVATE, 1, 0600), queue = msgget(IPC_PRIVATE, 0600);
+    int shared = (memory >= 0) + (locks >= 0) + (queue >= 0);
+    if (memory >= 0) shmctl(memory, IPC_RMID, 0);
+    if (locks >= 0) semctl(locks, 0, IPC_RMID);
+    if (queue >= 0) msgctl(queue, IPC_RMID, 0);
+    int control = socket(PF_SYSTEM, SOCK_DGRAM, SYSPROTO_CONTROL) >= 0;
+    int connections = lists("net.inet.tcp.pcblist") + lists("net.inet.udp.pcblist") + lists("net.local.stream.pcblist");
+    int crashes = 0;
+    for (int kind = 1; kind < EXC_TYPES_COUNT; kind++) {
+        exception_mask_t mask; mach_msg_type_number_t count = 1;
+        exception_handler_t port = MACH_PORT_NULL; exception_behavior_t how; thread_state_flavor_t flavor;
+        if (!task_get_exception_ports(mach_task_self(), 1 << kind, &mask, &count, &port, &how, &flavor) && count)
+            crashes += port != MACH_PORT_NULL;
+    }
+    int files = 0;
+    for (int file = 3; file < 1024; file++) files += fcntl(file, F_GETFD) >= 0;
+    printf("drivers %d serial %d shared %d control %d connections %d crashes %d files %d\n",
+           drivers, serial, shared, control, connections, crashes > 0, files);
+}
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_gets_nothing_of_the_machine_from_the_kernel() {
+    let base = scratch();
+    let rig = rig(base.path(), "kernel").await;
+    let (from, to) = (rig.work.join("kernel.c"), rig.work.join("kernel"));
+    std::fs::write(&from, KERNEL).unwrap();
+    let built = Command::new("cc")
+        .args(["-framework", "IOKit", "-framework", "CoreFoundation", "-o"])
+        .args([&to, &from])
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", text(&built));
+    let outside = stdout(&host(to.to_str().unwrap(), &[]));
+    let out = run(&rig.sandbox, "./kernel").await;
+    assert!(
+        !outside.starts_with("drivers 0")
+            && outside.contains("serial 1 shared 3 control 1 connections 3 crashes 1"),
+        "{outside}"
+    );
+    assert_eq!(
+        stdout(&out),
+        "drivers 0 serial 0 shared 0 control 0 connections 0 crashes 0 files 0",
+        "{}",
+        text(&out)
+    );
+    rig.sandbox.destroy().await.unwrap();
+}
+
+const TERMINAL: &str = "X100_TEST_IN_A_TERMINAL";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_does_not_get_the_terminal_the_daemon_was_started_from() {
+    if let Some(base) = std::env::var_os(TERMINAL) {
+        assert!(std::fs::File::open("/dev/tty").is_ok(), "no terminal here");
+        let rig = rig(Path::new(&base), "tty").await;
+        let line = sh("(echo typed > /dev/tty) 2>/dev/null && echo HELD; echo done");
+        let env = base_env(&rig.sandbox);
+        let started = rig.sandbox.start_process(line, env, None).await.unwrap();
+        started.exit.wait().await;
+        let log = &rig.sandbox.processes()[0].log;
+        std::fs::copy(log, Path::new(&base).join("said")).unwrap();
+        rig.sandbox.destroy().await.unwrap();
+        return;
+    }
+    let base = scratch();
+    let me = std::env::current_exe().unwrap();
+    let again = format!(
+        "{} --exact a_server_does_not_get_the_terminal_the_daemon_was_started_from; true",
+        me.display()
+    );
+    let out = Command::new("/usr/bin/script")
+        .args(["-q", "/dev/null", "/bin/sh", "-c", &again])
+        .env(TERMINAL, base.path())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let said = std::fs::read_to_string(base.path().join("said"));
+    assert_eq!(
+        said.unwrap_or_else(|_| panic!("{}", text(&out))),
+        "done\n",
+        "{}",
+        text(&out)
+    );
 }

@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, IsTerminal, Read, Write};
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
@@ -48,8 +48,13 @@ fn confine(args: &[String]) -> ExitCode {
         Ok(mark) => mark,
         Err(e) => return fail(&e.to_string()),
     };
-    if let Err(e) = x100_seatbelt::leave_launchd() {
-        return fail(&format!("letting go of launchd: {e}"));
+    if let Err(e) = x100_seatbelt::leave_system_ports() {
+        return fail(&format!("letting go of the system's ports: {e}"));
+    }
+    if !std::io::stdin().is_terminal()
+        && let Err(e) = x100_seatbelt::leave_terminal()
+    {
+        return fail(&format!("letting go of the daemon's terminal: {e}"));
     }
     let mut named = OsString::from("MARK=");
     named.push(mark);

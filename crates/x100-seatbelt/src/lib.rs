@@ -6,6 +6,7 @@ mod kernel;
 
 use std::ffi::CString;
 use std::io;
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -42,8 +43,16 @@ pub fn unique_id(pid: i32) -> Option<u64> {
     kernel::identity(pid).map(|i| i.unique)
 }
 
-pub fn leave_launchd() -> io::Result<()> {
-    kernel::leave_launchd()
+pub fn leave_system_ports() -> io::Result<()> {
+    kernel::leave_system_ports()
+}
+
+pub fn leave_terminal() -> io::Result<()> {
+    match std::fs::File::open("/dev/tty") {
+        Ok(terminal) => kernel::leave_terminal(terminal.as_fd()),
+        Err(e) if e.raw_os_error() == Some(libc::ENXIO) => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 impl Process {

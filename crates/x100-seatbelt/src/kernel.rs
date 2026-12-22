@@ -1,5 +1,6 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io;
+use std::os::fd::{AsRawFd, BorrowedFd};
 
 const PROC_UID_ONLY: u32 = 4;
 const PROC_PIDUNIQIDENTIFIERINFO: c_int = 17;
@@ -7,6 +8,10 @@ const SANDBOX_FILTER_PATH: c_int = 1;
 const SANDBOX_CHECK_NO_REPORT: c_int = 0x4000_0000;
 const TASK_BOOTSTRAP_PORT: c_int = 4;
 const NO_PORT: u32 = 0;
+const EVERY_EXCEPTION: u32 = 0x3ffe;
+const EXCEPTION_DEFAULT: c_int = 1;
+const THREAD_STATE_NONE: c_int = 5;
+const TIOCNOTTY: libc::c_ulong = 0x2000_7471;
 const REGISTERED_PORTS: usize = 3;
 const READ: &CStr = c"file-read-data";
 
@@ -38,6 +43,13 @@ unsafe extern "C" {
     static mach_task_self_: u32;
     fn task_set_special_port(task: u32, which: c_int, port: u32) -> c_int;
     fn mach_ports_register(task: u32, ports: *const u32, count: u32) -> c_int;
+    fn task_set_exception_ports(
+        task: u32,
+        mask: u32,
+        port: u32,
+        behavior: c_int,
+        flavor: c_int,
+    ) -> c_int;
 }
 
 pub(crate) struct Identity {
@@ -130,17 +142,31 @@ pub(crate) fn signal(pid: i32, version: i32, signal: i32) -> io::Result<()> {
     }
 }
 
-pub(crate) fn leave_launchd() -> io::Result<()> {
+pub(crate) fn leave_system_ports() -> io::Result<()> {
     let none = [NO_PORT; REGISTERED_PORTS];
     let count = u32::try_from(none.len()).expect("three ports");
     let results = unsafe {
         [
             mach_ports_register(mach_task_self_, none.as_ptr(), count),
             task_set_special_port(mach_task_self_, TASK_BOOTSTRAP_PORT, NO_PORT),
+            task_set_exception_ports(
+                mach_task_self_,
+                EVERY_EXCEPTION,
+                NO_PORT,
+                EXCEPTION_DEFAULT,
+                THREAD_STATE_NONE,
+            ),
         ]
     };
     match results.into_iter().find(|code| *code != 0) {
         None => Ok(()),
         Some(code) => Err(io::Error::other(format!("the kernel answered {code}"))),
+    }
+}
+
+pub(crate) fn leave_terminal(terminal: BorrowedFd) -> io::Result<()> {
+    match unsafe { libc::ioctl(terminal.as_raw_fd(), TIOCNOTTY) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
     }
 }

@@ -124,7 +124,7 @@ says it is a link (not "another daemon is running").
 | `x100-router` | Finding and allocating leases: effort ranges, allowed harnesses, cost table, cool-offs, machine caps, warm connections, the ledger, budget enforcement. |
 | `x100-jobs` | The real clock, scheduled jobs, and firing them. |
 | `x100-sandbox` | Create, run in, and destroy an isolated workspace for one agent. |
-| `x100-seatbelt` | On macOS, which of the user's processes a Seatbelt profile holds, and a signal to exactly one of them, and letting go of `launchd`. The only calls into the kernel for this, so the `unsafe` they need is in one module. Empty elsewhere. |
+| `x100-seatbelt` | On macOS, which of the user's processes a Seatbelt profile holds, and a signal to exactly one of them, and letting go of `launchd` and the terminal. The only calls into the kernel for this, so the `unsafe` they need is in one module. Empty elsewhere. |
 | `x100-vault` | Encrypted credential store, references, the egress proxy, redaction. |
 | `x100-gate` | Action classification, risk levels, the pause and resume flow. |
 | `x100-integrations` | Services the builder connects once: Homebox and GitHub. Finding a local one, connecting, and the calls. |
@@ -3958,8 +3958,9 @@ token in place of its own, with no login of its own inside, is the first thing s
 **5. Mach services, Unix sockets and Apple events. built (step 4, 2026-12-21)** A port rule covers none of these.
 
 *An agent has no line to launchd.* Every process inherits a "bootstrap port", its line to `launchd`, which hands out
-every other service and runs the user's background jobs. The launcher lets go of it, and of the registered ports, just
-before it becomes `sandbox-exec`, and what it starts inherits none.
+every other service and runs the user's background jobs. The launcher lets go of it just before it becomes
+`sandbox-exec`, and what it starts inherits none. It lets go of the registered ports and of the exception ports, which
+lead to the crash reporter, in the same place. So a crash inside leaves no report.
 - *Why the profile is not enough.* *Measured:* with every service denied by name, a command inside could still start and
   disable a job of the user's own with `launchctl kickstart` and `disable`, and print the login session's services. It
   could not add a job. No rule stopped it without breaking ordinary programs. Apple's BlastDoor profile filters these
@@ -3977,6 +3978,25 @@ before it becomes `sandbox-exec`, and what it starts inherits none.
   `kern.procargs*`, the process table (`kern.proc.*`) and `process-info` of anything but the sandbox's own processes.
 - *Unix sockets* outside the sandbox's folders are denied. `system.sb` allows the system log's, and the profile takes
   that back.
+- *The machine's connections and hardware.* The lists of open connections (`net.*pcblist`) and the properties of
+  devices, the serial number among them, were readable and are denied. No driver could be opened, before or after.
+- *System V memory, queues and semaphores.* *Measured:* no rule on `ipc-sysv` stopped a command from making one. It
+  could not use what it had made, and nobody inside could remove it, while the machine has room for 32 pieces of
+  memory. The six system calls are now denied.
+- *Another process's task.* `task_for_pid`, `task_name_for_pid` and `ptrace` on a process outside are refused.
+- *Setuid programs* such as `crontab`, `at`, `su`, `sudo` and `ps` do not start.
+
+*Files, after the PC's review.*
+- *A file has other names on macOS:* `/System/Volumes/Data/Users/...` and `/.vol/DEVICE/INODE`. *Measured:* both are
+  refused as the plain name is, for reading, writing and looking. A test holds it.
+- *What Homebrew's services keep.* The profile shows `/opt/homebrew`, and `/usr/local` through `/usr`. Databases and
+  other services keep their data in `var` there and their configuration in `etc`, as files of the builder's. Reading
+  both is denied, but for the certificates, OpenSSL's folder and Git's configuration in `etc`. A program that needs
+  more of `etc` cannot read it.
+
+*The daemon's terminal.* A daemon started from a terminal passes that terminal on to what it starts, and the profile
+allows `/dev/tty`. So the launcher lets go of its terminal unless its own input is one, as it is for a connection that
+runs in a terminal the daemon made for it.
 
 *A rule needs a filter to undo one of `system.sb`'s.* *Measured:* `(deny mach-lookup)` changed nothing, since
 `system.sb` allows services by name. `(deny mach-lookup (global-name-prefix ""))` denies them all.
@@ -4001,6 +4021,11 @@ the same thing works outside. Each rule was removed in turn, and one test failed
 - Each of the `process-info`, `kern.procargs` and `kern.proc` rules: the test of other processes. It also fails if a
   command cannot see its own child.
 - The system log's socket: the socket test.
+
+- Each of the rules for connections, device properties, System V calls, the exception ports, the daemon's terminal, and
+  Homebrew's folders: the test named for it.
+
+The file names, the tasks, the drivers and the setuid programs were refused already. Their tests keep it so.
 
 The Apple event was tried only without a line to `launchd`, so no prompt could appear on the builder's screen.
 
@@ -4060,9 +4085,8 @@ with it the Mach services it allows. The known Seatbelt escapes go through those
 application's settings. Point 5 tests each of them, in step 4. Until then the backend is used by its own tests only,
 and no daemon code, setting or development switch chooses it (the PC's condition on #75).
 
-The profile lets a command write to `/dev/tty`, its controlling terminal. Under the daemon that is the agent's own
-pseudo-terminal, so this is harmless there. When terminals are wired to `Seatbelt`, check that the terminal a command
-gets is always one the daemon made for it.
+The profile lets a command write to `/dev/tty`, its controlling terminal. Since step 4 that is only ever a terminal
+the daemon made for it (point 5). When terminals are wired to `Seatbelt`, a test of the daemon should show it there too.
 
 ### What a sandbox shows of a login
 
