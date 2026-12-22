@@ -2639,10 +2639,14 @@ async fn project_conversations_scope_chat_wait_and_question_answers() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_release_pipeline_is_set_read_and_refused_over_mcp() {
     let Session {
-        daemon: _daemon,
+        daemon,
         server: _server,
         mcp,
     } = bare_session().await;
+    let setup = Client::connect(Options::new(daemon.socket(), "any-host"))
+        .await
+        .expect("the daemon answers");
+    any_host::on_any_host(&setup).await;
     let (_folder, project, _) = local_project(&mcp).await;
     let settings = || call(&mcp, "settings", json!({ "project": project }));
     let line = |text: &str| {
