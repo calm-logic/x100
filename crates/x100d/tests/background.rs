@@ -16,7 +16,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 [[turn]]
 repeat = true
-steps = [{ text = "Started it." }, { background = true }]
+steps = [{ text = "Started it." }, { background = true }, { stall = true }]
 "#,
     )
     .unwrap();
