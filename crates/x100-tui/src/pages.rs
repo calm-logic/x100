@@ -85,7 +85,14 @@ impl App {
                 Tab::Tasks => {
                     views::tasks::page(&c, &self.roadmaps.get(&ui.id).cloned().unwrap_or_default())
                 }
-                Tab::Budget => views::budget::page(&c, self.room.as_ref()),
+                Tab::Budget => views::budget::page(
+                    &c,
+                    self.room.as_ref(),
+                    self.tools
+                        .as_ref()
+                        .filter(|(project, _)| *project == ui.id)
+                        .map(|(_, usage)| usage),
+                ),
                 Tab::Log => views::log::page(&ui.log, width),
                 Tab::Preview => views::preview::page(&c),
                 Tab::Settings => views::settings::page(&c, &self.integrations),

@@ -100,17 +100,7 @@ impl Git {
                 base: base.clone(),
             });
         }
-        let unmerged = run(
-            scratch,
-            ["diff", "--name-only", "--diff-filter=U", "-z"],
-            &[],
-        )?;
-        let files: Vec<String> = unmerged
-            .stdout
-            .split(|b| *b == 0)
-            .filter(|p| !p.is_empty())
-            .map(|p| String::from_utf8_lossy(p).into_owned())
-            .collect();
+        let files = super::unmerged(scratch, &[])?;
         let detail = String::from_utf8_lossy(&merge.stdout).trim().to_owned();
         if files.is_empty() {
             return Err(Error::Git {

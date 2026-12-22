@@ -198,6 +198,7 @@ fn spec(dir: &std::path::Path, model: &str, env: Vec<(String, String)>) -> Conne
         resume: None,
         session_dir: None,
         long_cache: false,
+        code_mode: false,
     }
 }
 

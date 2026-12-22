@@ -6,9 +6,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::process::Command;
 
+use crate::expose::tunnelled;
 use crate::{
-    Access, Backend, CommandLine, Enter, Error, Layout, Mount, Sandbox, SandboxSpec, Source, io,
-    mounts, sandbox_env,
+    Access, Backend, CommandLine, Enter, Error, Layout, Mount, ProcessId, Sandbox, SandboxSpec,
+    Source, io, mounts, sandbox_env,
 };
 
 pub(crate) const IMAGE: &str = "x100-sandbox-base:1";
@@ -158,6 +159,7 @@ impl Container {
 #[async_trait]
 impl Backend for Container {
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error> {
+        crate::only_mounts(&spec)?;
         let layout = Layout::make(&spec)?;
         let env_dir = spec.dir.join("env");
         std::fs::create_dir_all(&env_dir).map_err(io("making the environment directory"))?;
@@ -200,7 +202,9 @@ impl Backend for Container {
             let dir = m.from().unwrap_or(&m.path).is_dir();
             make_mount_point(&layout.tmp, &m.path, dir)?;
             match &m.source {
-                Source::Same => args.extend(bind(&m.path, &m.path, m.access)?),
+                Source::Same | Source::Named | Source::Prefix => {
+                    args.extend(bind(&m.path, &m.path, m.access)?)
+                }
                 Source::Host(from) => args.extend(bind(from, &m.path, m.access)?),
                 Source::Nothing if m.path.is_dir() => args.extend([
                     "--mount".into(),
@@ -212,7 +216,7 @@ impl Backend for Container {
             }
         }
         args.extend([self.image.clone(), helper.clone(), "tunnel".into()]);
-        let anchor = self
+        let mut anchor = self
             .runtime
             .command()
             .args(&args)
@@ -249,14 +253,8 @@ impl Backend for Container {
             runtime: self.runtime.clone(),
             name,
         };
-        Sandbox::assemble(
-            spec,
-            layout,
-            Arc::new(enter),
-            anchor,
-            Duration::from_secs(60),
-        )
-        .await
+        let ways = tunnelled(&mut anchor, Duration::from_secs(60)).await?;
+        Sandbox::assemble(spec, layout, Arc::new(enter), anchor, ways).await
     }
 }
 
@@ -313,7 +311,7 @@ struct Enterer {
 }
 
 impl Enter for Enterer {
-    fn command(&self, line: CommandLine) -> CommandLine {
+    fn command(&self, line: CommandLine, _id: Option<ProcessId>) -> CommandLine {
         let mut args: Vec<std::ffi::OsString> = self.prefix.iter().map(Into::into).collect();
         args.push(line.program.into_os_string());
         args.extend(line.args);
@@ -323,14 +321,13 @@ impl Enter for Enterer {
         }
     }
 
-    fn teardown(&self) -> Option<std::process::Command> {
-        let mut c = std::process::Command::new(&self.runtime.program);
-        c.env_clear()
+    fn end(&self) -> Result<(), Error> {
+        let _ = std::process::Command::new(&self.runtime.program)
+            .env_clear()
             .envs(Runtime::env())
             .args(["kill", &self.name])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        Some(c)
+            .output();
+        Ok(())
     }
 
     fn stop_grace(&self) -> Duration {

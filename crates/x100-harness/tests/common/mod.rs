@@ -47,6 +47,7 @@ pub fn spec(n: u128, dir: &Path, model: &str, effort: Effort) -> ConnectionSpec 
         resume: None,
         session_dir: None,
         long_cache: false,
+        code_mode: false,
     }
 }
 

@@ -127,7 +127,9 @@ pub fn settings() -> Settings {
         spec_dir: "specs".into(),
         max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
         max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
+        code_mode: false,
         after_merge: None,
+        pipeline: Vec::new(),
         reflection: Default::default(),
         allowed: BTreeSet::from([id(HarnessId::new, 2)]),
     }
@@ -135,6 +137,18 @@ pub fn settings() -> Settings {
 
 pub fn small_project() -> ProjectState {
     ProjectState::fold(&fernleaf().log[..1]).unwrap()
+}
+
+pub fn new_daemon() -> DaemonState {
+    DaemonState::fold(&[Envelope {
+        seq: Seq(1),
+        at: at(0),
+        by: x100_core::party::Actor::Daemon,
+        event: x100_core::event::DaemonEvent::SettingChanged(DaemonSetting::DiskFloor(
+            x100_core::settings::NEW_DAEMON_DISK_FLOOR,
+        )),
+    }])
+    .unwrap()
 }
 
 pub fn project_events(n: usize) -> Vec<Envelope<x100_core::event::ProjectEvent>> {
@@ -219,7 +233,7 @@ pub fn samples() -> Vec<Sample> {
             Subscribed {
                 subscription: SubscriptionId(1),
                 snapshot: Some(Snapshot {
-                    daemon: DaemonState::default(),
+                    daemon: new_daemon(),
                     projects: [(prj, small_project())].into(),
                 }),
             },
@@ -250,6 +264,47 @@ pub fn samples() -> Vec<Sample> {
             },
             ThreadList {
                 threads: vec![thread_info(false), thread_info(true)],
+            },
+        ),
+        s(
+            ReadToolUsage {
+                project: prj,
+                agent: Some(agt),
+            },
+            {
+                use x100_core::tool_usage::{CallRow, Row, ToolUsage};
+                let row = |name: &str, calls, result_tokens, carried_tokens, trimmed| Row {
+                    name: name.into(),
+                    calls,
+                    result_tokens,
+                    carried_tokens,
+                    trimmed,
+                };
+                ToolUsage {
+                    input_tokens: 90_000,
+                    total: row("all", 3, 2_100, 21_000, 1),
+                    by_tool: vec![
+                        row("Bash", 2, 2_000, 20_000, 1),
+                        row("Read", 1, 100, 1_000, 0),
+                    ],
+                    by_program: vec![row("cargo", 2, 2_000, 20_000, 1)],
+                    top_calls: vec![CallRow {
+                        agent: agt,
+                        thread: format!("{agt}/{}", drv.run),
+                        position: x100_core::thread::Pos(12),
+                        call: "toolu_12".into(),
+                        at: Timestamp::from_millis(1_764_461_400_000),
+                        tool: "Bash".into(),
+                        program: Some("cargo".into()),
+                        trimmed: true,
+                        shown: "cargo test 2>&1 | tail -40".into(),
+                        input_tokens: 9,
+                        result_tokens: 1_000,
+                        answered: true,
+                        carried_requests: 10,
+                        carried_tokens: 10_000,
+                    }],
+                }
             },
         ),
         s(ListRuns { project: prj }, RunList { runs: run_rows() }),
@@ -398,7 +453,7 @@ pub fn samples() -> Vec<Sample> {
             },
             Done {},
         ),
-        s(GetDaemon {}, DaemonState::default()),
+        s(GetDaemon {}, new_daemon()),
         s(
             SetDaemonSetting {
                 setting: DaemonSetting::StallTimeout(Duration::from_secs(600)),

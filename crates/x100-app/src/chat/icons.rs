@@ -22,6 +22,7 @@ pub(crate) const FOLDER_ADD: &str = r#"<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0
 pub(crate) const OPEN: &str =
     r#"<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#;
 pub(crate) const REPLY: &str = r#"<path d="m10 5-7 6 7 6M3 11h9c5 0 8 2 9 8"/>"#;
+pub(crate) const BARS: &str = r#"<path d="M5 20V11m7 9V4m7 16v-6"/>"#;
 pub(crate) const TERMINAL: &str = r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/>"#;
 pub(crate) const SOURCE: &str = r#"<path d="m8 6-6 6 6 6M16 6l6 6-6 6"/>"#;
 

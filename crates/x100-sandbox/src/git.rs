@@ -11,6 +11,82 @@ pub struct GitPrivate {
     pub refs: PathBuf,
     pub logs: PathBuf,
     pub commondir: PathBuf,
+    pub admin: Option<PathBuf>,
+    pub repository_objects: PathBuf,
+}
+
+const WRITTEN_FILES: &[&str] = &[
+    "HEAD",
+    "ORIG_HEAD",
+    "FETCH_HEAD",
+    "MERGE_HEAD",
+    "MERGE_MSG",
+    "MERGE_MODE",
+    "MERGE_RR",
+    "AUTO_MERGE",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "REBASE_HEAD",
+    "BISECT_LOG",
+    "BISECT_START",
+    "BISECT_TERMS",
+    "BISECT_EXPECTED_REV",
+    "BISECT_ANCESTORS_OK",
+    "BISECT_NAMES",
+    "BISECT_RUN",
+    "BISECT_HEAD",
+    "index",
+    "COMMIT_EDITMSG",
+    "packed-refs",
+    "packed-refs.new",
+];
+
+const WRITTEN_FOLDERS: &[&str] = &[
+    "logs",
+    "refs",
+    "objects",
+    "worktrees",
+    "rr-cache",
+    "rebase-merge",
+    "rebase-apply",
+    "sequencer",
+];
+
+const TEMPORARY_INDEXES: &[&str] = &["index.stash.", "next-index-"];
+
+const KEPT_INSIDE_WRITTEN: &[&str] = &["refs/remotes", "refs/x100", "objects/info"];
+
+fn written_by_name(dir: &Path) -> Vec<Mount> {
+    let mut out = Vec::new();
+    for f in WRITTEN_FILES {
+        out.push(Mount::named(dir.join(f), Access::ReadWrite));
+        out.push(Mount::named(
+            dir.join(format!("{f}.lock")),
+            Access::ReadWrite,
+        ));
+    }
+    for d in WRITTEN_FOLDERS {
+        out.push(Mount::named(dir.join(d), Access::ReadWrite));
+    }
+    for d in KEPT_INSIDE_WRITTEN {
+        out.push(Mount::named(dir.join(d), Access::ReadOnly));
+    }
+    out
+}
+
+fn in_place(worktree: &Path, private: &GitPrivate, admin: &Path) -> Vec<Mount> {
+    let mut out = vec![
+        Mount::read_only(&private.common),
+        Mount::read_only(admin),
+        Mount::read_only(&private.repository_objects),
+    ];
+    out.extend(written_by_name(&private.common));
+    out.extend(written_by_name(admin));
+    for temporary in TEMPORARY_INDEXES {
+        out.push(Mount::prefix(admin.join(temporary), Access::ReadWrite));
+    }
+    out.push(Mount::named(worktree.join(".git"), Access::ReadOnly));
+    out
 }
 
 pub fn git_paths(
@@ -18,6 +94,9 @@ pub fn git_paths(
     private: &GitPrivate,
     sandbox_dir: &Path,
 ) -> Result<Vec<Mount>, Error> {
+    if let Some(admin) = &private.admin {
+        return Ok(in_place(worktree, private, admin));
+    }
     let marker = worktree.join(".git");
     if marker.is_dir() {
         return Ok(Vec::new());

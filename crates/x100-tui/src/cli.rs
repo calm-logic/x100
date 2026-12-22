@@ -149,6 +149,57 @@ async fn after_merge(
     }
 }
 
+async fn pipeline(
+    client: &Client,
+    id: ProjectId,
+    what: crate::args::PipelineCmd,
+) -> Result<(), Stop> {
+    use crate::args::PipelineCmd;
+    use x100_core::project::SettingChange;
+    let current = client.with_state(|s| {
+        s.projects
+            .get(&id)
+            .and_then(|p| p.project())
+            .map(|p| p.settings.clone())
+    });
+    let Some(settings) = current else {
+        return Err(Stop::Failed(format!("no project {id}")));
+    };
+    match what {
+        PipelineCmd::Show => {
+            let stages = settings.stages();
+            if stages.is_empty() {
+                return out(&format!("{id}\tnone"));
+            }
+            for (at, stage) in stages.iter().enumerate() {
+                out(&format!(
+                    "{id}\t{}\t{}\t{}\t{}\t{}",
+                    at + 1,
+                    field(&stage.name),
+                    stage.environment.name(),
+                    if stage.needs_yes { "yes" } else { "no" },
+                    field(&stage.command),
+                ))?;
+            }
+            Ok(())
+        }
+        PipelineCmd::Add(stage) => {
+            let mut stages = settings.pipeline;
+            stages.push(stage);
+            client
+                .change_setting(id, SettingChange::Pipeline(stages))
+                .await?;
+            out(&format!("{id}\tadded"))
+        }
+        PipelineCmd::Clear => {
+            client
+                .change_setting(id, SettingChange::Pipeline(Vec::new()))
+                .await?;
+            out(&format!("{id}\tcleared"))
+        }
+    }
+}
+
 pub(crate) fn out(line: &str) -> Result<(), Stop> {
     let mut stdout = std::io::stdout().lock();
     writeln!(stdout, "{line}")?;
@@ -471,6 +522,10 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             let id = project_for(&client, project, remember)?;
             after_merge(&client, id, what).await
         }
+        Command::Pipeline { project, what } => {
+            let id = project_for(&client, project, remember)?;
+            pipeline(&client, id, what).await
+        }
         Command::Machines(what) => crate::machines::machines(&client, what).await,
         Command::Environments { project, what } => {
             let id = project_for(&client, project, remember)?;
@@ -646,7 +701,7 @@ fn chat_line(p: &ProjectState, entry: &ChatEntry, target: Option<ChatTarget>) ->
         ChatItem::Message(id) => p.message_target(id),
         ChatItem::Report { task, .. } => p.task_target(task),
     };
-    if target.is_some_and(|t| t != conversation) {
+    if p.is_held_back(entry) || target.is_some_and(|t| t != conversation) {
         return None;
     }
     let tag = match (target, conversation) {

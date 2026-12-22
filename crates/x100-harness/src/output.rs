@@ -67,6 +67,7 @@ pub enum ConnectionOutput {
         effort: Option<String>,
     },
     CaptureGap(String),
+    ModelRequest,
     CompactionBoundary(String),
     PermissionRequest(PermissionRequest),
     Spent(Spent),
@@ -132,6 +133,7 @@ impl ConnectionOutput {
             | ConnectionOutput::SteerRefused { .. }
             | ConnectionOutput::ModelChanged { .. }
             | ConnectionOutput::CaptureGap(_)
+            | ConnectionOutput::ModelRequest
             | ConnectionOutput::CompactionBoundary(_)
             | ConnectionOutput::Context(_)
             | ConnectionOutput::Usage(_)

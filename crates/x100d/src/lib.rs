@@ -111,6 +111,17 @@ impl Daemon {
                 Err(other) => return Err(Error::Store(other)),
             }
         };
+        if log.last().is_none() {
+            log.append(
+                x100_core::party::Actor::Daemon,
+                x100_core::event::DaemonEvent::SettingChanged(
+                    x100_core::settings::DaemonSetting::DiskFloor(
+                        x100_core::settings::NEW_DAEMON_DISK_FLOOR,
+                    ),
+                ),
+            )
+            .map_err(Error::Store)?;
+        }
 
         let (processes, reaped) =
             ProcessRegistry::open_and_reap(config.data_dir.join("connections.json"))?;

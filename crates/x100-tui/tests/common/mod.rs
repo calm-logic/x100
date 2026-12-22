@@ -43,6 +43,8 @@ pub use binary_helper::binary;
 mod commit;
 #[allow(unused_imports)]
 pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, seed_request};
+#[path = "../../../x100d/tests/common/any_host.rs"]
+pub mod any_host;
 #[path = "../../../x100-client/tests/common/card_kinds.rs"]
 pub mod card_kinds;
 #[path = "../../../x100d/tests/common/dump.rs"]
@@ -188,12 +190,7 @@ impl Run {
         let client = rt
             .block_on(Client::connect(options))
             .expect("the daemon answers");
-        if !available::sandbox_works() {
-            rt.block_on(client.request(SetDaemonSetting {
-                setting: DaemonSetting::RunWithoutSandbox(true),
-            }))
-            .expect("the setting is taken");
-        }
+        rt.block_on(any_host::on_any_host(&client));
         Run { rt, daemon, client }
     }
 
@@ -234,7 +231,9 @@ impl Run {
                 spec_dir: "specs".into(),
                 max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
                 max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
+                code_mode: false,
                 after_merge: None,
+                pipeline: Vec::new(),
                 reflection: Default::default(),
                 allowed: [harness].into(),
             };

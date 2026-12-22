@@ -169,6 +169,10 @@ pub struct TaskRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_at: Option<Timestamp>,
     pub sent_back: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict_by: Option<crate::party::Party>,
     pub conflict: Option<String>,
     pub merged: Option<CommitId>,
     pub children: Vec<TaskId>,

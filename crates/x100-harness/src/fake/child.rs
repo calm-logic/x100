@@ -374,6 +374,7 @@ impl Player {
                 },
                 None => FromFake::Usage(*usage),
             }),
+            Step::Request => out(&FromFake::Request),
             Step::Context(used) => out(&FromFake::Context { used: *used }),
             Step::Windows(windows) => out(&FromFake::Windows(windows.clone())),
             Step::Sleep(duration) => {

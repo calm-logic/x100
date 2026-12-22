@@ -50,6 +50,9 @@ impl App {
                         self.change(project, SettingChange::RemoteRepo(!settings.remote_repo))
                     }
                     Setting::Specs => self.change(project, SettingChange::Specs(!settings.specs)),
+                    Setting::CodeMode => {
+                        self.change(project, SettingChange::CodeMode(!settings.code_mode))
+                    }
                     Setting::Effort => self.ask(
                         "Effort range for every agent, such as low to high",
                         Then::ProjectEffort,

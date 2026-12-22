@@ -28,6 +28,7 @@ pub mod message;
 pub mod money;
 pub mod need;
 pub mod party;
+pub mod pipeline;
 pub mod process;
 pub mod project;
 pub mod repo_file;
@@ -50,6 +51,7 @@ pub mod thread;
 pub mod thread_search;
 pub mod time;
 pub mod tool;
+pub mod tool_usage;
 pub mod wait;
 
 #[cfg(test)]

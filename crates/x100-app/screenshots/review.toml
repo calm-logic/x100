@@ -69,7 +69,7 @@ steps = [
   { write = "style.css", content = "body {\n  font-family: Georgia, serif;\n  margin: 4rem auto;\n  max-width: 36rem;\n}\nh1 { color: #2f6b3a; }\n" },
   { write = "package-lock.json", content = "{\n  \"name\": \"fernleaf\",\n  \"lockfileVersion\": 3,\n  \"packages\": {}\n}\n" },
   { write = "README.md", content = "# Fernleaf\n\nThe farm's site.\nOpen on Saturdays.\n" },
-  { run = "printf 'var f=[%s];\\n' \"$(seq -s, 1 900)\" > vendor.js" },
+  { run = "printf 'var f=[%s];\\n' \"$(seq 1 900 | paste -sd, -)\" > vendor.js" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The page, its styles and its lockfile are written.", no_evidence = "The fake harness has no browser." } } },
 ]
 
@@ -84,6 +84,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Go ahead" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "One page and its styles.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Task for the builder}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 

@@ -706,6 +706,7 @@ async fn a_delegation_four_below_the_lead_is_admitted_and_a_fifth_is_refused_by_
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_seventh_open_child_is_refused_by_its_setting_and_a_closed_child_frees_a_place() {
     let w = World::new(Setup::new(SCRIPT)).await;
+    set(&w, SettingChange::MaxOpenChildren(6));
     handed_off(&w, "Many: hold").await;
     let s = w.state();
     let minted: Vec<usize> = (1..=7).map(|n| named(&s, &format!("C{n}")).len()).collect();

@@ -114,7 +114,10 @@ fn task_state(at: &At, task: TaskId) -> Result<Observed, Refusal> {
             "title": rec.task.title,
             "status": task_search::status_words(at.state, rec),
             "assignee": a.map(|a| who(at.state, Party::Agent(a.assignee))),
-            "reviewer": a.map(|a| who(at.state, a.reviewer())),
+            "reviewer": a.map(|a| match at.state.in_final_review(task) {
+                true => reviewer(at.state, task).unwrap_or_default(),
+                false => who(at.state, a.reviewer()),
+            }),
             "finished": finished,
             "ends_when": ends,
         }),

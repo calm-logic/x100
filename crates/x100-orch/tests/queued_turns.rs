@@ -205,6 +205,7 @@ async fn a_wait_that_runs_out_starts_the_agents_turn() {
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: wait" }
 steps = [
   { call = { delegate = { name = "Dev", task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
+  { text = "On it." },
   { call = { wait = { deadline = @DEADLINE@, task = "{{input:Current task}}", progress = { note = "Dev builds it.", done = 10 } } } },
 ]
 

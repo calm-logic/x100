@@ -195,6 +195,16 @@ impl ProjectState {
             .map(|r| r.run.id)
     }
 
+    pub fn work_children_in_flight(&self, run: RunId) -> impl Iterator<Item = RunId> + '_ {
+        self.open_work_children(run).filter(|id| {
+            self.runs
+                .get(id)
+                .and_then(|r| r.run.task)
+                .and_then(|t| self.tasks.get(&t))
+                .is_none_or(|t| !t.state.is_finished())
+        })
+    }
+
     pub fn delegation_depth(&self, run: Option<RunId>) -> u32 {
         let lead = self.project.as_ref().map(|p| p.lead);
         let mut depth = 0;
@@ -262,7 +272,7 @@ impl ProjectState {
                 depth,
             });
         }
-        let open = parent.map_or(0, |run| self.open_work_children(run).count());
+        let open = parent.map_or(0, |run| self.work_children_in_flight(run).count());
         (open >= settings.max_open_children as usize).then_some(OverBound::OpenChildren {
             limit: settings.max_open_children,
             open,

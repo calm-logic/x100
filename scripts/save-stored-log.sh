@@ -35,6 +35,7 @@ harness        needs_leases  a_harness_card_stays_open_across_a_restart_and_sett
 remote         remote_run    a_command_runs_once_on_the_machine_and_is_one_block_in_the_thread
 conversations  questions     project_conversations_keep_their_own_questions_across_restart
 after_merge    after_merge   a_failed_run_is_told_to_the_project_lead_and_stays_told_after_a_restart
+pipeline       after_merge   a_release_pipeline_is_kept_across_a_restart_with_the_after_merge_command_first
 background     background    work_left_in_the_background_by_a_turn_is_read_again_after_a_restart
 "
 

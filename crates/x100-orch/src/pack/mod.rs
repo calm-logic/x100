@@ -615,10 +615,49 @@ fn reviews(state: &ProjectState, agent: AgentId) -> String {
     } else {
         ""
     };
-    format!(
+    let opening = format!(
         "x100 started you to review task {} ({}), which {delegator} delegated to {author}. You are \
          neither, and your verdict is final.{after}",
         t.task.id, t.task.title
+    );
+    if !state.is_a_finished_whole(t.task.id) {
+        return opening;
+    }
+    let looked = !state.owes_a_look(agent, t.task.id);
+    format!(
+        "{opening}\n\n{}{}\n",
+        guide::final_review(looked, t.last_note.is_some()),
+        builders_words(state, t)
+    )
+}
+
+pub(crate) fn second_half(state: &ProjectState, task: TaskId) -> Option<String> {
+    let t = state.task(task)?;
+    Some(guide::use_it(t.last_note.is_some()))
+}
+
+fn builders_words(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> String {
+    if t.task.raised_by == Party::Builder {
+        return String::new();
+    }
+    let wrote: Vec<&str> = state
+        .messages()
+        .filter(|m| m.message.route == x100_core::message::Route::BuilderToLead)
+        .filter(|m| state.message_target(m.message.id) == state.task_target(t.task.id))
+        .map(|m| m.message.body.as_str())
+        .collect();
+    let recent = &wrote[wrote.len().saturating_sub(BUILDERS_MESSAGES)..];
+    if recent.is_empty() {
+        return String::new();
+    }
+    let said: Vec<String> = recent
+        .iter()
+        .map(|b| format!("---\n{}", cut(b, BUILDERS_CHARS)))
+        .collect();
+    format!(
+        "\n\nWhat the builder wrote in this conversation, oldest first. The task says which of it \
+         this work is for, and a later message changes an earlier one:\n{}",
+        said.join("\n")
     )
 }
 
@@ -676,6 +715,8 @@ fn on_main(git: &Git, link: &x100_core::spec::SpecLink) -> bool {
 }
 
 const SPECS_CHARS: usize = 3_500;
+const BUILDERS_MESSAGES: usize = 8;
+const BUILDERS_CHARS: usize = 8_000;
 
 fn marked(t: &x100_core::fold::TaskRecord) -> String {
     match t.marks() {

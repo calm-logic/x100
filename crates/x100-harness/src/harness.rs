@@ -83,6 +83,7 @@ pub struct ConnectionSpec {
     pub resume: Option<String>,
     pub session_dir: Option<PathBuf>,
     pub long_cache: bool,
+    pub code_mode: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -322,6 +323,7 @@ pub(crate) fn test_spec() -> ConnectionSpec {
         resume: None,
         session_dir: None,
         long_cache: false,
+        code_mode: false,
     }
 }
 

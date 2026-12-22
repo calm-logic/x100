@@ -27,6 +27,7 @@ steps = [
   { call = { upsert_environment = { name = "local-bench", kind = { local = {} }, purpose = "compute", status = "active" } }, save = "env_local" },
   { call = { upsert_environment = { name = "staging-homebox", kind = { homebox = { instance = "https://hb.example", project_id = "hb_1", project_name = "query-engine", environment = "staging" } }, purpose = "staging", url = "https://staging.hb.example", status = "active" } }, save = "env_hb" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Optimize query engine", ask = "Benchmark three strategies in parallel and land the fastest.", attachments = [], specs = ["specs/perf.md#perf-1"] } }, effort = "medium" } }, save = "opt" },
+  { text = "Tech is on it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Environments recorded; Tech is running strategy swarm.", done = 20 } } } },
 ]
 
@@ -108,6 +109,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [
+  { text = "Tech is landing it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech is landing the winner.", done = 60 } } } },
 ]
 "#;

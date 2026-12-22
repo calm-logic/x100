@@ -87,7 +87,9 @@ impl Run {
             spec_dir: "specs".into(),
             max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
             max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
+            code_mode: false,
             after_merge: None,
+            pipeline: Vec::new(),
             reflection: Default::default(),
             allowed: [harness].into(),
         };
@@ -471,7 +473,6 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         env!("CARGO_BIN_EXE_x100d-fake-harness").into(),
     ]);
     let client = env.client().await;
-    uncontained_if_no_sandbox(&client).await;
     let (machine, harness) = client.with_state(|s| {
         (
             s.daemon.machines().next().map(|m| m.id).unwrap(),
@@ -495,7 +496,9 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         spec_dir: "specs".into(),
         max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
         max_open_children: 18,
+        code_mode: false,
         after_merge: None,
+        pipeline: Vec::new(),
         reflection: Default::default(),
         allowed: [harness].into(),
     };
@@ -775,7 +778,6 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
     ];
     let mut daemon = DaemonProc::spawn(args.clone());
     let client = env.client().await;
-    uncontained_if_no_sandbox(&client).await;
     let harness = client.with_state(|s| s.daemon.harnesses().next().map(|h| h.id).unwrap());
     let settings = Settings {
         effort: x100_core::effort::EffortRange::FULL,
@@ -790,7 +792,9 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         spec_dir: "specs".into(),
         max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
         max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
+        code_mode: false,
         after_merge: None,
+        pipeline: Vec::new(),
         reflection: Default::default(),
         allowed: [harness].into(),
     };

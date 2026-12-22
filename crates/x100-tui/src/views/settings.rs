@@ -249,6 +249,17 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         ]),
         Target::Setting(Setting::Specs),
     );
+    page.row(
+        spans(vec![
+            span(cell("  Code Mode (experimental)", 28), Default::default()),
+            span(if s.code_mode { "On" } else { "Off" }, BOLD),
+            span(
+                "  Claude writes one script that calls several tools · applies to new connections",
+                DIM,
+            ),
+        ]),
+        Target::Setting(Setting::CodeMode),
+    );
     review(&mut page, s);
     page.blank().heading("Environment HTTP");
     for env in c.p.environments() {

@@ -308,26 +308,41 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
     }
     let (assignment, delegator) = match &rec.state {
         TaskState::InReview(a, _, ReviewState::Requested) => match a.delegator {
-            Party::Agent(d) => (a.clone(), d),
-            Party::Builder => return Err(format!("task {task} is the builder's to review")),
+            Party::Agent(d) => (a.clone(), Some(d)),
+            Party::Builder if matches!(verdict, Verdict::Discard { .. }) => {
+                return Err(format!(
+                    "task {task} is the builder's own ask, which only the builder drops: accept \
+                     the work, or send it back with what is wrong"
+                ));
+            }
+            Party::Builder => (a.clone(), None),
         },
         other => return Ok(settled(task, other)),
     };
+    if at.state.owes_a_look(me, task) {
+        return Err(format!(
+            "look at the work first: open its pictures one at a time and put what you see in each \
+             in one new `comment` on task {task}. The answer to that comment is the second half of \
+             your review, and the verdict comes after it"
+        ));
+    }
     let mut events = vec![task_event(
         Actor::Agent(me),
         task,
         TaskEvent::Reviewed(verdict.clone()),
     )];
-    let reviewed = deliver(
-        at.ctx.clock,
-        delegator,
-        InboxItem::Reviewed {
-            task,
-            run,
-            verdict: verdict.clone(),
-            by: Party::Agent(me),
-        },
-    );
+    let reviewed = delegator.map(|d| {
+        deliver(
+            at.ctx.clock,
+            d,
+            InboxItem::Reviewed {
+                task,
+                run,
+                verdict: verdict.clone(),
+                by: Party::Agent(me),
+            },
+        )
+    });
     match verdict {
         Verdict::Accept => Ok(Plan {
             commit: Vec::new(),
@@ -354,7 +369,7 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
                 assignment.assignee,
                 InboxItem::Task { task },
             ));
-            events.push(reviewed);
+            events.extend(reviewed);
             Ok(Plan {
                 commit: Vec::new(),
                 events,
@@ -368,7 +383,7 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
                 task,
                 &assignment,
             ));
-            events.push(reviewed);
+            events.extend(reviewed);
             Ok(Plan {
                 commit: Vec::new(),
                 events,
@@ -790,6 +805,9 @@ fn report_with_prefix(
             events.push(task_event(Actor::Daemon, task, TaskEvent::Closed));
         }
         Party::Agent(_) => events.extend(review_opened(at.state, at.ctx.clock, task)),
+        Party::Builder if completed && at.state.wants_final_review(task) => {
+            events.extend(review_opened(at.state, at.ctx.clock, task));
+        }
         Party::Builder if completed => {
             events.push(task_event(
                 Actor::Daemon,
@@ -1346,7 +1364,10 @@ pub(crate) fn merged(
             {
                 events.push(deliver(clock, holder, InboxItem::Task { task: parent }));
             }
-            if let Some(run) = state.review_run_on(task).filter(|_| !plan.builders) {
+            if let Some(run) = state
+                .review_run_on(task)
+                .filter(|_| !plan.builders || state.reviews_of_latest_report(task) > 0)
+            {
                 events.push(deliver(
                     clock,
                     plan.by,
@@ -1354,7 +1375,7 @@ pub(crate) fn merged(
                         task,
                         run: run.run.id,
                         verdict: Verdict::Accept,
-                        by: decided_by(run),
+                        by: decided_by(state, task, run),
                     },
                 ));
             }
@@ -1386,11 +1407,12 @@ pub(crate) fn merged(
     ]
 }
 
-fn decided_by(review: &x100_core::fold::RunRecord) -> Party {
-    match review.cannot_see {
+fn decided_by(state: &ProjectState, task: TaskId, review: &x100_core::fold::RunRecord) -> Party {
+    let by = state.task(task).and_then(|t| t.verdict_by);
+    by.unwrap_or(match review.cannot_see {
         Some(_) => Party::Builder,
         None => Party::Agent(review.run.agent),
-    }
+    })
 }
 
 fn last_child_in(state: &ProjectState, task: TaskId) -> Option<(TaskId, AgentId)> {

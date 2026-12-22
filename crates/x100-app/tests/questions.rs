@@ -949,3 +949,218 @@ fn a_digit_held_while_selecting_text_cannot_answer_when_the_composer_gets_focus(
     press(&mut vcx, "1");
     card_shows(&mut vcx, &cards[1]);
 }
+
+fn nothing_of_the_cards_is_on_screen(vcx: &mut VisualTestContext, cards: &[Card]) {
+    for gone in [
+        "dock",
+        "dock-header",
+        "dock-fold",
+        "question-option-1",
+        "dock-at-1-of-1",
+        "composer-target",
+    ] {
+        assert!(bounds(vcx, gone).is_none(), "{gone} is still on screen");
+    }
+    for card in cards {
+        let item = leak(format!("dock-item-{}", card.id));
+        assert!(bounds(vcx, item).is_none(), "{item} is still on screen");
+    }
+}
+
+#[test]
+fn answers_from_another_client_clear_every_part_of_the_cards() {
+    let (mut run, client, project, cards) = three_cards();
+    let (composer, mut vcx) = open_box(&mut run, &client);
+    says(&mut vcx, "Answering Order \u{b7} 1 of 3");
+
+    answered_elsewhere(&run, &mut vcx, &client, project, &cards[0], &cards[1]);
+    says(&mut vcx, "Answering Alert \u{b7} 1 of 2");
+    assert!(bounds(&mut vcx, "dock-at-1-of-2").is_some());
+
+    answered_elsewhere(&run, &mut vcx, &client, project, &cards[1], &cards[2]);
+    says(&mut vcx, "Answering Restart");
+    assert!(bounds(&mut vcx, "dock-at-1-of-1").is_some());
+
+    run.rt
+        .block_on(client.send_chat(project, "Last one", vec![], Some(cards[2].id)))
+        .unwrap();
+    pump_until(&mut vcx, "the last card leaves", |vcx| {
+        bounds(vcx, "dock").is_none()
+    });
+    nothing_of_the_cards_is_on_screen(&mut vcx, &cards);
+    assert!(open_cards(&client, project).is_empty());
+    assert_eq!(text(&vcx, &composer), "");
+}
+
+fn waiting_without_a_result() -> String {
+    let parked = SCRIPT.replace(
+        "progress = { note = \"Asked three things.\", done = 10 } } } },",
+        "progress = { note = \"Asked three things.\", done = 10 } } }, shown = \"call\" },\n  { stall = true },",
+    );
+    assert_ne!(parked, SCRIPT, "the lead's wait was found");
+    parked
+}
+
+#[test]
+fn a_lead_parked_in_wait_shows_idle_words_and_no_timer_not_a_running_turn() {
+    let (mut run, client, project, cards) = asked(&waiting_without_a_result());
+    let mut vcx = open_chat(&mut run, &client);
+    let idle = "current-step: Idle, waiting for your answer";
+    pump_until(
+        &mut vcx,
+        "the lead is idle and waits for the owner",
+        |vcx| bounds(vcx, idle).is_some(),
+    );
+    assert!(
+        bounds(&mut vcx, "working-time").is_none(),
+        "no running timer"
+    );
+    assert!(bounds(&mut vcx, "current-step: Waiting for updates").is_none());
+
+    for card in &cards {
+        run.rt
+            .block_on(client.send_chat(project, "Elsewhere", vec![], Some(card.id)))
+            .unwrap();
+    }
+    pump_until(&mut vcx, "the lead only waits for updates", |vcx| {
+        bounds(vcx, "current-step: Idle, waiting for updates").is_some()
+    });
+    assert!(bounds(&mut vcx, idle).is_none());
+    assert!(
+        bounds(&mut vcx, "working-time").is_none(),
+        "no running timer"
+    );
+}
+
+#[test]
+fn one_switch_moves_an_empty_composer_between_the_card_and_a_new_message() {
+    let (mut run, client, project, cards) = three_cards();
+    let (composer, mut vcx) = open_box(&mut run, &client);
+    says(&mut vcx, "Answering Order \u{b7} 1 of 3");
+    assert!(bounds(&mut vcx, "answer-instead").is_none());
+
+    click(&mut vcx, "send-apart");
+    says(&mut vcx, "Separate message, not an answer");
+    assert!(bounds(&mut vcx, "send-apart").is_none());
+    assert!(bounds(&mut vcx, "answer-instead").is_some());
+    assert!(
+        bounds(&mut vcx, "question-option-1").is_some(),
+        "the card stays open"
+    );
+
+    vcx.simulate_keystrokes("1");
+    pump(&mut vcx);
+    assert_eq!(
+        text(&vcx, &composer),
+        "1",
+        "a digit is text in a new message"
+    );
+    assert_eq!(open_cards(&client, project).len(), 3);
+    says(&mut vcx, "Separate message, not an answer");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(reply_to(&mut vcx, &client, project, "1"), None);
+    assert_eq!(
+        open_cards(&client, project),
+        [cards[0].id, cards[1].id, cards[2].id]
+    );
+    says(&mut vcx, "Answering Order \u{b7} 1 of 3");
+
+    click(&mut vcx, "send-apart");
+    click(&mut vcx, "answer-instead");
+    says(&mut vcx, "Answering Order \u{b7} 1 of 3");
+    type_text(&mut vcx, "Back to the card");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        reply_to(&mut vcx, &client, project, "free-form: Back to the card"),
+        Some(cards[0].id)
+    );
+}
+
+#[test]
+fn long_and_right_to_left_cards_and_drafts_survive_an_answer_from_elsewhere() {
+    let names = [
+        "\u{62a}\u{631}\u{62a}\u{64a}\u{628} \u{627}\u{644}\u{639}\u{645}\u{644}",
+        "\u{65e5}\u{672c}\u{8a9e}\u{306e}\u{3068}\u{3066}\u{3082}\u{9577}\u{3044}\u{898b}\u{51fa}\u{3057}\u{306e}\u{4f8b}\u{3067}\u{3059}\u{3001}\u{884c}\u{672b}\u{3092}\u{8d85}\u{3048}\u{308b}\u{307e}\u{3067}\u{7d9a}\u{304d}\u{307e}\u{3059}",
+        "Restart",
+    ];
+    let script = names.iter().fold(SCRIPT.to_owned(), |script, name| {
+        script.replacen("\"States\"", &format!("{name:?}"), 1)
+    });
+    let (mut run, client, project, cards) = asked(&script);
+    let (composer, mut vcx) = open_box(&mut run, &client);
+    let draft = "\u{645}\u{631}\u{62d}\u{628}\u{627} \u{628}\u{627}\u{644}\u{639}\u{627}\u{644}\u{645} hello \u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+    type_text(&mut vcx, draft);
+    says(&mut vcx, &format!("Answering {} \u{b7} 1 of 3", names[0]));
+
+    answered_elsewhere(&run, &mut vcx, &client, project, &cards[0], &cards[1]);
+    says(&mut vcx, &format!("Already answered: {}", names[0]));
+    assert_eq!(text(&vcx, &composer), draft, "the draft is not lost");
+
+    click(&mut vcx, "send-apart");
+    says(&mut vcx, "Separate message, not an answer");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(reply_to(&mut vcx, &client, project, draft), None);
+    assert_eq!(text(&vcx, &composer), "");
+    assert_eq!(open_cards(&client, project), [cards[1].id, cards[2].id]);
+    says(&mut vcx, &format!("Answering {} \u{b7} 1 of 2", names[1]));
+}
+
+fn last_card_open() -> (Run, Client, ProjectId, Vec<Card>, VisualTestContext) {
+    let (mut run, client, project, cards) = three_cards();
+    let (_, mut vcx) = open_box(&mut run, &client);
+    answered_elsewhere(&run, &mut vcx, &client, project, &cards[0], &cards[1]);
+    answered_elsewhere(&run, &mut vcx, &client, project, &cards[1], &cards[2]);
+    says(&mut vcx, "Answering Restart");
+    (run, client, project, cards, vcx)
+}
+
+#[test]
+fn choosing_an_option_on_the_last_card_clears_every_part_of_it() {
+    let (run, client, project, cards, mut vcx) = last_card_open();
+    settle(&mut vcx);
+    click(&mut vcx, "question-option-1");
+    pump_until(&mut vcx, "the last card leaves", |vcx| {
+        bounds(vcx, "dock").is_none()
+    });
+    nothing_of_the_cards_is_on_screen(&mut vcx, &cards);
+    assert!(open_cards(&client, project).is_empty());
+    drop(run);
+}
+
+#[test]
+fn a_typed_answer_to_the_last_card_clears_every_part_of_it_and_the_box_writes_new_messages() {
+    let (run, client, project, cards, mut vcx) = last_card_open();
+    type_text(&mut vcx, "Typed");
+    vcx.simulate_keystrokes("enter");
+    pump_until(&mut vcx, "the last card leaves", |vcx| {
+        bounds(vcx, "dock").is_none()
+    });
+    nothing_of_the_cards_is_on_screen(&mut vcx, &cards);
+    assert_eq!(
+        reply_to(&mut vcx, &client, project, "free-form: Typed"),
+        Some(cards[2].id)
+    );
+    type_text(&mut vcx, "Plain");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(reply_to(&mut vcx, &client, project, "Plain"), None);
+    drop(run);
+}
+
+#[test]
+fn answers_recorded_while_the_app_was_disconnected_clear_the_cards_once_it_is_back() {
+    let (mut run, client, project, cards) = three_cards();
+    let (_, mut vcx) = open_box(&mut run, &client);
+    run.daemon.stop();
+    pump(&mut vcx);
+    run.daemon.restart(START);
+    let other = run.client();
+    for card in &cards {
+        run.rt
+            .block_on(other.send_chat(project, "Elsewhere", vec![], Some(card.id)))
+            .unwrap();
+    }
+    pump_until(&mut vcx, "the cards leave", |vcx| {
+        bounds(vcx, "dock").is_none()
+    });
+    nothing_of_the_cards_is_on_screen(&mut vcx, &cards);
+}

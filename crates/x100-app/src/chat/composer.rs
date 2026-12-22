@@ -115,6 +115,7 @@ pub struct Composer {
     attachments: Vec<FileRef>,
     uploading: usize,
     aim: Option<Aim>,
+    apart: bool,
     dock: Option<LeadDock>,
     next_dock: Option<WeakEntity<crate::dock::Dock>>,
     sending: bool,
@@ -193,6 +194,7 @@ impl Composer {
             attachments: Vec::new(),
             uploading: 0,
             aim: None,
+            apart: false,
             dock: None,
             next_dock: None,
             sending: false,
@@ -577,8 +579,12 @@ impl Composer {
 
     fn on_screen(&self, cx: &App) -> Option<Aim> {
         self.session.read(cx).project(self.project, |_, _| ())?;
-        let shown = self.shown_question(cx);
+        let shown = self.shown_question(cx).filter(|_| !self.apart);
         Some(shown.map_or(Aim::Apart, |card| Aim::Answer(card.id)))
+    }
+
+    fn writing_apart(&self, cx: &App) -> bool {
+        self.apart && self.shown_question(cx).is_some()
     }
 
     fn said_by_the_target_line(&self) -> bool {
@@ -594,6 +600,7 @@ impl Composer {
             self.fault = None;
         }
         self.aim = None;
+        self.apart = self.apart && self.shown_question(cx).is_some();
         if matches!(self.adding, Adding::Idle)
             && let Some(next) = self.next_dock.take().and_then(|dock| dock.upgrade())
         {
@@ -606,6 +613,7 @@ impl Composer {
         if !self.question(question, cx).is_some_and(|(_, open)| open) {
             return;
         }
+        self.apart = false;
         self.aim = self.drafting().then_some(Aim::Answer(question));
         self.fault = None;
         let project = self.project;
@@ -641,7 +649,9 @@ impl Composer {
                 }
             }
             Aim::Apart => {
-                self.aim?;
+                if self.aim.is_none() && !self.writing_apart(cx) {
+                    return None;
+                }
                 let instead = Some(dock.next_question()?.clone());
                 let words = "Separate message, not an answer".into();
                 (words, String::new(), theme::muted(), instead)
@@ -650,7 +660,7 @@ impl Composer {
         let instead = instead
             .filter(|card| aim != Aim::Answer(card.id))
             .map(|card| self.answer_instead(&card, cx));
-        let apart = matches!(self.aim, Some(Aim::Answer(_))).then(|| self.send_apart(cx));
+        let apart = matches!(aim, Aim::Answer(_)).then(|| self.send_apart(cx));
         let selector = format!("composer-target: {words}");
         let line = div()
             .id("composer-target")
@@ -701,10 +711,11 @@ impl Composer {
         aiming(
             "send-apart".into(),
             "send-apart",
-            "Send separately".into(),
-            "Make this its own message. The question stays open".into(),
+            "New message".into(),
+            "Write a new message instead. The question stays open".into(),
         )
         .on_click(cx.listener(|this, _, window, cx| {
+            this.apart = true;
             this.aim = this.drafting().then_some(Aim::Apart);
             this.fault = None;
             this.focus(window, cx);
@@ -786,6 +797,9 @@ impl Composer {
         let Ok(number) = e.keystroke.key.parse::<usize>() else {
             return false;
         };
+        if self.writing_apart(cx) {
+            return false;
+        }
         if press == Press::Repeated {
             return true;
         }
@@ -996,6 +1010,7 @@ impl Composer {
         }
         self.pasted.retain(|id| !sent.files.contains(id));
         self.attachments.retain(|f| !sent.files.contains(&f.id));
+        self.apart = false;
         self.pin(cx);
     }
 

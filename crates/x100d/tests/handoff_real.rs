@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use common::real::Program;
-use common::{DaemonProc, uncontained_if_no_sandbox};
+use common::{DaemonProc, on_any_host};
 use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
 use x100_core::fold::ProjectState;
@@ -63,7 +63,7 @@ async fn kill_test(first: Program, second: Program) {
     let mut options = Options::new(data.join("x100d.sock"), "handoff-real");
     options.startup_timeout = Duration::from_secs(60);
     let client = Client::connect(options).await.expect("the daemon answers");
-    uncontained_if_no_sandbox(&client).await;
+    on_any_host(&client).await;
 
     let model = |program: Program| HarnessModel {
         harness: client
@@ -91,7 +91,9 @@ async fn kill_test(first: Program, second: Program) {
         spec_dir: "specs".into(),
         max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
         max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
+        code_mode: false,
         after_merge: None,
+        pipeline: Vec::new(),
         reflection: Default::default(),
         allowed: BTreeSet::from([model(first).harness]),
     };

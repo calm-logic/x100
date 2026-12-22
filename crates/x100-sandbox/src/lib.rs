@@ -3,10 +3,18 @@ mod container;
 mod expose;
 mod git;
 pub mod helper;
+#[cfg(target_os = "macos")]
+mod marks;
+#[cfg(target_os = "macos")]
+mod ports;
 mod processes;
 mod programs;
+#[cfg(target_os = "macos")]
+mod seatbelt;
 pub mod toolchain;
 pub mod tunnel;
+#[cfg(target_os = "macos")]
+mod watcher;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -25,14 +33,21 @@ pub use container::{Container, Runtime};
 pub use git::{GitPrivate, git_paths, repo_paths};
 pub use processes::{Exit, ProcessId, ProcessInfo};
 pub use programs::program_paths;
+#[cfg(target_os = "macos")]
+pub use seatbelt::Seatbelt;
 pub use toolchain::Toolchain;
 pub use x100_harness::{CommandLine, CommandWrapper};
 
+use expose::Ways;
 use processes::Processes;
 
 #[async_trait]
 pub trait Backend: Send + Sync {
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error>;
+
+    fn git_in_place(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -57,6 +72,8 @@ pub enum Source {
     Same,
     Host(PathBuf),
     Nothing,
+    Named,
+    Prefix,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +108,22 @@ impl Mount {
         }
     }
 
+    pub fn named(path: impl Into<PathBuf>, access: Access) -> Self {
+        Self {
+            path: path.into(),
+            access,
+            source: Source::Named,
+        }
+    }
+
+    pub fn prefix(path: impl Into<PathBuf>, access: Access) -> Self {
+        Self {
+            path: path.into(),
+            access,
+            source: Source::Prefix,
+        }
+    }
+
     pub fn hidden(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
@@ -103,7 +136,7 @@ impl Mount {
         match &self.source {
             Source::Same => Some(&self.path),
             Source::Host(from) => Some(from),
-            Source::Nothing => None,
+            Source::Nothing | Source::Named | Source::Prefix => None,
         }
     }
 }
@@ -141,6 +174,10 @@ pub enum Error {
     },
     #[error("no process {0} in this sandbox")]
     NoProcess(ProcessId),
+    #[error("process {id} ended but not all it started: {left}")]
+    Left { id: ProcessId, left: String },
+    #[error("still running after they were ended: {0}")]
+    StillRunning(String),
 }
 
 pub(crate) fn io(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> Error {
@@ -149,9 +186,17 @@ pub(crate) fn io(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> Erro
 }
 
 pub(crate) trait Enter: Send + Sync {
-    fn command(&self, line: CommandLine) -> CommandLine;
-    fn teardown(&self) -> Option<std::process::Command>;
-    fn stop_grace(&self) -> std::time::Duration {
+    fn command(&self, line: CommandLine, id: Option<ProcessId>) -> CommandLine;
+    fn finish(&self, _id: ProcessId) -> Result<(), Error> {
+        Ok(())
+    }
+    fn end(&self) -> Result<(), Error> {
+        Ok(())
+    }
+    fn let_go(&self, anchor: u32) {
+        signal(anchor, Signal::SIGKILL);
+    }
+    fn stop_grace(&self) -> Duration {
         processes::GRACE
     }
 }
@@ -163,7 +208,7 @@ pub struct Sandbox {
     anchor: u32,
     alive: Arc<AtomicBool>,
     anchor_task: Option<JoinHandle<()>>,
-    tunnel: Arc<tunnel::Host>,
+    ways: Arc<dyn Ways>,
     endpoints: Vec<Mapping>,
     processes: Processes,
 }
@@ -236,6 +281,20 @@ fn check(spec: &SandboxSpec) -> Result<(), Error> {
     Ok(())
 }
 
+pub(crate) fn only_mounts(spec: &SandboxSpec) -> Result<(), Error> {
+    match spec
+        .paths
+        .iter()
+        .find(|m| matches!(m.source, Source::Named | Source::Prefix))
+    {
+        Some(m) => Err(Error::Spec(format!(
+            "{} is allowed by name, which only Seatbelt can do",
+            m.path.display()
+        ))),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn mounts(spec: &SandboxSpec, layout: &Layout) -> Vec<Mount> {
     let mut all: Vec<Mount> = spec
         .programs
@@ -261,12 +320,9 @@ impl Sandbox {
         layout: Layout,
         enter: Arc<dyn Enter>,
         mut anchor: Child,
-        wait: Duration,
+        ways: Arc<dyn Ways>,
     ) -> Result<Sandbox, Error> {
         let pid = anchor.id().unwrap_or_default();
-        let (Some(to), Some(from)) = (anchor.stdin.take(), anchor.stdout.take()) else {
-            return Err(Error::Spec("the anchor has no pipes".into()));
-        };
         let alive = Arc::new(AtomicBool::new(true));
         let anchor_task = tokio::spawn({
             let alive = Arc::clone(&alive);
@@ -276,19 +332,13 @@ impl Sandbox {
             }
         });
         let mut sandbox = Sandbox {
-            processes: Processes::new(spec.dir.join("processes"), enter.stop_grace()),
+            processes: Processes::new(spec.dir.join("processes"), Arc::clone(&enter)),
             home: layout.home,
             enter,
             anchor: pid,
             alive,
             anchor_task: Some(anchor_task),
-            tunnel: match tunnel::Host::start(from, to, wait).await {
-                Ok(t) => Arc::new(t),
-                Err(e) => {
-                    signal(pid, Signal::SIGKILL);
-                    return Err(io("starting the sandbox")(e));
-                }
-            },
+            ways,
             endpoints: Vec::new(),
             spec,
         };
@@ -328,16 +378,7 @@ impl Sandbox {
     pub fn wrap(&self) -> CommandWrapper {
         let enter = Arc::clone(&self.enter);
         let alive = Arc::clone(&self.alive);
-        CommandWrapper::new(move |line| {
-            if alive.load(Ordering::SeqCst) {
-                enter.command(line)
-            } else {
-                CommandLine {
-                    program: PathBuf::from("/nonexistent/x100-sandbox-is-gone"),
-                    args: Vec::new(),
-                }
-            }
-        })
+        CommandWrapper::new(move |line| wrapped(&*enter, &alive, line, None))
     }
 
     pub async fn forward(&self, to: SocketAddr) -> Result<Mapping, Error> {
@@ -345,7 +386,14 @@ impl Sandbox {
     }
 
     pub fn forwarder(&self) -> Forwarder {
-        Forwarder(Arc::clone(&self.tunnel))
+        Forwarder(Arc::clone(&self.ways))
+    }
+
+    pub fn endpoint(&self, to: SocketAddr) -> Option<SocketAddr> {
+        self.endpoints
+            .iter()
+            .find(|m| m.to == to)
+            .map(Mapping::inside)
     }
 
     pub fn anchor(&self) -> u32 {
@@ -371,16 +419,32 @@ impl Sandbox {
             env.push(("HOME".into(), self.home.display().to_string()));
         }
         let exposure = match expose {
-            Some(port) => Some(expose::open(Arc::clone(&self.tunnel), port).await?),
+            Some(port) => Some(self.ways.expose(port).await?),
             None => None,
         };
-        let exposed = exposure.as_ref().map(|(addr, _)| *addr);
-        let wrapped = self.wrap().apply(line.clone());
+        let port = exposure.as_ref().map(|(port, _, _)| *port);
+        if let Some(port) = port {
+            env.retain(|(k, _)| k != "PORT");
+            env.push(("PORT".into(), port.to_string()));
+        }
+        let exposed = exposure.as_ref().map(|(_, addr, _)| *addr);
+        let line_of = line.clone();
         let (id, exit) = self
             .processes
-            .start(line, &wrapped, &env, &self.spec.worktree, exposure)
+            .start(
+                line,
+                |id| wrapped(&*self.enter, &self.alive, line_of, Some(id)),
+                &env,
+                &self.spec.worktree,
+                exposure.map(|(_, addr, held)| (addr, held)),
+            )
             .await?;
-        Ok(Started { id, exposed, exit })
+        Ok(Started {
+            id,
+            port,
+            exposed,
+            exit,
+        })
     }
 
     pub fn processes(&self) -> Vec<ProcessInfo> {
@@ -392,9 +456,10 @@ impl Sandbox {
     }
 
     pub async fn destroy(mut self) -> Result<(), Error> {
-        if let Some(mut teardown) = self.enter.teardown() {
-            let _ = tokio::task::spawn_blocking(move || teardown.output()).await;
-        }
+        let enter = Arc::clone(&self.enter);
+        let ended = tokio::task::spawn_blocking(move || enter.end())
+            .await
+            .map_err(|e| Error::Spec(e.to_string()))?;
         if self.alive.load(Ordering::SeqCst) {
             signal(self.anchor, Signal::SIGKILL);
         }
@@ -402,6 +467,7 @@ impl Sandbox {
             let _ = task.await;
         }
         self.processes.stop_all().await;
+        ended?;
         let dir = self.spec.dir.clone();
         tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&dir))
             .await
@@ -414,10 +480,25 @@ impl Sandbox {
     }
 }
 
+fn wrapped(
+    enter: &dyn Enter,
+    alive: &AtomicBool,
+    line: CommandLine,
+    id: Option<ProcessId>,
+) -> CommandLine {
+    if alive.load(Ordering::SeqCst) {
+        return enter.command(line, id);
+    }
+    CommandLine {
+        program: PathBuf::from("/nonexistent/x100-sandbox-is-gone"),
+        args: Vec::new(),
+    }
+}
+
 impl Drop for Sandbox {
     fn drop(&mut self) {
         if self.alive.load(Ordering::SeqCst) {
-            signal(self.anchor, Signal::SIGKILL);
+            self.enter.let_go(self.anchor);
         }
         self.processes.kill_all();
     }
@@ -426,36 +507,42 @@ impl Drop for Sandbox {
 #[derive(Debug)]
 pub struct Started {
     pub id: ProcessId,
+    pub port: Option<u16>,
     pub exposed: Option<SocketAddr>,
     pub exit: Exit,
 }
 
 #[derive(Clone)]
-pub struct Forwarder(Arc<tunnel::Host>);
+pub struct Forwarder(Arc<dyn Ways>);
 
 impl Forwarder {
     pub async fn forward(&self, to: SocketAddr) -> Result<Mapping, Error> {
-        self.0
-            .forward(to)
-            .await
-            .map_err(io(format!("mapping {to} into the sandbox")))?;
+        let inside = self.0.forward(to).await?;
         Ok(Mapping {
-            tunnel: Arc::downgrade(&self.0),
+            ways: Arc::downgrade(&self.0),
             to,
+            inside,
         })
     }
 }
 
 #[must_use = "the address stops being reachable inside when this is dropped"]
 pub struct Mapping {
-    tunnel: Weak<tunnel::Host>,
+    ways: Weak<dyn Ways>,
     to: SocketAddr,
+    inside: SocketAddr,
+}
+
+impl Mapping {
+    pub fn inside(&self) -> SocketAddr {
+        self.inside
+    }
 }
 
 impl Drop for Mapping {
     fn drop(&mut self) {
-        if let Some(tunnel) = self.tunnel.upgrade() {
-            tunnel.unforward(self.to);
+        if let Some(ways) = self.ways.upgrade() {
+            ways.unforward(self.inside);
         }
     }
 }

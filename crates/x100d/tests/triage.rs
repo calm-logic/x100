@@ -51,6 +51,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "COMMENT TEST" }
 steps = [{ call = { task = { raise = { title = "COMMENT TEST", ask = "COMMENT TEST", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build feature", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -72,6 +73,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "FLAKE TEST" }
 steps = [{ call = { task = { raise = { title = "FLAKE TEST", ask = "FLAKE TEST", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Flaky task", ask = "Edit file.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -136,7 +138,6 @@ impl Rig {
             ],
         );
         let client = env.client().await;
-        common::uncontained_if_no_sandbox(&client).await;
         client
             .connect_decision_model(DecisionProvider::Jev, KEY)
             .await

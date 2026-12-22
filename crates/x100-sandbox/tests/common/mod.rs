@@ -39,10 +39,30 @@ macro_rules! on_both {
     };
 }
 
+#[macro_export]
+macro_rules! on_seatbelt {
+    ($($name:ident),* $(,)?) => {
+        #[cfg(target_os = "macos")]
+        mod seatbelt {
+            $(
+                #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+                async fn $name() {
+                    super::$name(&$crate::common::seatbelt()).await
+                }
+            )*
+        }
+    };
+}
+
 #[path = "available.rs"]
 mod available;
 #[allow(unused_imports)]
 pub use available::{bubblewrap_works, containers_work, installed, missing, unusable};
+
+#[cfg(target_os = "macos")]
+pub fn seatbelt() -> x100_sandbox::Seatbelt {
+    x100_sandbox::Seatbelt::new(HELPER)
+}
 
 pub fn bubblewrap() -> Bubblewrap {
     Bubblewrap::new(HELPER)
@@ -113,6 +133,17 @@ pub fn sh(script: &str) -> CommandLine {
         program: "/bin/sh".into(),
         args: vec!["-c".into(), script.into()],
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub const DETACHED: &str = "setsid";
+
+#[cfg(target_os = "macos")]
+pub const DETACHED: &str =
+    "perl -MPOSIX -e 'exit if getpgrp == $$ && fork; POSIX::setsid; exec @ARGV or die'";
+
+pub fn beating(file: &str) -> String {
+    format!("{DETACHED} sh -c 'while :; do echo x >> {file}; sleep 0.05; done'")
 }
 
 pub fn base_env(sandbox: &Sandbox) -> Vec<(String, String)> {

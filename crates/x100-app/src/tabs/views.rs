@@ -80,7 +80,7 @@ impl MainPanel {
             ),
             Tab::Tasks => Self::hold(cx.new(|cx| TasksView::new(session, project, cx)), cx),
             Tab::Log => Self::hold(cx.new(|cx| LogView::new(session, project, cx)), cx),
-            Tab::Budget => only(cx.new(|cx| BudgetTab::new(session, project, cx)).into()),
+            Tab::Budget => Self::hold(cx.new(|cx| BudgetTab::new(session, project, cx)), cx),
             Tab::Preview => Self::hold(cx.new(|cx| PreviewView::new(session, project, cx)), cx),
             Tab::Infra => Self::hold(cx.new(|cx| InfraView::new(session, project, cx)), cx),
             Tab::Settings => only(cx.new(|cx| SettingsView::new(session, project, cx)).into()),

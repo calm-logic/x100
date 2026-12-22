@@ -321,6 +321,7 @@ steps = [
   { call = { task = { raise = { title = "Level 4: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l3.task}}" } } }, save = "l4" },
   { call = { task = { raise = { title = "Level 5: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l4.task}}" } } } },
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Planned.", done = 10 } } } },
 ]
 

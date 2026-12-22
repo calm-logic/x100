@@ -36,6 +36,7 @@ fn item_author(agent: AgentId, body: &ItemBody) -> String {
         | ItemBody::Error { .. }
         | ItemBody::CaptureGap { .. }
         | ItemBody::Usage { .. }
+        | ItemBody::ModelRequest
         | ItemBody::TurnStarted
         | ItemBody::TurnEnded { .. } => "daemon".into(),
         _ => agent.to_string(),

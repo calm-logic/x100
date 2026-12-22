@@ -44,7 +44,9 @@ impl Log {
                 spec_dir: "specs".into(),
                 max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
                 max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
+                code_mode: false,
                 after_merge: None,
+                pipeline: Vec::new(),
                 reflection: Default::default(),
                 allowed: Default::default(),
                 effort: x100_core::effort::EffortRange::FULL,
@@ -262,4 +264,50 @@ fn only_the_builder_takes_a_grant_back() {
         Err(Corrupt::Unknown),
         "what is not granted cannot be taken back"
     );
+}
+
+#[test]
+fn the_release_pipeline_is_the_builders_and_reads_after_merge_first() {
+    use x100_core::pipeline::{Stage, StageEnvironment};
+    use x100_core::project::SettingChange;
+
+    let mut log = Log::new();
+    let none = log.state.project().unwrap().settings.stages();
+    assert!(none.is_empty(), "a project with no pipeline has no stages");
+    let ship = Stage {
+        name: "ship".into(),
+        command: "make ship --token example".into(),
+        environment: StageEnvironment::Production,
+        needs_yes: true,
+    };
+    let set = ProjectEvent::SettingChanged(SettingChange::Pipeline(vec![ship.clone()]));
+    assert_eq!(
+        log.push(Actor::Agent(LEAD), set.clone()),
+        Err(Corrupt::BuildersOnly),
+        "an agent cannot set the pipeline"
+    );
+    log.push(Actor::Builder, set).unwrap();
+    let settings = log.state.project().unwrap().settings.clone();
+    assert_eq!(settings.stages(), vec![ship.clone()]);
+    let after = x100_core::after_merge::AfterMerge::new("make install");
+    log.push(
+        Actor::Builder,
+        ProjectEvent::SettingChanged(SettingChange::AfterMerge(Some(after.clone()))),
+    )
+    .unwrap();
+    let stages = log.state.project().unwrap().settings.stages();
+    assert_eq!(
+        stages.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["after-merge", "ship"]
+    );
+    assert_eq!(stages[0].command, "make install");
+    assert!(!stages[0].needs_yes);
+    assert_eq!(stages[1], ship);
+    log.push(
+        Actor::Builder,
+        ProjectEvent::SettingChanged(SettingChange::Pipeline(Vec::new())),
+    )
+    .unwrap();
+    let only = log.state.project().unwrap().settings.stages();
+    assert_eq!(only, vec![Stage::after_merge(&after)]);
 }

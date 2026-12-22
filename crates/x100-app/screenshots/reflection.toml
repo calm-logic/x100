@@ -26,6 +26,7 @@ steps = [
   { call = { task = { raise = { title = "Keep track of the books", ask = "Keep track of the office's books.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { usage = { input = 100000, output = 10000 } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Add the books", ask = "A list of the books.", attachments = [] } }, effort = "low" } }, save = "books" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

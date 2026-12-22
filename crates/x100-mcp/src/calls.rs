@@ -233,6 +233,7 @@ pub async fn call(
             ))
         }
         Tool::Team => read(c, a, |p, d| Ok(view::team(p, d))),
+        Tool::Usage => usage(c, a).await,
         Tool::Skills => skills(c, a).await,
         Tool::ReadSkill => read_skill(c, a).await,
         Tool::WriteSkill => write_skill(c, a).await,
@@ -439,10 +440,18 @@ async fn new_project(c: &Client, a: &Args) -> Result<String, String> {
         }
         _ => return Err("Choose new, local or repository".into()),
     };
+    let local = matches!(source, ProjectSource::Local { .. });
     let id = c.create_project(source).await.map_err(failed)?;
-    c.wait_for(SETTLE, |s| s.projects.get(&id)?.project().map(|_| ()))
+    c.wait_for(SETTLE, |s| ready(s.projects.get(&id)?, local))
         .await
-        .map_err(failed)?;
+        .map_err(|e| match e {
+            ClientError::Timeout if local => format!(
+                "Created project {id}, but its folder was not recorded within {} seconds, so it \
+                 is not ready. See `projects` for it.",
+                SETTLE.as_secs()
+            ),
+            e => failed(e),
+        })?;
     let mut out = format!("Created project {id}. The project is ready.");
     if let Some(m) = a.text("message").filter(|m| !m.trim().is_empty()) {
         let sent = c.send_chat(id, m, vec![], None).await.map_err(failed)?;
@@ -451,6 +460,11 @@ async fn new_project(c: &Client, a: &Args) -> Result<String, String> {
         follow_chat(&mut out, id, ChatTarget::Primary, sent, seq);
     }
     Ok(out)
+}
+
+fn ready(p: &ProjectState, local: bool) -> Option<()> {
+    let project = p.project()?;
+    (!local || project.code_dir.is_some()).then_some(())
 }
 
 async fn delete_project(c: &Client, a: &Args) -> Result<String, String> {
@@ -1234,6 +1248,47 @@ async fn set_task_size(c: &Client, a: &Args) -> Result<String, String> {
     Ok(format!("Set the size of {task} to {}.", size.words()))
 }
 
+async fn usage(c: &Client, a: &Args) -> Result<String, String> {
+    let project = project(c, a)?;
+    let agent = a
+        .text("agent")
+        .map(|given| read(c, a, |p, _| agent_named(p, given)))
+        .transpose()?;
+    let mut text = read(c, a, |p, _| Ok(view::usage(p, agent)))?;
+    if a.flag("by_tool") != Some(true) {
+        return Ok(text);
+    }
+    let tools = c
+        .request(x100_proto::ReadToolUsage { project, agent })
+        .await
+        .map_err(failed)?;
+    let name_of = |agent: AgentId| {
+        read(c, a, |p, _| Ok(p.agent(agent).map(|r| r.name.clone())))
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| agent.to_string())
+    };
+    text.push('\n');
+    text.push_str(&x100_client::tool_usage::table(&tools, &name_of));
+    Ok(text)
+}
+
+fn agent_named(p: &ProjectState, given: &str) -> Result<AgentId, String> {
+    let given = given.trim();
+    if let Ok(id) = given.parse::<AgentId>() {
+        return p
+            .agent(id)
+            .map(|a| a.id)
+            .ok_or_else(|| format!("no agent {id}"));
+    }
+    let mut named = p.agents().filter(|a| a.name == given);
+    match (named.next(), named.next()) {
+        (Some(a), None) => Ok(a.id),
+        (Some(_), Some(_)) => Err(format!("several agents are named {given}: use an agt_ id")),
+        _ => Err(format!("no agent {given}")),
+    }
+}
+
 async fn task_throughput(c: &Client, a: &Args) -> Result<String, String> {
     use x100_core::task_history::throughput::{Edge, Range, parse_time};
     let project = project(c, a)?;
@@ -1536,6 +1591,19 @@ mod tests {
             apply(&mut p, Actor::Agent(review.agent), event);
         }
         (f, p, idle)
+    }
+
+    #[test]
+    fn a_local_project_is_ready_only_once_its_folder_is_recorded() {
+        let f = x100_core::testing::fernleaf();
+        assert!(matches!(f.log[1].event, ProjectEvent::CodeDirSet { .. }));
+        let created = ProjectState::fold(&f.log[..1]).unwrap();
+        assert!(created.project().is_some());
+        assert_eq!(ready(&created, true), None);
+        assert_eq!(ready(&created, false), Some(()));
+        let recorded = ProjectState::fold(&f.log[..2]).unwrap();
+        assert_eq!(ready(&recorded, true), Some(()));
+        assert_eq!(ready(&ProjectState::default(), false), None);
     }
 
     fn tasks(p: &ProjectState, args: Value) -> String {

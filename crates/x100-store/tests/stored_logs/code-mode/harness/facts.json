@@ -1,0 +1,304 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 14,
+    "harnesses": {
+      "hns_01M6SBQ50043AK4C9XJW1TDMX8": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-a"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      },
+      "hns_01M6SBQ500WQ3PZPHPQVDRG044": {
+        "kind": {
+          "custom": {
+            "name": "fake-openai"
+          }
+        },
+        "models": [
+          "fake-o"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500J8BYHF756Z0N1VAS": {
+        "cap": 16,
+        "harnesses": 2,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ50019XDJC24116N285V"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 0,
+      "github": null,
+      "gitlab": false,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "lead_and_delegators_below": 97,
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 0,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_connection_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_connections_per_login": 4,
+      "turns_without_progress": 5,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ50019XDJC24116N285V": {
+      "actions": {},
+      "agents": {
+        "agt_01M6SBQ5008NMG64ANMGPQZZ18": {
+          "connections": 4,
+          "cost": 0,
+          "name": "Lead",
+          "open_tasks": 0,
+          "parent": null,
+          "processes": [],
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "code_dir": "/work/test/refused-restart",
+      "connections": {
+        "run_01M6SBQ500GA6PEX1MSGQ2FE7N/1": {
+          "accepted": false,
+          "agent": "agt_01M6SBQ5008NMG64ANMGPQZZ18",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ50043AK4C9XJW1TDMX8",
+          "launched": true,
+          "model": "fake-a",
+          "purpose": "lead",
+          "session": true,
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "run_01M6SBQ500GA6PEX1MSGQ2FE7N/2": {
+          "accepted": false,
+          "agent": "agt_01M6SBQ5008NMG64ANMGPQZZ18",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500WQ3PZPHPQVDRG044",
+          "launched": true,
+          "model": "fake-o",
+          "purpose": "lead",
+          "session": true,
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "run_01M6SBQ500GA6PEX1MSGQ2FE7N/3": {
+          "accepted": false,
+          "agent": "agt_01M6SBQ5008NMG64ANMGPQZZ18",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ50043AK4C9XJW1TDMX8",
+          "launched": false,
+          "model": "fake-a",
+          "purpose": "lead",
+          "session": false,
+          "state": "Ended",
+          "turns": 0,
+          "why": "wake"
+        },
+        "run_01M6SBQ500GA6PEX1MSGQ2FE7N/4": {
+          "accepted": true,
+          "agent": "agt_01M6SBQ5008NMG64ANMGPQZZ18",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ50043AK4C9XJW1TDMX8",
+          "launched": true,
+          "model": "fake-a",
+          "purpose": "lead",
+          "session": true,
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 41,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "",
+      "jobs": {
+        "job_01M6SBQ500TWFAZY2F0AZZ63S6": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SCVRW0WYEEZS7HS1FMEASE": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "lead": "agt_01M6SBQ5008NMG64ANMGPQZZ18",
+      "messages": {
+        "msg_01M6SBQ50066JF9TVJQMDMKDWY": {
+          "attachments": 0,
+          "body": "Hello.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ5009ZA9BNNFNZANSSFY": {
+          "attachments": 0,
+          "body": "Waiting for a connection: fake-anthropic is blocked, and the daemon tries it again by itself until a try works; fake-openai is blocked, and the daemon tries it again by itself until a try works.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500TAKHTWMH7ARWSQEX": {
+          "attachments": 0,
+          "body": "Still there?",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500V73G23Y64RZAVT7S": {
+          "attachments": 0,
+          "body": "Waiting for a connection: fake-anthropic is blocked, and the daemon tries it again by itself until a try works; fake-openai is blocked, and the daemon tries it again by itself until a try works.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SCVRW09THEY5FYAS36K3JN": {
+          "attachments": 0,
+          "body": "Heard.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "lead_to_builder"
+        }
+      },
+      "name": "refused-restart",
+      "preview": null,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ50043AK4C9XJW1TDMX8",
+          "hns_01M6SBQ500WQ3PZPHPQVDRG044"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "code_mode": false,
+        "effort": {
+          "max": "high",
+          "min": "low"
+        },
+        "max_delegation_depth": 4,
+        "max_open_children": 32,
+        "reflection": {
+          "after_accepted": true,
+          "every": "off"
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "spec_dir": "specs",
+        "specs": true
+      },
+      "signals": {},
+      "skills": [],
+      "tasks": {},
+      "terminals": {},
+      "thread_items": {
+        "agt_01M6SBQ5008NMG64ANMGPQZZ18": {
+          "connection_started": 3,
+          "error": 2,
+          "input": 9,
+          "text": 1,
+          "turn_ended": 3,
+          "turn_started": 3
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,509 @@
+mod common;
+
+use common::*;
+use x100_core::agent::AgentEvent;
+use x100_core::event::ProjectEvent;
+use x100_core::fold::{ChatItem, Key, ProjectState, RunRecord};
+use x100_core::id::{AgentId, RunId, TaskId};
+use x100_core::inbox::InboxItem;
+use x100_core::message::Route;
+use x100_core::party::Party;
+use x100_core::run::{LeaseState, RunPurpose};
+use x100_core::task::{TaskState, Verdict};
+use x100_core::thread::ItemBody;
+
+const HEAD: &str = r#"
+[harness]
+name = "fake-final-review"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make both halves" }
+steps = [
+  { call = { delegate = { name = "Left", task = { new = { title = "Left half", ask = "Left.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Right", task = { new = { title = "Right half", ask = "Right.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Both halves are out.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make one half" }
+steps = [
+  { call = { delegate = { name = "Left", task = { new = { title = "Left half", ask = "Left.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "One half is out.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make it in layers" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { new = { title = "Hold the halves", ask = "Hold.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "It is with Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Hand on the halves" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { held = "{{input:Current task}}" }, effort = "low" } } },
+  { text = "On it." },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: " }
+steps = [
+  { call = { delegate = { name = "Left", task = { new = { title = "Left half", ask = "Left.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Right", task = { new = { title = "Right half", ask = "Right.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Both halves are out.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = ": accepted.\nReviewed: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The halves are held." } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "More is out.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Left\n", input_contains = "A task for you: Left half" }
+steps = [
+  { write = "left.txt", content = "left\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The left half is in." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Right\n", input_contains = "A task for you: Right half" }
+steps = [
+  { write = "right.txt", content = "right\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The right half is in." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Mender\n", input_contains = "A task for you: Mend the seam" }
+steps = [
+  { write = "seam.txt", content = "seam\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The seam is mended." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Its reviewer asked: The halves do not meet" }
+repeat = true
+steps = [
+  { call = { delegate = { name = "Mender", task = { new = { title = "Mend the seam", ask = "Mend.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The seam is out.", done = 80 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Every task under it is done" }
+repeat = true
+steps = [{ text = "Told to report work that was sent back." }]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Make " }
+repeat = true
+steps = [{ text = "The whole is ready." }]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = ": accepted.\nReviewed: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The whole is made." } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "More is out.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Its reviewer asked: The halves do not meet" }
+repeat = true
+steps = [
+  { call = { delegate = { name = "Mender", task = { new = { title = "Mend the seam", ask = "Mend.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The seam is out.", done = 80 } } } },
+]
+"#;
+
+const PARTS_PASS: &str = r#"
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Report on: " }
+repeat = true
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]
+"#;
+
+const FINAL: &str = r#"start_pack_contains = "PURPOSE: review\n", initial_context_contains = "This is the final review of finished work""#;
+
+type Final = (&'static str, &'static str);
+
+const ACCEPT: Final = (
+    "",
+    r#"steps = [
+  { call = { comment = { on = "{{input:Report on}}", text = "One picture, with nothing over anything else." } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+]"#,
+);
+const LOOK_WHEN_TOLD: Final = (
+    r#", input_contains = "before the first half of your review was in""#,
+    r#"steps = [
+  { call = { comment = { on = "{{input:Task}}", text = "One picture, with nothing over anything else." } } },
+  { call = { review = { task = "{{input:Task}}", verdict = "accept" } } },
+]"#,
+);
+const ACCEPT_REPAIRED: Final = (
+    r#", input_contains = "The last reviewer asked: The halves do not meet.""#,
+    ACCEPT.1,
+);
+const SEND_BACK: Final = (
+    "",
+    r#"steps = [
+  { call = { comment = { on = "{{input:Report on}}", text = "A picture of the gap." } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "The halves do not meet." } } } } },
+]"#,
+);
+const SILENT: Final = ("", "repeat = true\nsteps = [{ text = \"Still looking.\" }]");
+const BUSY: Final = (
+    "",
+    r#"steps = [{ text = "Looking." }, { sleep_ms = 600000 }]"#,
+);
+
+fn script(finals: &[Final]) -> String {
+    let finals: String = finals
+        .iter()
+        .map(|(when, then)| format!("\n[[turn]]\nwhen = {{ {FINAL}{when} }}\n{then}\n"))
+        .collect();
+    format!("{HEAD}\n{finals}{PARTS_PASS}")
+}
+
+async fn world(finals: &[Final], brief: &str) -> (World, TaskId) {
+    scripted(script(finals), brief).await
+}
+
+async fn scripted(script: String, brief: &str) -> (World, TaskId) {
+    let script: &'static str = Box::leak(script.into_boxed_str());
+    let w = World::new(Setup::new(script)).await;
+    w.send(brief).await;
+    w.until("the builder's task is open", |s| whole(s).is_some())
+        .await;
+    let task = whole(&w.state()).unwrap();
+    (w, task)
+}
+
+fn reports_seen(s: &ProjectState) -> Vec<bool> {
+    s.chat()
+        .iter()
+        .filter(|e| matches!(e.item, ChatItem::Report { .. }))
+        .map(|e| !s.is_held_back(e))
+        .collect()
+}
+
+fn whole(s: &ProjectState) -> Option<TaskId> {
+    s.tasks()
+        .find(|t| t.task.parent.is_none() && s.reflection_of(t.task.id).is_none())
+        .map(|t| t.task.id)
+}
+
+async fn done(w: &World, task: TaskId) -> ProjectState {
+    w.until("the whole is done", |s| {
+        s.task(task)
+            .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    w.settle().await;
+    w.state()
+}
+
+fn finals(s: &ProjectState, task: TaskId) -> Vec<&RunRecord> {
+    let mut runs: Vec<_> = s
+        .runs()
+        .filter(|r| r.run.purpose == RunPurpose::Review && r.run.task == Some(task))
+        .collect();
+    runs.sort_by_key(|r| r.opened_at);
+    runs
+}
+
+fn reviewer_works(s: &ProjectState, run: RunId) -> bool {
+    s.leases_of_run(run).any(|l| l.state == LeaseState::Running)
+}
+
+fn verdicts_heard(w: &World, to: AgentId, task: TaskId) -> Vec<(RunId, Verdict, Party)> {
+    w.log()
+        .into_iter()
+        .filter_map(|e| match e.event {
+            ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::Delivered { what, .. },
+            } if agent == to => Some(what),
+            _ => None,
+        })
+        .filter_map(|i| match i {
+            InboxItem::Reviewed {
+                task: t,
+                run,
+                verdict,
+                by,
+            } if t == task => Some((run, verdict, by)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn woken_by_a_comment(w: &World, who: AgentId) -> bool {
+    w.log().iter().any(|e| {
+        matches!(&e.event, ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::Delivered { what: InboxItem::Comment { .. }, .. },
+        } if *agent == who)
+    })
+}
+
+fn told(w: &World, reviewer: AgentId, words: &str) -> bool {
+    let thread = w.store.threads.read_agent(reviewer, None, 1_000).unwrap();
+    thread.into_iter().any(
+        |(_, e)| matches!(e.body, ItemBody::ToolResult { output, .. } if output.contains(words)),
+    )
+}
+
+fn small_faults_go_back_once(w: &World, runs: &[&RunRecord]) {
+    for (run, small_faults) in runs.iter().zip([true, false]) {
+        let reviewer = run.run.agent;
+        assert_eq!(
+            told(w, reviewer, "send_back` if any fault happened again"),
+            small_faults
+        );
+        assert_eq!(
+            told(w, reviewer, "The round for small repairs is over"),
+            !small_faults
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_whole_built_in_parts_is_done_only_after_a_fresh_agent_accepts_it() {
+    let (w, task) = world(&[ACCEPT], "Make both halves").await;
+    let s = done(&w, task).await;
+    let runs = finals(&s, task);
+    assert_eq!(runs.len(), 1);
+    let run = &runs[0].run;
+    assert!(!runs[0].is_open());
+    let lead = w.agent("Lead");
+    let authors = [lead, w.agent("Left"), w.agent("Right")];
+    assert!(
+        !authors.contains(&run.agent),
+        "an agent that built none of it"
+    );
+    assert_eq!(
+        verdicts_heard(&w, lead, task),
+        [(run.id, Verdict::Accept, Party::Agent(run.agent))],
+        "the lead hears the verdict, so it can tell the builder"
+    );
+    let lease = s.leases_of_run(run.id).next().unwrap().lease;
+    let pack = w.initial_context(lease).unwrap();
+    assert!(
+        pack.contains("What the builder wrote in this conversation")
+            && pack.contains("---\nMake both halves"),
+        "{pack}"
+    );
+    assert_eq!(
+        reports_seen(&s),
+        [true],
+        "the builder reads it once accepted"
+    );
+    let told = s.messages().any(|m| {
+        m.message.route != Route::BuilderToLead && m.message.body == "The whole is ready."
+    });
+    assert!(
+        told,
+        "the lead answers the verdict with words for the builder"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_reviewer_that_stops_before_it_looks_is_told_to_look() {
+    let (w, task) = world(&[LOOK_WHEN_TOLD, SILENT], "Make both halves").await;
+    let s = done(&w, task).await;
+    let runs = finals(&s, task);
+    assert_eq!(runs.len(), 1, "the same reviewer looks and then accepts");
+    let reviewer = Party::Agent(runs[0].run.agent);
+    let thread = &s.task(task).unwrap().thread;
+    let looks = thread
+        .iter()
+        .filter_map(|e| e.comment())
+        .filter(|c| c.by == reviewer);
+    assert_eq!(looks.count(), 1);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_whole_sent_back_is_repaired_and_reviewed_again() {
+    let (w, task) = world(&[ACCEPT_REPAIRED, SEND_BACK], "Make both halves").await;
+    let s = done(&w, task).await;
+    let runs = finals(&s, task);
+    assert_eq!(runs.len(), 2);
+    assert_ne!(runs[0].run.agent, runs[1].run.agent);
+    let mended = s.tasks().filter(|t| t.task.title == "Mend the seam");
+    assert_eq!(mended.count(), 1, "the lead delegated the repair once");
+    let again = s.leases_of_run(runs[1].run.id).next().unwrap().lease;
+    let pack = w.initial_context(again).unwrap();
+    assert!(pack.contains("The work was sent back once and repaired"));
+    small_faults_go_back_once(&w, &runs);
+    assert_eq!(
+        reports_seen(&s),
+        [false, true],
+        "the builder never reads the report that was sent back"
+    );
+    assert!(
+        !woken_by_a_comment(&w, w.agent("Lead")),
+        "the lead waits for the verdict"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_whole_sent_back_twice_lands_once_it_is_repaired_again() {
+    let (w, task) = world(&[SEND_BACK], "Make both halves").await;
+    let s = done(&w, task).await;
+    assert_eq!(finals(&s, task).len(), 2, "no third review");
+    let mended = s.tasks().filter(|t| t.task.title == "Mend the seam");
+    assert_eq!(mended.count(), 2);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn work_of_one_part_gets_no_final_review() {
+    let (w, task) = world(&[], "Make one half").await;
+    let s = done(&w, task).await;
+    assert!(finals(&s, task).is_empty());
+    assert_eq!(reports_seen(&s), [true]);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_review_that_never_gives_a_verdict_is_left_to_the_builder() {
+    let (w, task) = world(&[SILENT], "Make both halves").await;
+    w.until("the builder is asked", |s| s.cannot_see_on(task).is_some())
+        .await;
+    w.settle().await;
+    let s = w.state();
+    let runs = finals(&s, task);
+    assert_eq!(runs.len(), 2, "a fresh reviewer is tried once");
+    assert!(!runs[0].is_open());
+    let last = runs[1].run.clone();
+    w.open_card(Key::CannotSee(last.id));
+    w.orch
+        .review(w.project, task, x100_orch::BuilderVerdict::Approve)
+        .await
+        .expect("the builder accepts the whole");
+    done(&w, task).await;
+    assert_eq!(
+        verdicts_heard(&w, w.agent("Lead"), task),
+        [(last.id, Verdict::Accept, Party::Builder)]
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parts_below_one_team_lead_make_a_whole_too() {
+    let (w, task) = world(&[ACCEPT], "Make it in layers").await;
+    let s = done(&w, task).await;
+    assert_eq!(finals(&s, task).len(), 1);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_silent_reviewer_does_not_use_up_a_round() {
+    const AFTER_SILENCE: &str = "x100 closed it: give a verdict before you stop.";
+    let script = script(&[ACCEPT_REPAIRED, SILENT]).replacen(
+        "[[turn]]\nwhen = { start_pack_contains = \"PURPOSE: review\\n\"",
+        &format!(
+            "[[turn]]\nwhen = {{ start_pack_contains = \"PURPOSE: review\\n\", initial_context_contains = \"{AFTER_SILENCE}\" }}\n{}\n\n[[turn]]\nwhen = {{ start_pack_contains = \"PURPOSE: review\\n\"",
+            SEND_BACK.1
+        ),
+        1,
+    );
+    let (w, task) = scripted(script, "Make both halves").await;
+    let s = done(&w, task).await;
+    let runs = finals(&s, task);
+    assert_eq!(runs.len(), 3, "silent, sent back, then the repair's review");
+    assert_eq!(
+        s.task(task).unwrap().verdict_by,
+        Some(Party::Agent(runs[2].run.agent))
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_builder_decides_while_the_final_review_runs() {
+    let (w, task) = world(&[BUSY], "Make both halves").await;
+    w.until("the final review runs", |s| s.in_final_review(task))
+        .await;
+    let run = finals(&w.state(), task)[0].run.id;
+    w.until("the reviewer is at work", |s| reviewer_works(s, run))
+        .await;
+    assert_eq!(reports_seen(&w.state()), [false]);
+    w.orch
+        .review(w.project, task, x100_orch::BuilderVerdict::Approve)
+        .await
+        .expect("the builder accepts the whole");
+    w.until("the whole is done", |s| {
+        s.task(task)
+            .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    assert_eq!(
+        verdicts_heard(&w, w.agent("Lead"), task),
+        [(run, Verdict::Accept, Party::Builder)]
+    );
+    assert_eq!(reports_seen(&w.state()), [true]);
+    w.until("the reviewer stops", |s| !reviewer_works(s, run))
+        .await;
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_reviewer_of_a_whole_handed_on_has_its_parts() {
+    let (w, task) = world(&[BUSY], "Hand on the halves").await;
+    w.until("the review of the whole runs", |s| {
+        finals(s, task).iter().any(|r| reviewer_works(s, r.run.id))
+    })
+    .await;
+    let run = finals(&w.state(), task)[0]
+        .run
+        .id
+        .to_string()
+        .to_lowercase();
+    let ends = &run[run.len() - 10..];
+    let checkout = std::fs::read_dir(w.project_dir().join(".x100/worktrees"))
+        .unwrap()
+        .map(|d| d.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with(ends))
+        .expect("the reviewer's checkout");
+    for half in ["left.txt", "right.txt"] {
+        assert!(checkout.join(half).exists(), "{half} is missing");
+    }
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn small_faults_send_a_whole_handed_on_back_only_once() {
+    let (w, task) = world(&[ACCEPT_REPAIRED, SEND_BACK], "Hand on the halves").await;
+    w.until("the second review gives its verdict", |s| {
+        let runs = finals(s, task);
+        runs.len() == 2 && !runs[1].is_open()
+    })
+    .await;
+    let s = w.state();
+    small_faults_go_back_once(&w, &finals(&s, task));
+    assert!(
+        !woken_by_a_comment(&w, w.agent("Tech")),
+        "its author waits for the verdict"
+    );
+    w.finish().await;
+}

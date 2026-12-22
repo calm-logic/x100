@@ -27,6 +27,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Hand out X" }
 steps = [
   { call = { delegate = { name = "Coder", task = { new = { title = "Part X", ask = "Build X.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has X." } } } },
 ]
 

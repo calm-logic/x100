@@ -14,6 +14,11 @@ pub fn cards(p: &ProjectState) -> Vec<Card> {
     p.open_questions().map(card).collect()
 }
 
+pub fn awaiting_answer(p: &ProjectState, target: x100_core::message::ChatTarget) -> bool {
+    p.open_questions()
+        .any(|m| p.message_target(m.message.id) == target)
+}
+
 pub fn card(m: &x100_core::fold::MessageRecord) -> Card {
     Card {
         id: m.message.id,

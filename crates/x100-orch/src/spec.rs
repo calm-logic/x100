@@ -125,6 +125,7 @@ pub(crate) fn build(
         resume: session.resume,
         session_dir: session.session_dir,
         long_cache: session.long_cache,
+        code_mode: ctx.code_mode(),
         on_spawn: SpawnHook::new({
             let processes = Arc::clone(&shared.processes);
             move |pid| {
@@ -216,6 +217,8 @@ pub(crate) fn git_private(
         refs: p.refs,
         logs: p.logs,
         commondir: p.commondir,
+        admin: p.admin,
+        repository_objects: p.repository_objects,
     }))
 }
 

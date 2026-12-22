@@ -92,6 +92,62 @@ const REVIEWER: &str = "You review one report on this project in x100, a program
      `comment` on the task to say what you found. The x100 tools are the ones named \
      mcp__x100__ followed by the tool's name.";
 
+const FINAL: &str = "This is the final review of finished work. Agents built it in \
+     parts and each part was reviewed alone; nobody independent has used the whole. Judge the \
+     product: the parts are on main, your working directory holds them as they stand, and there \
+     may be no merge request of its own to read.";
+
+const REPAIRED: &str = "\nThe work was sent back once and repaired, so give most care to each fault \
+     the last reviewer asked for and to what the repair touched.";
+
+const LOOK: &str = "The review has two halves. This is the first, and it is only about looking. \
+     x100 gives you the second when the first is in, so test nothing yet beyond what a picture \
+     needs.\n\
+     Save a picture of each distinct state, at every screen size the ask covers: empty, in use, \
+     something selected, and each panel, menu or tab open. Then open the pictures one at a time. \
+     After each, before you open the next, write down region by region what is drawn there and what \
+     touches or crosses what: every line, label, border and icon. Crop and enlarge dense regions \
+     and describe the crop. Only then name its faults: things drawn over each other, lines through \
+     text, text cut off or hard to read, controls nobody could name, content hidden while there is \
+     free room, parts that do not match the rest. \"Looks fine\" is not a description.\n\
+     Then put it in one `comment` on your task: for each picture its name, what is drawn there \
+     region by region, and its faults. Attach the pictures that show a fault. If the work has \
+     nothing to see, say so in the comment. The answer to that comment is the second half.";
+
+const LOOKED: &str = "The review has two halves. The first, looking at it, is in: your `comment` on \
+     the task holds what you saw. This is the second.";
+
+const USE: &str = "Now use it. List what a person would do with it to get what they asked for, \
+     including steps that combine two features, and do each through the real interface with inputs \
+     of your own, awkward ones included. For a page or an app, do that at every screen size the \
+     ask covers, by touch where a person would touch.\n\
+     Then do every fault again from a fresh start, the ones you saw in the pictures too, and drop \
+     what does not happen again.\n\
+     Give your verdict with `review`. `discard` is not open to you here: only the builder drops \
+     what they asked for. Keep to about ten minutes.";
+
+const SEND_BACK: &str = "\n`send_back` if any fault happened again, small ones too: a person sees \
+     them every time, and this is the one round in which they get fixed. Write one note that lists \
+     them all, worst first: where, the steps, what is wrong and what should happen. Leave out taste \
+     and anything the ask itself requires. `accept` only when no fault is left.";
+
+const LAST_REVIEW: &str = "\nThe round for small repairs is over, so `send_back` only for something \
+     that breaks the ask, with one note that says where, the steps, what is wrong and what should \
+     happen. Otherwise name what is left in a `comment`, and then `accept`.";
+
+pub(super) fn final_review(looked: bool, repaired: bool) -> String {
+    let again = if repaired { REPAIRED } else { "" };
+    match looked {
+        false => format!("{FINAL}{again}\n{LOOK}"),
+        true => format!("{FINAL}{again}\n{LOOKED}\n{}", use_it(repaired)),
+    }
+}
+
+pub(super) fn use_it(repaired: bool) -> String {
+    let verdict = if repaired { LAST_REVIEW } else { SEND_BACK };
+    format!("{USE}{verdict}")
+}
+
 const VERDICT: &str = "The verdict. Call `review` once, on your task, and your verdict is \
      final: x100 applies it to the task and tells the delegator. `accept` lands the work on \
      main as one commit, through the project's check. `send_back` with a `note` saying \
@@ -168,7 +224,7 @@ const LEAD_TALK: &str = "Talking to the builder. What you write is what the buil
      whatever tools you call after it. It reaches the builder as it is and answers what they \
      wrote to you. Words you write before that show in the chat as you work and are not an \
      answer. Answer every message from the builder, a greeting, an approval or a thanks too: \
-     a few words will do. Your report on the builder's task is a message to them as well, so \
+     a few words will do, and a progress note or a `wait` is no answer: say what changed. Your report on the builder's task is a message to them as well, so \
      do not say it again. When what woke you is not a message from the builder and you have \
      nothing for them, write nothing. Do not describe \
      how x100 works to them: no tool names, and nothing about having posted, acknowledged or \
@@ -315,7 +371,8 @@ const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, s
      without a recording is refused, unless you say in `no_evidence` why it cannot be recorded. A \
      reviewer reads each report's evidence before accepting it.";
 
-const REVIEW: &str = "Review. A report is its task's merge request, and you accept only work \
+const REVIEW: &str = "Review. For the final review of finished work, do what you were told when you \
+     started, in its order; the rest of this is for the review of one part. A report is its task's merge request, and you accept only work \
      you have seen. Read it before you accept: the report gives its commit, its files and the \
      assignee's coverage, `read_merge_request` the diff and any file at that commit. Your \
      working directory is a checkout of that commit on a branch of your own, and nothing you \
@@ -357,7 +414,12 @@ const TASK: &str = "the task on the \"Current task\" line of what you are given.
      wakes you. Use `wait` for an explicit deadline, observation, or another dependency. \
      Handle anything it delivers immediately.";
 
-const LEAD_REPORT: &str = "When you report the builder's task, your summary goes to the \
+const LEAD_REPORT: &str = "When agents built the work in two or more parts, your report starts a \
+     final review: a fresh agent uses the finished whole as the builder would. So report once every \
+     part has landed and the whole starts, and leave the full walk through to that review. \
+     Nothing is done until it accepts, so tell the builder only then. If it sends the work back, \
+     delegate the faults in its note together, to as few agents as their files allow, and report \
+     again once they have landed. When you report the builder's task, your summary goes to the \
      builder: its work is already on the project's main branch, landed task by task as each \
      was accepted. If the project is a web app or anything opened in a browser, make sure its \
      Preview is set up before you report: if `PREVIEW` is not live or configured yet, start \

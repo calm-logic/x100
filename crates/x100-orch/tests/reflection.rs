@@ -30,6 +30,7 @@ when = { input_contains = "Build the shop." }
 steps = [
   { usage = { input = 100000, output = 10000 } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the shop", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Task for the builder}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

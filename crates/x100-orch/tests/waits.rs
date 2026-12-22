@@ -116,6 +116,7 @@ async fn a_waiting_delegator_is_woken_by_the_verdict_on_a_task_it_delegated_befo
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship two parts" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Both parts", ask = "Ship both parts.", attachments = [] } }, effort = "medium" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both.", done = 10 } } } },
 ]
 
@@ -200,6 +201,7 @@ async fn a_wait_past_its_deadline_wakes_the_agent_and_says_so() {
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Check the site" }
 steps = [
+  { text = "Checking the site." },
   { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look at the site again." } } } }, save = "later" },
   { call = { wait = { deadline = 1794391200000, task = "{{input:Current task}}", progress = { note = "Waiting for the site to come back.", done = 10 } } } },
 ]
@@ -288,6 +290,7 @@ steps = [{ text = "pinged" }, { crash = 3 }]
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Morning check" }
 steps = [
+  { text = "Checking in the morning." },
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Time for the morning check." } } } }, save = "morning" },
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Ping." } } } }, save = "ping" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the morning check.", done = 25 } } } },
@@ -411,6 +414,7 @@ async fn a_second_wait_resumes_the_first_and_the_first_arrival_ends_it() {
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Watch both" }
 steps = [
+  { text = "Watching both." },
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The first check is due." } } } } },
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The second check is due." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on two checks.", done = 10 } } } },
@@ -489,6 +493,7 @@ async fn a_turn_whose_wait_ends_before_the_turn_does_has_still_waited() {
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Quick check" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The check is due." } } } }, save = "check" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the check.", done = 10 } } } },
   { run = "until [ -e 'GATE' ]; do sleep 0.02; done" },
 ]
@@ -555,6 +560,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Quick look" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again now." } } } } },
   { run = "until [ -e 'GATE' ]; do sleep 0.02; done" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting to look again.", done = 10 } } } },
 ]
 
@@ -722,6 +728,7 @@ async fn a_wait_whose_deadline_fired_in_a_daemon_that_stopped_before_closing_it_
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Wait for it" }
 steps = [
+  { text = "Waiting for it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting." } } } },
 ]
 
@@ -787,6 +794,7 @@ const WAITS_ON_ITS_CHECK: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Run the long check" }
 steps = [
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The check runs." } } } },
 ]
 

@@ -101,14 +101,20 @@ pub(crate) fn close(
         compacted: false,
     };
     let waited = waits_opened(state, c.lease) > c.waits_before;
-    let replaced = review_replaced(state, c.agent, c.lease, &c.given, c.limit);
+    let silent = silent_review(state, c.agent, c.lease, &c.given, c.limit);
+    let replaced = silent.filter(|t| state.reviews_of_latest_report(*t) < 2);
+    let left_to_the_builder = silent
+        .filter(|t| replaced.is_none() && state.is_the_builders(*t))
+        .is_some();
     let carries_on = carries_on(state, c.agent, c.lease, &c.given, waited, c.limit);
     let hand_off = carries_on
         .then(|| route::hand_off_in(shared, state, c.lease, clock.now()))
         .flatten();
     let end: Option<RetireReason> = match route::upkeep_in(shared, state, &warm, clock.now()) {
         _ if replaced.is_some() => Some(RetireReason::AssignmentEnded),
-        _ if waits_on_the_builder(state, c.lease) => Some(RetireReason::WaitsOnTheBuilder),
+        _ if left_to_the_builder || waits_on_the_builder(state, c.lease) => {
+            Some(RetireReason::WaitsOnTheBuilder)
+        }
         _ if hand_off.is_some() => None,
         Upkeep::End(why) => Some(why),
         Upkeep::Keep => None,
@@ -139,6 +145,16 @@ pub(crate) fn close(
     };
     let mut events = ended(state, clock, ending);
     let lease = c.lease;
+    if left_to_the_builder {
+        let what = NO_FINAL_VERDICT.to_owned();
+        events.push((
+            Actor::Agent(c.agent),
+            ProjectEvent::Run {
+                run: lease.run,
+                event: x100_core::run::RunEvent::CannotSee { what },
+            },
+        ));
+    }
     let after = match (end, hand_off) {
         (Some(why), _) => {
             let event = LeaseEvent::Retired(why);
@@ -250,7 +266,10 @@ fn reviewed(state: &ProjectState, agent: AgentId) -> bool {
     state.review_run_of(agent).is_some_and(|r| !r.is_open())
 }
 
-fn review_replaced(
+const NO_FINAL_VERDICT: &str = "The final review of the finished work stopped several times with \
+     no verdict. The work itself is reported and on main: look at it and decide.";
+
+fn silent_review(
     state: &ProjectState,
     agent: AgentId,
     lease: Lease,
@@ -260,7 +279,7 @@ fn review_replaced(
     let task = reviewing(state, lease)?;
     let stalled = unfinished(state, agent, lease, false).is_some()
         && nudged(state, agent, given, task) + 1 >= limit;
-    (stalled && state.reviews_of_latest_report(task) < 2).then_some(task)
+    stalled.then_some(task)
 }
 
 fn expects_reply(state: &ProjectState, agent: AgentId, task: TaskId) -> bool {
@@ -387,7 +406,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
             .open_tasks
             .iter()
             .any(|t| Some(*t) != closed && !expects_reply(state, e.agent, *t));
-        let woken = match unanswered(state, e.agent, &e.given).filter(|_| !answered) {
+        let woken = match unanswered(state, e.agent, &e.given, e.waited).filter(|_| !answered) {
             Some((messages, turns)) if turns >= e.limit => {
                 let thread = messages
                     .first()
@@ -562,11 +581,13 @@ fn unanswered(
     state: &ProjectState,
     agent: AgentId,
     given: &[InboxItemId],
+    waited: bool,
 ) -> Option<(Vec<MessageId>, u32)> {
     let project = state.project()?;
     let a = state.agent(agent)?;
     let holds_work = state.has_work_in(agent, state.input_target(given));
-    if project.lead != agent || holds_work && !state.lead_ends_reflecting() {
+    let takes_it_up = holds_work && !waited && !state.lead_ends_reflecting();
+    if project.lead != agent || takes_it_up {
         return None;
     }
     let mut before = 0;
@@ -793,7 +814,10 @@ mod tests {
             .waiting()
             .collect::<Vec<_>>();
         b.turn(lease, 1000, |b| {
-            assert_eq!(unanswered(b.state(), f.lead, &given), Some((vec![root], 1)));
+            assert_eq!(
+                unanswered(b.state(), f.lead, &given, false),
+                Some((vec![root], 1))
+            );
             let input = crate::pack::turn_input(b.state(), f.lead, None, &given, &[]);
             assert!(!input.contains("Current task: "), "{input}");
             let primary = b.state().current_task(f.lead).unwrap().task.id;
@@ -812,7 +836,7 @@ mod tests {
             assert_eq!(unfinished(b.state(), f.lead, lease, false), Some(id));
             let input = crate::pack::turn_input(b.state(), f.lead, None, &given, &[]);
             assert!(input.ends_with(&format!("Current task: {id}")), "{input}");
-            assert_eq!(unanswered(b.state(), f.lead, &given), None);
+            assert_eq!(unanswered(b.state(), f.lead, &given, false), None);
         });
     }
 

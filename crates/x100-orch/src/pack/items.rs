@@ -196,7 +196,15 @@ fn reviewed(
         .state
         .assignment()
         .map(|a| party(state, Party::Agent(a.assignee)));
+    let builders = state.is_the_builders(task);
     let (word, then) = match verdict {
+        Verdict::Accept if builders => (
+            "accepted",
+            "Its work is merged and done, and the builder sees your report from now on. Tell them \
+             in a line or two that it is ready and how to open it. If they asked for a deploy, \
+             call `deploy` first."
+                .to_owned(),
+        ),
         Verdict::Accept => ("accepted", "Its work is merged.".to_owned()),
         Verdict::SendBack { note, .. } => (
             "sent back",
@@ -213,6 +221,7 @@ fn reviewed(
         text.push_str(&format!("\nFrom: {from}"));
     }
     text.push_str(&match by {
+        Party::Builder if builders => "\nBy: the builder".to_owned(),
         Party::Builder => {
             "\nBy: the builder, which decided it because its Review run could not see the work"
                 .to_owned()
@@ -280,9 +289,14 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     return text;
                 }
                 if let Some(ReviewState::ChangesRequested(by)) = t.state.review() {
+                    let next = if state.is_the_builders(*task) && t.sent_back.is_some() {
+                        "Delegate what the note asks for together, then `report` it again once that \
+                         has landed."
+                    } else {
+                        "Work on your branch, then `report` it to ask for review again."
+                    };
                     text.push_str(&format!(
-                        "\nIt is In review, {}, and it is with you. Work on your branch, then `report` it \
-                         to ask for review again.",
+                        "\nIt is In review, {}, and it is with you. {next}",
                         by.words()
                     ));
                     if let Some(note) = &t.sent_back {
@@ -299,7 +313,11 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     .children
                     .iter()
                     .any(|c| state.task(*c).is_some_and(|r| !r.state.is_finished()));
-                if !t.children.is_empty() && !open_below && t.state.worked_by() == Some(reader) {
+                if !t.children.is_empty()
+                    && !open_below
+                    && t.state.worked_by() == Some(reader)
+                    && !state.awaits_repair(*task)
+                {
                     text.push_str(
                         "\nEvery task under it is done: `report` it to ask for its review.",
                     );
@@ -402,6 +420,13 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     .filter(|e| matches!(e.said, Said::Report { .. }))
                     .count();
                 if rounds > 1 {
+                    if let Some(note) = t
+                        .last_note
+                        .as_ref()
+                        .filter(|_| state.was_reviewed_before(*task))
+                    {
+                        text.push_str(&format!("\nThe last reviewer asked: {note}"));
+                    }
                     text.push_str(&format!(
                         "\nReview requested again: round {rounds}. What is new since the last \
                          review:"
@@ -413,6 +438,12 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                         "\nSend it back with `review` (`send_back`, clarifying what is needed or \
                          raising `effort`) to have the assignee fix or finish it, or accept the \
                          failure only if the task truly cannot be done.",
+                    );
+                } else if state.is_a_whole(*task) {
+                    text.push_str(
+                        "\nThis is the final review of finished work. Do its first half now, as \
+                         you were told when you started: look, then `comment` on the task with \
+                         what you saw. The answer tells you what comes next.",
                     );
                 } else {
                     text.push_str(
@@ -533,7 +564,8 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 .collect();
             format!(
                 "The builder's message has had no answer: you have stopped {} with it neither \
-                 answered nor taken up as work, and the builder is still waiting.\n{}\nAnswer it \
+                 answered nor taken up as work, and the builder is still waiting. A progress note \
+                 or a `wait` is no answer.\n{}\nAnswer it \
                  now by writing a line to them: a thanks gets a few words too. New work is \
                  opened: `task` `raise` at the top of the tree, which is Pending with you at \
                  once, then delegate its parts, and tell the builder.",
@@ -562,15 +594,32 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             )
         }
         InboxItem::LookAgain { task, note } => {
+            let then = if state.owes_a_look(reader, *task) {
+                "put what you see in one `comment` on the task. Its answer is the second half of \
+                 your review"
+            } else {
+                "give your verdict with `review`"
+            };
             let said = match note.trim() {
                 "" => String::new(),
                 note => format!(" The builder says: {note}"),
             };
             format!(
                 "The builder has fixed what you could not see on the work you review, and asks \
-                 you to look again.{said}\nLook at the work again, then give your verdict with \
-                 `review`. If you still cannot see it, say so again with `cannot_see`.\nTask: \
+                 you to look again.{said}\nLook at the work again, then {then}. \
+                 If you still cannot see it, say so again with `cannot_see`.\nTask: \
                  {task}"
+            )
+        }
+        InboxItem::Nudge { task, turns }
+            if state.review_run_of(reader).is_some() && state.owes_a_look(reader, *task) =>
+        {
+            format!(
+                "You have stopped {} before the first half of your review was in. Open the pictures of \
+             the work one at a time and put what you see in each in one `comment` on your task. Its \
+             answer is the second half. If you keep stopping without a verdict, x100 closes this \
+             review and gives it to a fresh run.\nTask: {task}",
+                times(*turns)
             )
         }
         InboxItem::Nudge { task, turns } if state.review_run_of(reader).is_some() => format!(

@@ -132,7 +132,7 @@ impl Transcript {
             return;
         }
         let message = &row["message"];
-        if let Some(id) = message["id"].as_str() {
+        if let Some(id) = message["id"].as_str().filter(|_| !synthetic(row)) {
             let usage = usage(&message["usage"]);
             match self.requests.iter_mut().find(|(seen, _)| seen == id) {
                 Some((_, last)) => *last = usage,
@@ -155,6 +155,10 @@ impl Transcript {
     pub fn charge_source(&self, request: &str) -> String {
         format!("claude:{}:usage:{request}", self.session)
     }
+}
+
+fn synthetic(row: &Value) -> bool {
+    row["isVirtual"] == true || row["message"]["model"] == "<synthetic>"
 }
 
 fn usage(usage: &Value) -> Usage {
@@ -257,5 +261,51 @@ mod tests {
         assert!(!everything.contains("SEALED") && !everything.contains("SIG-NOT"));
         assert_eq!(got[0].source.as_deref(), Some("claude:s:u1:0"));
         assert_eq!(got[1].source.as_deref(), Some("claude:s:u1:2"));
+    }
+
+    #[test]
+    fn a_synthetic_row_a_script_call_leaves_is_read_as_a_call_and_never_charged_as_a_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.jsonl");
+        let rows = [
+            serde_json::json!({ "type": "assistant", "uuid": "u1", "message": {
+                "id": "msg_1", "model": "claude-sonnet-5-5",
+                "content": [{ "type": "tool_use", "id": "toolu_1", "name": "REPL", "input": {} }],
+                "usage": { "input_tokens": 2, "output_tokens": 9 } } }),
+            serde_json::json!({ "type": "assistant", "uuid": "u2", "isVirtual": true, "message": {
+                "id": "6f1c0b1e-0000-4000-8000-000000000001", "model": "<synthetic>",
+                "content": [{ "type": "tool_use", "id": "repl_a", "name": "Bash", "input": {} }],
+                "usage": { "input_tokens": 0, "output_tokens": 0 } } }),
+            serde_json::json!({ "type": "assistant", "uuid": "u3", "message": {
+                "id": "6f1c0b1e-0000-4000-8000-000000000002", "model": "<synthetic>",
+                "content": [{ "type": "text", "text": "No response requested." }],
+                "usage": { "input_tokens": 0, "output_tokens": 0 } } }),
+            serde_json::json!({ "type": "assistant", "uuid": "u4", "message": {
+                "id": "msg_2", "model": "claude-sonnet-5-5",
+                "content": [{ "type": "text", "text": "done" }],
+                "usage": { "input_tokens": 3, "output_tokens": 4 } } }),
+        ];
+        let text: String = rows.iter().map(|r| format!("{r}\n")).collect();
+        std::fs::write(&path, text).unwrap();
+        let mut transcript = Transcript::new(path);
+        let read = transcript.read();
+        let calls: Vec<_> = read
+            .blocks
+            .iter()
+            .filter_map(|b| match &b.said {
+                Said::Call { id, .. } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(calls, ["toolu_1", "repl_a"]);
+        let charged: Vec<_> = transcript
+            .take_requests()
+            .into_iter()
+            .map(|(id, usage)| (id, usage.input, usage.output))
+            .collect();
+        assert_eq!(
+            charged,
+            [("msg_1".to_owned(), 2, 9), ("msg_2".to_owned(), 3, 4)]
+        );
     }
 }

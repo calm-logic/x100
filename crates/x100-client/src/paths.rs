@@ -44,13 +44,15 @@ pub fn complete(typed: &str, home: &Path) -> Completion {
             candidates: Vec::new(),
         };
     }
-    let Some(slash) = typed.rfind('/') else {
+    let Some(slash) = typed.rfind(|c| c == '/' || (cfg!(windows) && c == '\\')) else {
         return unchanged();
     };
     let (dir_typed, prefix) = typed.split_at(slash + 1);
     let dir = match dir_typed.strip_prefix("~/") {
         Some(rest) => home.join(rest),
-        None if dir_typed.starts_with('/') => PathBuf::from(dir_typed),
+        None if dir_typed.starts_with('/') || Path::new(dir_typed).is_absolute() => {
+            PathBuf::from(dir_typed)
+        }
         None => return unchanged(),
     };
     let Ok(entries) = listing(&dir) else {
@@ -175,6 +177,18 @@ mod tests {
         assert_eq!(complete("~/.h", home).text, "~/.hidden/");
         assert_eq!(complete("~/nothing", home).text, "~/nothing");
         assert_eq!(complete("~", home).text, "~/");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_path_completes_across_either_separator() {
+        let dir = tree();
+        let home = dir.path();
+        assert_eq!(
+            complete(&format!("{}\\proj", home.display()), home).text,
+            format!("{}\\projects/", home.display())
+        );
+        assert_eq!(complete("photos/pho", home).text, "photos/pho");
     }
 
     #[test]

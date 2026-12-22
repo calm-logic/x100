@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+#[path = "../../../x100d/tests/common/any_host.rs"]
+pub mod any_host;
 #[path = "../../../x100-sandbox/tests/common/available.rs"]
 pub mod available;
 pub mod numbers;
