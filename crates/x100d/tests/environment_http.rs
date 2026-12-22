@@ -19,7 +19,7 @@ use x100_core::credential::{CredentialScope, Projects};
 use x100_core::environment::http::{
     AuthHeaderTemplate, DigestCoverage, HttpCapability, HttpCredentialUse, HttpEvidence, HttpStatus,
 };
-use x100_core::id::{ActionId, EnvironmentId, ProjectId};
+use x100_core::id::{ActionId, EnvironmentId, MessageId, ProjectId};
 use x100_core::thread::{ItemBody as Item, Step};
 use x100_core::time::Timestamp;
 use x100_proto::{
@@ -204,16 +204,54 @@ async fn operation(
     name: &str,
     path: &str,
 ) -> ActionId {
+    operation_said(client, project, env, id, name, path).await.0
+}
+
+async fn operation_said(
+    client: &Client,
+    project: ProjectId,
+    env: EnvironmentId,
+    id: u128,
+    name: &str,
+    path: &str,
+) -> (ActionId, MessageId) {
     let operation = ActionId::from_u128(id);
-    say(
-        client,
-        project,
-        &format!(
-            "TRY HTTP OPERATION\nEnv: {env}\nOperation: {operation}\nPath: {path}\nName: {name}"
-        ),
-    )
-    .await;
-    operation
+    let message = client
+        .send_chat(
+            project,
+            format!(
+                "TRY HTTP OPERATION\nEnv: {env}\nOperation: {operation}\nPath: {path}\nName: {name}"
+            ),
+            vec![],
+            None,
+        )
+        .await
+        .unwrap();
+    (operation, message)
+}
+
+async fn handled(client: &Client, project: ProjectId, message: MessageId) {
+    let agent = common::caught_up(client, project)
+        .await
+        .project()
+        .unwrap()
+        .lead;
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let entries = x100_client::thread_view::read_agent_items(client, project, agent)
+                .await
+                .unwrap();
+            let read = entries.iter().any(|entry| {
+                matches!(&entry.body, Item::Input { text, .. } if text.contains(&message.to_string()))
+            });
+            if read && !common::working(&common::caught_up(client, project).await) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the lead read the message and finished its turn");
 }
 
 async fn until<T>(
@@ -646,7 +684,8 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     let client = daemon.client(&env).await;
     let unknown = evidence(&client, project, crash).await;
     assert_eq!(unknown.status, HttpStatus::Unknown);
-    operation(&client, project, production, 14, "Last", "/api/crash").await;
+    let (_, again) = operation_said(&client, project, production, 14, "Last", "/api/crash").await;
+    handled(&client, project, again).await;
     replied(&client, project, crash, "unknown").await;
     let retry = operation(&client, project, production, 15, "Retry", "/api/name").await;
     assert!(

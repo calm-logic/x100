@@ -1411,6 +1411,13 @@ fn an_acknowledged_login_alert_keeps_its_occurrence_when_the_project_switches_co
     let initial = drawn_card(window, &mut vcx, orchard, "the first connection", |c| {
         open_on(c, first)
     });
+    pump_until(&mut vcx, "the thread has folded its earlier run", |vcx| {
+        vcx.read(|cx| {
+            let pane = window.read(cx).unwrap().project(orchard).unwrap();
+            let keys = pane.chat.read(cx).thread().unwrap().read(cx).item_keys();
+            keys.iter().any(|key| key.starts_with("fold:"))
+        })
+    });
     acknowledge_alert(&mut vcx, &initial);
     vcx.deactivate_window();
     pump_until(&mut vcx, "only Orchard is acknowledged", |vcx| {
