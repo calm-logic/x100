@@ -15,6 +15,10 @@ const RUNS: &str = "/tmp/.x100-run";
 
 pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "macos")]
+    if let Some(code) = crate::watcher::main(&args) {
+        return code;
+    }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -31,7 +35,7 @@ pub fn main() -> ExitCode {
     }
 }
 
-fn fail(message: &str) -> ExitCode {
+pub(crate) fn fail(message: &str) -> ExitCode {
     eprintln!("x100-sandbox: {message}");
     ExitCode::from(125)
 }
@@ -62,12 +66,12 @@ fn reap_all() -> Vec<WaitStatus> {
     reaped
 }
 
-struct Parsed {
+pub(crate) struct Parsed {
     options: Vec<(String, String)>,
-    command: Vec<String>,
+    pub(crate) command: Vec<String>,
 }
 
-fn parse(args: &[String]) -> Option<Parsed> {
+pub(crate) fn parse(args: &[String]) -> Option<Parsed> {
     let split = args.iter().position(|a| a == "--")?;
     let (options, command) = (&args[..split], &args[split + 1..]);
     if options.len() % 2 != 0 || command.is_empty() {
@@ -84,7 +88,7 @@ fn parse(args: &[String]) -> Option<Parsed> {
 }
 
 impl Parsed {
-    fn one(&self, name: &str) -> Option<&str> {
+    pub(crate) fn one(&self, name: &str) -> Option<&str> {
         self.options
             .iter()
             .find(|(k, _)| k == name)

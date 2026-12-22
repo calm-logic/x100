@@ -6,9 +6,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::process::Command;
 
+use crate::expose::tunnelled;
 use crate::{
-    Access, Backend, CommandLine, Enter, Error, Layout, Mount, Sandbox, SandboxSpec, Source, io,
-    mounts, sandbox_env,
+    Access, Backend, CommandLine, Enter, Error, Layout, Mount, ProcessId, Sandbox, SandboxSpec,
+    Source, io, mounts, sandbox_env,
 };
 
 pub(crate) const IMAGE: &str = "x100-sandbox-base:1";
@@ -215,7 +216,7 @@ impl Backend for Container {
             }
         }
         args.extend([self.image.clone(), helper.clone(), "tunnel".into()]);
-        let anchor = self
+        let mut anchor = self
             .runtime
             .command()
             .args(&args)
@@ -252,15 +253,8 @@ impl Backend for Container {
             runtime: self.runtime.clone(),
             name,
         };
-        Sandbox::assemble(
-            spec,
-            layout,
-            Arc::new(enter),
-            anchor,
-            Duration::from_secs(60),
-            None,
-        )
-        .await
+        let ways = tunnelled(&mut anchor, Duration::from_secs(60)).await?;
+        Sandbox::assemble(spec, layout, Arc::new(enter), anchor, ways).await
     }
 }
 
@@ -317,7 +311,7 @@ struct Enterer {
 }
 
 impl Enter for Enterer {
-    fn command(&self, line: CommandLine) -> CommandLine {
+    fn command(&self, line: CommandLine, _id: Option<ProcessId>) -> CommandLine {
         let mut args: Vec<std::ffi::OsString> = self.prefix.iter().map(Into::into).collect();
         args.push(line.program.into_os_string());
         args.extend(line.args);
@@ -327,14 +321,13 @@ impl Enter for Enterer {
         }
     }
 
-    fn teardown(&self) -> Option<std::process::Command> {
-        let mut c = std::process::Command::new(&self.runtime.program);
-        c.env_clear()
+    fn end(&self) -> Result<(), Error> {
+        let _ = std::process::Command::new(&self.runtime.program)
+            .env_clear()
             .envs(Runtime::env())
             .args(["kill", &self.name])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        Some(c)
+            .output();
+        Ok(())
     }
 
     fn stop_grace(&self) -> Duration {

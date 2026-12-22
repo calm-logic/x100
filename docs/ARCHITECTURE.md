@@ -124,6 +124,7 @@ says it is a link (not "another daemon is running").
 | `x100-router` | Finding and allocating leases: effort ranges, allowed harnesses, cost table, cool-offs, machine caps, warm connections, the ledger, budget enforcement. |
 | `x100-jobs` | The real clock, scheduled jobs, and firing them. |
 | `x100-sandbox` | Create, run in, and destroy an isolated workspace for one agent. |
+| `x100-seatbelt` | On macOS, which of the user's processes a Seatbelt profile holds, and a signal to exactly one of them. The only calls into the kernel for this, so the `unsafe` they need is in one module. Empty elsewhere. |
 | `x100-vault` | Encrypted credential store, references, the egress proxy, redaction. |
 | `x100-gate` | Action classification, risk levels, the pause and resume flow. |
 | `x100-integrations` | Services the builder connects once: Homebox and GitHub. Finding a local one, connecting, and the calls. |
@@ -152,6 +153,7 @@ and shown to sandboxes, not run by the builder.
 - `x100-harness`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-skills` and
   `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other
   except `x100-sandbox` using `x100-skills` to mount read-only skill assets.
+- `x100-seatbelt` depends on no other crate of the workspace. Only `x100-sandbox` depends on it, and only on macOS.
 - `x100-remote` depends on `x100-core` only.
 - `x100-orch` sits on all of those, and `x100d` on everything. Reflection is carried out inside `x100-orch`.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
@@ -3531,7 +3533,8 @@ What the plan asked of the mode holds:
 - *Every path is a parameter, never pasted into the profile's text.* A unit test makes a sandbox over a folder named
   `a") (allow default) ("b` and finds no path in the text.
 
-Each command gets its own `sandbox-exec`, so a command's own marker (point 3) is one more parameter. Between the
+Each command gets its own `sandbox-exec`, so a command's own marker (point 3) is one more parameter. Since step 3
+x100's helper registers the command first and then becomes `sandbox-exec`, as point 3 says. Between the
 profile and the command, `/bin/sh -c` sets `TMPDIR` to the sandbox's own `tmp` and puts the developer directory's
 `usr/bin` (from `xcode-select -p`) first on the search path, since the `/usr/bin` shims of Git and the other developer
 tools write a cache to the user's temporary folder, which the profile denies. The profile denies by default. Starting a
@@ -3774,7 +3777,7 @@ On every backend now:
 - `Mapping::inside` is the address that reaches a route from inside, and `Sandbox::endpoint` the one for an address of
   the spec. On Linux both are the host's address, as before.
 - `start_process` sets `PORT` to the port it gives, which on Linux is the one asked for.
-- The tunnel still starts every sandbox and is its anchor. Under `Seatbelt` it carries no connection.
+- `Seatbelt` uses no tunnel. Since step 3 its anchor is the watcher described in point 3.
 
 Limits that are real differences from Linux, for the builder to know:
 - *A server can face the network.* **decided (owner, 2026-12-21)**, after the measurement above. The agent's ports
@@ -3822,41 +3825,94 @@ Limits that are real differences from Linux, for the builder to know:
 - The two port counts become daemon settings.
 - The guide must name the agent's ports and the limits above.
 
-**3. Ending everything.** There is no process namespace. A child that calls `setsid` leaves its parent's process group,
-and `launchd` adopts it, so neither the process tree nor the group finds it.
+**3. Ending everything. built (step 3, 2026-12-21)** There is no process namespace. A child that calls `setsid` leaves
+its parent's process group, and `launchd` adopts it, so neither the process tree nor the group finds it.
 
-*Measured:* a process can be tested for membership of a profile with `sandbox_check`. Each profile allows reading its
-own marker and denies a canary that no x100 profile allows. A process belongs to a marker when it is sandboxed, may read
-that marker and may not read the canary. macOS's own sandboxed services may read most files, so they fail the canary
-test. In the trial:
-- A `perl` that forked, called `setsid` and was adopted by `launchd` was found under its sandbox's marker and not under
-  another's.
-- A `sleep` in the other sandbox was found only there.
-- Killing the first sandbox's members ended the `perl` and left the `sleep` running.
-- With the marker file removed, nothing matched it, so a marker must exist for the test to work.
+*Which processes are a sandbox's.* A process can be tested for what its profile allows with `sandbox_check`. The
+sandbox's folder holds a folder of markers, `seatbelt/marks`: one file for the sandbox, one for each command, and a
+canary. The last file rules of the profile deny that folder, reading, writing and listing, and then allow reading two
+files in it by name: the sandbox's marker and the command's own. A process is a member of a marker when it is
+sandboxed, may read the marker and may not read the canary. *Measured on macOS 27.3:*
+- 42 of the builder's own processes, sandboxed services of macOS, could read both a marker and the canary. Without the
+  canary they would be taken for the agent's and killed.
+- A marker must exist for the test to work, but the test goes by its path. A marker, or the whole folder, that was
+  removed and made again found the same members. So x100 makes a missing marker again before it ends anything, where
+  the plan made it an error.
+- A command in a profile cannot leave it: applying another is refused, and so is running a setuid program.
+- Processes started from the same profile file are not the "same sandbox" to Seatbelt. A command may signal only what
+  descends from its own `sandbox-exec`, so a second connection cannot stop a process the first one left. On Linux it
+  cannot see that process either.
 
-How it is used:
-- *Two markers per command.* Each command's profile allows reading the sandbox's marker and its own command marker. So
-  `destroy` ends everything with the sandbox's marker. `stopping_a_connection_ends_its_background` ends the commands of
-  that connection by their markers, and stopping one server ends only its own, while the sandbox stays.
-- *A command reads only its own markers.* The markers sit in a folder of the sandbox's directory that a rule denies,
-  reading and listing included. Each command's profile then allows reading exactly two files in it by name: the
-  sandbox's marker and its own. No other rule may allow that folder, or every command would belong to every marker and
-  stopping one server would end them all. A test runs two commands in one sandbox and finds each a member of its own
-  marker only.
-- *Markers cannot be removed by the agent.* The profile denies writing them and their folder. The daemon checks they exist before it ends anything. A missing marker is an error that
-  stops new commands in the sandbox and is shown to the builder.
-- *How a set is ended.* The daemon lists the members among the builder's own processes. It stops them all with
-  `SIGSTOP` first, so a process that keeps forking cannot outrun the listing. It lists again until the list stops
-  growing, then sends the polite signal and, after the same grace as bubblewrap, `SIGKILL`. The rounds have a limit,
-  and when it is reached the error names what still runs.
-- *Each process is checked again just before its signal.* This narrows the window in which a process id is freed and
-  reused by a process outside the sandbox. It does not close it, since there is no process handle to signal by on
-  macOS.
-- *After a restart* the daemon ends the members of every sandbox folder still on disk.
-- *`sandbox_check` is not a public interface.* The startup probe therefore also proves it: it starts a command that
-  detaches a `setsid` child, and must find that child by its marker, must not find a process of its own outside, and
-  must end the child. If any of that fails, there is no sandbox on this machine and no agent runs.
+*A signal reaches exactly one process.* The plan said macOS has no process handle to signal by. It has one: an audit
+token holds a pid and its version, and `proc_signal_with_audittoken`, which Apple's `libproc.h` declares, refuses a
+token whose process has ended or changed program. *Measured:* a token with another version was refused with `ESRCH`.
+The membership test takes the same token. So a pid that was freed and used again is never signalled.
+
+*The calls are in a crate of their own.* `x100-seatbelt` holds every `unsafe` block, in one private module, as
+`x100-preview` does for Windows. The rest of the workspace still forbids `unsafe`. `sandbox_check` and the flavour of
+`proc_pidinfo` that gives a pid's version are not public interfaces.
+
+*How a command starts.* `/usr/bin/env HELPER confine ...` runs outside any profile. It writes its name, pid and unique
+id to a named pipe in the markers' folder, the gate, and then becomes `sandbox-exec` with `exec`. The pid, the
+terminal, the signals and the exit status are the command's own, with nothing in between.
+- `env` is there because the helper runs outside the sandbox with the command's environment. macOS removes `DYLD_*`
+  from the environment of its own programs. *Measured:* with `DYLD_PRINT_LIBRARIES` set, the loader reported 84 lines
+  for the helper started directly and none through `env`. A `DYLD_INSERT_LIBRARIES` that named an agent's file would
+  otherwise run it outside. A helper whose path holds a `=` is refused, since `env` would take it for a variable.
+- Inside the profile, before anything of the agent's runs, `/bin/sh` checks that the gate is still there. A sandbox
+  removes its gate first when it ends. So a command that was still starting either finds no gate and exits, or is
+  already a member and is found.
+
+*Who ends what.* Each sandbox has a watcher, `HELPER watch`, outside the profile. It is the sandbox's anchor.
+- It is told by the kernel when a command's main process ends, however it ended, and then ends the command's members at
+  once. This is what bubblewrap's process namespace does on Linux. So a harness that kills its connection with
+  `SIGKILL` leaves nothing.
+- It ends every member of the sandbox when the daemon lets go of it or dies.
+- The polite signal goes to the command's process group, with the same grace as bubblewrap. What the main process
+  leaves gets no second grace. The plan gave detached members one, which Linux does not.
+- `stop_process` and a process's exit wait for the command's members, so the port is freed after they ended. `destroy`
+  closes the gate and ends every member itself, then stops the watcher and removes the folder. If some process cannot
+  be ended, `destroy` keeps the folder and its error names the processes.
+- `Seatbelt::end_leftovers` ends the members of every sandbox folder on disk, for a daemon that finds folders of an
+  earlier one whose watcher died too.
+
+*How a set is ended.* x100 lists the user's processes, stops the members with `SIGSTOP`, and looks again at the pids
+that are new until a look finds none. Then it kills the members and starts over. It is done when a full look finds no
+member and no process that ended before it could be told apart. Such a process may have been a member that left a
+child. After 10 seconds it gives up and says what still runs.
+- *Measured:* the plan's way, a full look and then `SIGSTOP`, did not end a process that forks and exits without pause:
+  each copy lived less than a full look takes, 6 to 11 ms over 460 processes. Looking only at new pids does. Eight such
+  chains written in C ended in 35 ms on average and 52 ms at most, over 50 stops. With one look between stopping and
+  killing it was 50 ms and 107 ms.
+- With processes that vanished unseen ignored, 1 of 50 stops said it was done while a chain still ran.
+
+*Every sandbox proves it first.* `create` starts a command that detaches a `setsid` child. It must find the child by the
+sandbox's marker, must not find the daemon, and must see the watcher end the child after the command ends. If any of
+that fails, `create` returns an error and there is no sandbox. The daemon's startup probe creates a sandbox, so it
+proves this too, with no code of its own. *Measured in a debug build:* creating a sandbox takes 58 ms (39 before), a
+command that does nothing 39 ms (31 before) and `destroy` 12 ms (1 before).
+
+*Tests* (`tests/contract.rs` and `tests/seatbelt_ending.rs`): the contract's `destroy_ends_everything`,
+`stopping_a_connection_ends_its_background` and the next connection finding files and a server now pass on `Seatbelt`.
+A new contract test, a connection that ends by itself ends its background, runs on every backend. Each rule was
+removed in turn:
+- With every sandbox's markers readable by every command, 10 tests fail.
+- With a watcher that ends no command's leftovers, no sandbox can be made and 33 fail.
+- With nothing ended when the daemon goes, 2 fail.
+- Without `env`, without the gate's check, or without making lost markers again, 1 fails each.
+- With `destroy` or `stop_process` leaving the ending to the watcher, 3 and 2 fail.
+- A sandbox dropped without letting go of the watcher fails 1.
+- The rule about vanished processes has a unit test, since the end-to-end test meets it too rarely.
+- The canary was not removed in a run, because that would have killed macOS's own services. A test keeps a process in a
+  profile that may read everything beside a sandbox that is destroyed, and it survives.
+
+*Limits.*
+- A process that leaves the sandbox through a system service, such as `launchctl submit`, has no profile and is not a
+  member. Point 5 closes those ways out, in step 4.
+- If both the daemon and the watcher are killed, the agent's processes run until a daemon ends the leftovers.
+
+*Not yet, for when the daemon can choose `Seatbelt`:* its start must call `end_leftovers` on the sandboxes' folder
+before it removes that folder.
 
 **4. Logins. decided (owner, 2026-12-20)** On macOS a Claude terminal connection does not use the builder's local
 login. The builder makes a long-lived token once with `claude setup-token`, x100 keeps it in the vault, and the proxy
@@ -3931,7 +3987,7 @@ one, and the overhead on a build of x100 itself.
    - *1b, built:* Git's private store, its write list and its one live administrative directory, with the Git
      contract tests.
 2. *Network, built.*
-3. Ending everything.
+3. *Ending everything, built.*
 4. Mach services, sockets and the escape tests.
 5. The vault token for Claude on macOS.
 6. The browser.
