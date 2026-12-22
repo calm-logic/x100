@@ -1074,6 +1074,129 @@ fn a_planted_fsmonitor_runs_nothing_outside_the_sandbox() {
 }
 
 #[test]
+fn a_nested_repository_runs_nothing_outside_the_sandbox() {
+    let (dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let marker = dir.path().join("ran");
+    let program = dir.path().join("clean.sh");
+    write(
+        &program,
+        &format!("#!/bin/sh\ntouch {}\ncat\n", marker.display()),
+    );
+    chmod(&program, 0o755);
+    let nested = wt.join("nested");
+    sh(&wt, &["clone", "-q", ".", "nested"]);
+    write(&nested.join(".git/info/attributes"), "* filter=planted\n");
+    sh(
+        &nested,
+        &[
+            "config",
+            "filter.planted.clean",
+            &program.display().to_string(),
+        ],
+    );
+    let later = std::cell::Cell::new(60);
+    let plant = || {
+        let _ = fs::remove_file(&marker);
+        later.set(later.get() + 60);
+        fs::File::options()
+            .write(true)
+            .open(nested.join("README.md"))
+            .unwrap()
+            .set_modified(
+                std::time::SystemTime::now() + std::time::Duration::from_secs(later.get()),
+            )
+            .unwrap();
+    };
+    let mut ran = Vec::new();
+    let mut note = |what: &'static str| {
+        if marker.exists() {
+            ran.push(what);
+        }
+    };
+    plant();
+    git.commit(&wt, "report").unwrap();
+    note("the first commit");
+    plant();
+    write(&wt.join("feature.txt"), "x\n");
+    git.checkpoint(&wt, &agent.to_string()).unwrap();
+    note("a checkpoint");
+    plant();
+    git.diff_since(&wt, &git.resolve("main").unwrap()).unwrap();
+    note("a diff");
+    plant();
+    git.undone_merges(&wt).unwrap();
+    note("the undone-merge check");
+    plant();
+    git.commit(&wt, "report").unwrap();
+    note("a commit");
+    assert!(
+        ran.is_empty(),
+        "x100's git ran the planted program in: {ran:?}"
+    );
+    plant();
+    sh(&wt, &["status", "--porcelain"]);
+    assert!(marker.exists(), "plain git would have run it");
+}
+
+#[test]
+fn a_submodule_that_is_not_checked_out_stays_and_one_that_is_gone_goes() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let id = git.resolve("main").unwrap().0;
+    for name in ["kept", "gone"] {
+        sh(
+            git.project_dir(),
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{id},{name}"),
+            ],
+        );
+    }
+    sh(git.project_dir(), &["commit", "-qm", "two submodules"]);
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    fs::remove_dir(wt.join("gone")).unwrap();
+    write(&wt.join("feature.txt"), "x\n");
+    git.commit(&wt, "report").unwrap().expect("a commit");
+    let listed = sh(&wt, &["ls-tree", "-r", "HEAD"]);
+    assert!(
+        listed.contains(&format!("160000 commit {id}\tkept")),
+        "{listed}"
+    );
+    assert!(!listed.contains("gone"), "{listed}");
+    assert_eq!(
+        sh(&wt, &["status", "--porcelain"]),
+        "",
+        "the index is the commit's"
+    );
+}
+
+#[test]
+fn a_commit_waits_for_nobody_who_holds_the_index() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let admin = sh(&wt, &["rev-parse", "--path-format=absolute", "--git-dir"]);
+    let lock = Path::new(admin.trim()).join("index.lock");
+    write(&lock, "");
+    write(&wt.join("feature.txt"), "x\n");
+    assert!(git.commit(&wt, "report").is_err());
+    assert!(lock.exists(), "another's lock is left alone");
+    fs::remove_file(&lock).unwrap();
+    git.commit(&wt, "report").unwrap().expect("a commit");
+    assert!(!lock.exists());
+}
+
+#[test]
 fn the_daemon_never_commits_a_worktree_whose_head_names_another_branch() {
     let (_dir, git) = project_with_history();
     let agent = AgentId::from_u128(7);
@@ -1089,6 +1212,110 @@ fn the_daemon_never_commits_a_worktree_whose_head_names_another_branch() {
     write(&wt.join("feature.txt"), "x\n");
     assert!(git.commit(&wt, "report").is_err());
     assert_eq!(git.resolve("main").unwrap(), main, "main did not move");
+}
+
+fn head_of_worktree(wt: &Path) -> std::path::PathBuf {
+    let admin = sh(wt, &["rev-parse", "--path-format=absolute", "--git-dir"]);
+    Path::new(admin.trim()).join("HEAD")
+}
+
+fn filter_points_head_at(git: &Git, wt: &Path, branch: &str) {
+    let script = git.project_dir().join(".git/swap.sh");
+    write(
+        &script,
+        &format!(
+            "#!/bin/sh\nprintf 'ref: refs/heads/{branch}\\n' > '{}'\nexec cat\n",
+            head_of_worktree(wt).display()
+        ),
+    );
+    chmod(&script, 0o755);
+    let script = script.display().to_string();
+    sh(git.project_dir(), &["config", "filter.swap.clean", &script]);
+    sh(
+        git.project_dir(),
+        &["config", "filter.swap.smudge", &script],
+    );
+}
+
+#[test]
+fn a_head_pointed_at_main_after_the_check_leaves_main_where_it_was() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let main = git.resolve("main").unwrap();
+    filter_points_head_at(&git, &wt, "main");
+    write(&wt.join(".gitattributes"), "feature.txt filter=swap\n");
+    write(&wt.join("feature.txt"), "x\n");
+    let made = git.commit(&wt, "report").unwrap().expect("a commit");
+    assert_eq!(git.resolve("main").unwrap(), main, "main did not move");
+    assert_eq!(
+        git.resolve(&branch).unwrap(),
+        made,
+        "the agent's branch did"
+    );
+}
+
+#[test]
+fn a_head_pointed_elsewhere_during_the_daemons_merge_moves_only_the_agents_branch() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let p = git.private_for(&wt, &branch).unwrap();
+    commit_inside(&git, &wt, &p, "feature.txt");
+    let mine = git.resolve(&branch).unwrap();
+    sh(git.project_dir(), &["branch", "other", &mine.0]);
+    write(&git.project_dir().join("later.txt"), "later\n");
+    write(
+        &git.project_dir().join(".gitattributes"),
+        "later.txt filter=swap\n",
+    );
+    sh(git.project_dir(), &["add", "-A"]);
+    sh(git.project_dir(), &["commit", "-qm", "later"]);
+    filter_points_head_at(&git, &wt, "other");
+    let merged = git.merge(&wt, "main").unwrap();
+    let MergeOutcome::Merged { commit } = merged else {
+        panic!("{merged:?}");
+    };
+    assert_eq!(git.resolve("other").unwrap(), mine, "other did not move");
+    assert_eq!(
+        git.resolve(&branch).unwrap(),
+        commit,
+        "the agent's branch did"
+    );
+    assert_eq!(
+        fs::read_to_string(wt.join("later.txt")).unwrap(),
+        "later\n",
+        "the worktree has the merged files"
+    );
+}
+
+#[test]
+fn a_planted_merge_head_gets_the_daemons_commit_refused_not_its_parents_chosen() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let before = git.resolve(&branch).unwrap();
+    write(&git.project_dir().join("later.txt"), "later\n");
+    sh(git.project_dir(), &["add", "-A"]);
+    sh(git.project_dir(), &["commit", "-qm", "later"]);
+    let later = git.resolve("main").unwrap();
+    write(
+        &head_of_worktree(&wt).with_file_name("MERGE_HEAD"),
+        &format!("{}\n", later.0),
+    );
+    write(&wt.join("feature.txt"), "x\n");
+    let refused = git.commit(&wt, "report").unwrap_err().to_string();
+    assert!(refused.contains("git merge --abort"), "{refused}");
+    assert_eq!(
+        git.resolve(&branch).unwrap(),
+        before,
+        "nothing was committed"
+    );
 }
 
 #[test]

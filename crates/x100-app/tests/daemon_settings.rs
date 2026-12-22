@@ -112,7 +112,7 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_in_the_modal() {
 
     let rows = vcx.read(|cx| view.read(cx).shown().to_vec());
     assert_eq!(rows.len(), Field::ALL.len(), "every setting has a row");
-    let defaults = DaemonSettings::default();
+    let defaults = DaemonSettings::new_daemon();
     for group in Group::ALL {
         click(&mut vcx, category_selector(group));
         assert_eq!(vcx.read(|cx| view.read(cx).category()), group);

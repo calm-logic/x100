@@ -39,10 +39,30 @@ macro_rules! on_both {
     };
 }
 
+#[macro_export]
+macro_rules! on_seatbelt {
+    ($($name:ident),* $(,)?) => {
+        #[cfg(target_os = "macos")]
+        mod seatbelt {
+            $(
+                #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+                async fn $name() {
+                    super::$name(&$crate::common::seatbelt()).await
+                }
+            )*
+        }
+    };
+}
+
 #[path = "available.rs"]
 mod available;
 #[allow(unused_imports)]
 pub use available::{bubblewrap_works, containers_work, installed, missing, unusable};
+
+#[cfg(target_os = "macos")]
+pub fn seatbelt() -> x100_sandbox::Seatbelt {
+    x100_sandbox::Seatbelt::new(HELPER)
+}
 
 pub fn bubblewrap() -> Bubblewrap {
     Bubblewrap::new(HELPER)

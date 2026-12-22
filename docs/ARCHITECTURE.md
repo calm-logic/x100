@@ -35,6 +35,7 @@ Two rules hold throughout:
 | [The task tree and threads](#the-task-tree-and-threads) | Tasks tied to the specs, their threads, and where a comment goes. |
 | [Landing on main](#landing-on-main) | Every accepted task lands on main as one squash commit, its merge request, what its reviewer sees of it and the coverage a report carries; nothing holds a landing for what it deletes, since git keeps it. |
 | [Review before merge](#review-before-merge) | Which merges wait for the builder, the check command, a merge's diff and comments on its lines. |
+| [Working on GitHub](#working-on-github) | Proposed: tasks as issues, landing through pull requests, claims between machines, and who is trusted. |
 | [After a merge into main](#after-a-merge-into-main) | The builder's command run once x100's merges into main stop for a while, on the host or in a sandbox. |
 | [What needs the builder, pause and stop](#what-needs-the-builder-pause-and-stop) | One list across projects, the notification, and the builder's controls. |
 | [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
@@ -690,6 +691,9 @@ it, which gives structured events as well as the terminal. The daemon keeps a te
 since the program asks its terminal questions and expects answers whether or not anyone is watching.
 `docs/HARNESSES.md` records how each program is driven.
 
+*On macOS a Claude terminal connection uses a token from the vault, not the local login: see
+[Seatbelt on macOS](#seatbelt-on-macos), point 4 (decided, owner, 2026-12-20).*
+
 **decided (owner, 2026-11-12)** A harness on a local login reads its own login, and rewrites it when the token
 refreshes, so the login must be reachable and writable inside the agent's sandbox, where commands the agent runs
 could read it. This is an exception to "agents never hold credential values", for the provider login only, and
@@ -1135,7 +1139,7 @@ the reasons it waited for, and the agent goes idle and leaves the queue.
 
 **A machine's room.** Before a connection starts, the daemon measures free memory (`sysinfo`'s available memory) and
 free disk (`statvfs`, the least free of the daemon's data directory and the projects root). A start is refused
-when either is below the daemon's floor, `memory_floor` (2 GB) or `disk_floor` (50 GB), and the Log says how much
+when either is below the daemon's floor, `memory_floor` (2 GB) or `disk_floor` (25 GB for a daemon made since 2026-12-20, see below), and the Log says how much
 is free against the floor. An agent held by room is tried again when a connection ends and every 30 seconds, since
 room also frees as other programs on the machine end. A further turn on a warm connection is not refused: its memory
 is already taken and its work is in flight. Room is never recorded.
@@ -1144,8 +1148,13 @@ Measured (see `docs/STATUS.md`, R9): a fake connection in its bubblewrap sandbox
 takes about 40 MB; a real Claude Code process on this machine 200 to 520 MB, Codex's app-server about 100 MB. The
 memory floor of 2 GB keeps room for about four real connections beyond the floor's own margin. A worktree of a small
 project costs little, but its build output does not: x100's own worktree is 20 MB of source and grew a 65 GB
-`target` directory through one round of workspace builds and tests. The disk floor of 50 GB keeps one such build's
-room. The floor stops new connections; it does not stop builds already running from filling the disk.
+`target` directory through one round of workspace builds and tests. The disk floor was 50 GB, to keep one such build's
+room. **decided (owner, 2026-12-20)** The floor is 25 GB: a Mac mini with a 228 GB disk, or a hosted runner, is often
+below 50 GB free and then starts no agent. So that a recorded history reads as it was written, the default in
+`DaemonSettings` stays 50 GB, and a new daemon records `disk_floor` 25 GB through the setting event when its log is
+first created (`NEW_DAEMON_DISK_FLOOR`). A daemon made before that keeps 50 GB until the builder changes the setting.
+The settings show 25 GB as the default, and resetting the setting sets 25 GB (`DaemonSettings::new_daemon`).
+A machine that builds large output sets the floor higher, and a project's own builds are covered by `build_room`. The floor stops new connections; it does not stop builds already running from filling the disk.
 
 **proposed, not built: a project's build output.** (R12 built the first step and a build room per agent instead
 of the third: see [A repository x100 did not create](#a-repository-x100-did-not-create).) Three steps, cheapest
@@ -2332,6 +2341,9 @@ feature"; the builder recommended landing directly and the owner agreed. The own
 to have Tasks, Commits, Merge Requests mirror how a tech org usually works with GitHub (Issues ~ Tasks, Commits
 and Merge Requests 1:1 with their git equivalents); at the same time keep the system as efficient as possible."
 
+**Changed by the owner, 2026-12-20,** for a project that uses pull requests: its accepted task waits for its pull
+request first. See [Working on GitHub](#working-on-github).
+
 Why, from what happened under lead branches:
 
 - T-137 was accepted into Tech's branch and marked Done; a later hand-built commit in that branch (f59ea893)
@@ -2692,6 +2704,168 @@ is `{ merges: Option<bool>, check: Option<CheckCommand> }`, and an approval is a
 
 **Not built.** A comment from an agent on a line; a lane that orders merges into one branch by anything but the
 order their checks were asked for; a number of checks at once that the builder sets.
+
+## Working on GitHub
+
+**decided (owner, 2026-12-20)** x100's own tasks and merge requests are tracked on GitHub, in public: "I want to start
+tracking all of it in GitHub including merge requests and issues-as-tasks". Two machines build x100, each with its own
+daemon and its own project, and they divide the work through that repository.
+
+This section says how x100 supports it, for any project that turns it on. Nothing in it is built, and everything below
+is **proposed**.
+
+It keeps [Several machines](#several-machines-later) as decided: each daemon owns its projects and their log, and
+nothing is copied between daemons. GitHub is the only thing they share. It is for one builder with several machines.
+Several people on one project stays out of scope.
+
+**decided (owner, 2026-12-20)** In a project that uses pull requests, an accepted task waits for its pull request
+before it lands, and Done means that its work is on GitHub's main. This changes [Landing on main](#landing-on-main) for
+those projects only, which otherwise moves the local main as soon as a task is accepted and its check passes. A
+project that does not use them lands as it does today.
+
+**The setting.** A project's `github` setting is the builder's alone: off, or on with the repository and this
+machine's name there (`pc`, `mac`). It replaces `remote_repo` in a project that has it on: `remote_repo` pushes main
+after every landing, with no pull request, so the two cannot both be on. A lead cannot turn either on in such a project.
+Turning it on is refused, saying what is missing, unless GitHub protects the repository's main with these rules, for
+administrators too: a pull request's branch must be up to date with main, and the `x100/check` status must have passed
+on it. The builder sets them on GitHub. x100 reads them and never changes them. For x100's own repository the
+`x100/check` rule is switched on only when this is built, since nothing sets that status on the pull requests merged by
+hand until then.
+
+**What each side decides.**
+
+| | x100's log | GitHub |
+|---|---|---|
+| Who owns an issue, and whether it is open | a copy | decides |
+| An issue's title, parent and labels | a copy, once linked | decides |
+| An issue's body | a copy, see "Who is trusted" | decides, when its author is trusted |
+| Runs, messages, reports, evidence, checks | decides | a summary in the pull request |
+| What is on main | follows | decides |
+
+**What is stored.** A task gains `issue: Option<IssueRef>` and a merge gains `pull: Option<PullRef>`. Both name their
+repository beside the number, so `#12` keeps its meaning if the setting changes, and changing the repository is refused
+while a task that is not finished links an issue. Both are events with defaults, so an earlier log reads as having
+neither, and both get a stored-log fixture. Task numbers stay local to a project, and the issue's number is the one the
+machines share. A landing commit in such a project is titled without the local number and ends with `Closes #<issue>`.
+
+**Landing through a pull request.** It reuses [Review before merge](#review-before-merge): the candidate, the check,
+and the rule that an approval is of a change. `MergeStage` gains one stage, `Published`, between a check that passed
+and the landing. GitHub makes the commit that lands, as its own squash merge.
+
+1. The reviewer accepts. x100 makes the candidate on GitHub's main and checks it.
+2. The daemon pushes the candidate as `<machine>/<issue>-<slug>`, sets `x100/check` on it and opens the pull request:
+   the report's summary, the coverage, the check that passed and `Closes #<issue>`. The task's own branch takes the
+   candidate in with an ordinary merge, so later work builds on what was published. Checkpoints are never pushed.
+3. The task waits. Its assignee's run has ended, so nothing is held open and no agent is nudged.
+4. An approval names the branch's commit. One of an older commit counts only if the change against main is the same
+   (`ChangeId`).
+5. The daemon asks GitHub to squash the pull request, naming the commit it checked. GitHub refuses if the branch has
+   another commit or is behind main.
+6. The daemon fetches main and compares the new commit's tree with the one it checked. They are the same when the rules
+   above hold. If they differ, the builder is told at once. The local main follows, and the task is Done.
+
+When main moved, the daemon merges it into the pull request's branch, as an ordinary merge, and pushes that. The check
+runs again, and the approval carries over if the change is the same, or is asked for again. Work done after a request
+for changes is one more commit on the same branch. So no branch is ever pushed with force, the pull request and its
+review stay one thread, and main gets one commit for each task.
+
+A request for changes sends the task back to its assignee with the review, as the builder's send back does. Closing the
+pull request without merging does the same. A commit on the branch that the daemon did not push stops the landing, and
+the builder is told.
+
+**Records around a call to GitHub.** Each call that changes something is recorded before it is made and again with
+GitHub's answer, so a restart or a lost answer is settled by asking GitHub and never by guessing from a commit's text:
+
+- *Branch and pull request.* The branch's name is recorded first. On start the daemon looks for an open pull request
+  from that branch in the same repository, never from a fork, and adopts it. It opens one only if there is none.
+- *The merge.* The pull request and its commit are recorded first. On start the daemon reads the pull request. If it is
+  merged, GitHub names the commit and the landing is recorded once. If it is open, the daemon asks again, which is safe
+  because the request names the commit.
+- *A comment.* It carries the id of the record it came from, so one already posted is found and not posted twice.
+
+**Comments that count.** Claims, releases and approvals have a fixed form, which is read only from a comment's first
+line. The daemon alone writes them, from the builder's own action or from the review stage. Both machines can post as
+the same account, so an agent's words must never pass for one: every comment that carries an agent's text starts with a
+fixed line naming the agent, and the text comes below it.
+
+- *An approval* gives the machine, the verdict and the full commit. GitHub does not let an account approve its own pull
+  request, so it is a comment. It counts only from a trusted account and from a machine other than the one that opened
+  the pull request, except as "When the other machine is away" says. A GitHub review by a trusted account counts too,
+  so the builder can approve on the site.
+- *A claim* gives the machine. Of the claims made since the last release, the one with the lowest comment id holds the
+  issue. The loser removes its own label and says that it let go. The comments decide, and the label is only for
+  people. The daemon reads them again before it cuts the branch. An edited claim no longer counts, so a machine that
+  finds its own edited claims again. A deleted one is a release.
+- A claim does not expire by itself, since a machine that is off has not let go. Only its holder or the builder
+  releases it.
+
+**When the other machine is away. decided (owner, 2026-12-20)** A machine may land its own pull request when the other
+is unreachable, without asking the builder each time, after a review by a fresh agent on the same machine. The owner
+chose this over asking each time, which was recommended. **proposed** How:
+
+- *Unreachable* means silent on GitHub. The machine has asked for a review, and the other has written nothing anywhere
+  in the repository, neither a comment nor a push, for the whole wait. The wait is a project setting, two hours by
+  default. It runs from the request or from the other machine's last sign, whichever is later, so a machine that is
+  only busy can hold its review by saying so. When GitHub itself cannot be read, nothing is known about the other
+  machine and the wait does not run.
+- *The fresh review* is a run of its own (`RunPurpose::Review`) by an agent that neither wrote nor planned the change.
+  It gets the issue, the pull request with its comments, and the code, and not the author's thread. It reads the whole
+  change against main, deletions included. If the other machine had asked for changes before it went silent, the
+  review says for each point how it was settled, and one that was not settled stops the landing.
+- *The record* is a comment in the approval's fixed form, marked as a stand-in: the machine, the machine it stands in
+  for, the verdict, the full commit, when the review was asked for and the other machine's last sign. Below the fixed
+  line come what was read and run, and what could not be checked here, such as the other platform. The log holds the
+  same as an event, so a stand-in is never counted as the other machine's approval.
+- *The landing* is the same as any other: the check passes on the exact commit and GitHub makes the squash merge. Just
+  before it asks, the daemon reads the pull request again. If the other machine has written anything since, the landing
+  stops and waits for its review.
+- *The review after the fact.* The pull request gets the label `review-after`. A machine that comes back lists the
+  merged pull requests that carry it, oldest first, and reviews each before it takes new work. It reads and runs what
+  the stand-in could not, posts its verdict there and removes the label. A fault it finds becomes an issue and a new
+  pull request. What landed is not undone by itself. The builder sees which landings still wait for this.
+
+**Who is trusted.** On a public repository anyone can write an issue or a comment. Only accounts the builder lists give
+x100 an instruction: an approval, a claim, a change to an issue. The list starts with the account that is signed in.
+Text from anyone else is shown to the builder as theirs and never enters an agent's pack or inbox. An issue by someone
+else becomes a task only when the builder takes it, and the task keeps the title and body as they were then. The author
+can still edit them on GitHub: such an edit is shown to the builder beside the kept text, and reaches an agent only if
+the builder accepts it.
+
+**What is sent out.** The daemon talks to GitHub, with the builder's own `gh` login, as it does today. No agent pushes
+or holds a token. The builder's setting is the standing yes for the project's issues, branches and pull requests, and
+for merging one that is approved. Everything else an agent wants to send still goes through the [Gate](#gate). Before a
+text leaves for a public repository, it is checked for credential values and for paths of this machine, and one that
+has either is held for the builder. Task threads are never sent.
+
+**Staying in step.** The daemon fetches main when the project opens, before it cuts a task's branch and before it makes
+a candidate. Issues and pull requests are read on a schedule while something waits on them, and no process is kept for
+it. A failure to fetch, push or read is shown to the builder with its reason, and the work waits. Today's sync only
+writes such a failure to the daemon's log.
+
+**Cases it must hold for.**
+
+| Case | What happens |
+|---|---|
+| Main moves between the approval and the merge | GitHub refuses. Main is merged into the branch and the check runs again. |
+| The daemon stops after the merge and before its record | On start the pull request says it is merged, and by which commit. Recorded once. |
+| GitHub merged, and its answer was lost | The same, without a restart. |
+| Two machines claim one issue at once | The lower comment id holds it. The other lets go before it cuts a branch. |
+| The pull request is closed by hand | The task goes back to its assignee, saying so. |
+| The pull request is merged by hand | Recorded as landed, with the person who merged it. The builder is told if its tree differs from the one x100 checked, as in step 6. |
+| The branch is deleted by hand | The daemon pushes it again from its own copy, while the task still waits. |
+| GitHub cannot be reached for a day | Running work goes on. Claims, pull requests and merges wait, and the builder sees since when. |
+| A stranger posts a comment in the form of an approval | Shown to the builder as theirs. It approves nothing. |
+| An issue is renamed on GitHub while its task is renamed here | GitHub's title wins, and the builder is told what it replaced. |
+| Two tasks here link one issue | The second link is refused, naming the first task. |
+| The other machine is silent for the whole wait | A fresh agent here reviews, and the pull request lands with the label `review-after`. |
+| The other machine comes back during that review | Its own review is waited for, and the stand-in does not count. |
+| The local main has commits that GitHub lacks | Landings stop and say so. It is never reset, rebased or pushed over. |
+
+**The order of work.** The stored links and the GitHub calls come first, then landing through a pull request, and beside
+it issues, claims and the trusted accounts. Before any of it, one trial on a scratch repository confirms what this
+section assumes of GitHub and has not been tried: that the rules on main hold for an administrator's own request, and
+that the squash commit's tree is the branch's. Making that repository needs the owner's yes. Tests run on the fake harness with a stand-in for `gh` and a local bare
+repository as the remote, as the sync's tests do today, so none touches GitHub.
 
 ## After a merge into main
 
@@ -3216,9 +3390,14 @@ meters spend and collects the curve; the first task is the product build with a 
 
 **decided (owner, 2026-11-11)** Containers or bubblewrap, and it has to perform well.
 
-**proposed** Two backends behind one trait. Bubblewrap is the default on Linux and under WSL: it needs no daemon
-and starts in milliseconds. Containers are the default on macOS, where bubblewrap does not exist, and an option
-on Linux. Performance is part of the acceptance check: record the time to create a sandbox, the time to start a
+**decided (owner, 2026-12-20)** On macOS the sandbox is built on the system's own, Seatbelt (`sandbox-exec`), and it
+is the default there. Containers stay an option. This changes the line above for macOS only. The reason: a container on
+a Mac runs Linux, so it cannot run the Mac's own programs, the agent's tools and x100's helpers among them (#50, #51).
+How it is built is in [Seatbelt on macOS](#seatbelt-on-macos).
+
+**proposed** Three backends behind one trait. Bubblewrap is the default on Linux and under WSL: it needs no daemon
+and starts in milliseconds. Seatbelt is the default on macOS, where bubblewrap does not exist. Containers are an
+option on both. Performance is part of the acceptance check: record the time to create a sandbox, the time to start a
 command in one, and the overhead on a build, for each backend.
 
 | Option | Isolation | Cost |
@@ -3313,6 +3492,453 @@ its daemon a stand-in builder's home and checks from inside each kind that both 
 seen there, and that a file written there never reaches it. Each kind's `cargo` is also the build slots' shim
 (see Disk, there): with the test holding both slots on the host, a build inside waits, a `--version` does not, and
 no slot can be written.
+
+### Seatbelt on macOS
+
+**proposed (plan for review, 2026-12-20, #57)** A third backend, `Seatbelt`, in `x100-sandbox`, built only on macOS. It
+keeps the trait, `SandboxSpec` and `Sandbox`, so `x100-orch` and the daemon change only where this says, and it must pass
+the same contract (`crates/x100-sandbox/tests/contract.rs`). Nothing here is built.
+
+The measurements below were made on macOS 27.3 on an Apple-silicon Mac mini, with hand-written profiles, small probes
+and scratch repositories, not with x100. What is not measured says so.
+
+Seatbelt differs from bubblewrap in four ways that decide the design:
+- There are no namespaces. A process inside sees the host's real paths, loopback and process table.
+- A path can only be allowed or denied. It cannot be moved or hidden.
+- A profile is fixed once applied. *Measured:* a process already in a profile cannot apply another, even a narrower one
+  (`sandbox_apply: Operation not permitted`).
+- Apple marks `sandbox-exec` and `sandbox_init` as deprecated, though both work on 27.3.
+
+**The launcher. built (step 1a, 2026-12-20)** A profile cannot be narrowed from inside, so every command is started
+from outside any profile, by the daemon, as `/usr/bin/sandbox-exec -f PROFILE -D NAME=VALUE ... COMMAND`. Apple's
+`sandbox-exec` applies the profile to itself with `sandbox_init_with_parameters` and then execs the command, which is
+what the plan asked of a mode of x100's own helper. It is used in place of that mode because the workspace forbids
+`unsafe` code, which a call into `libsandbox` needs, and because the owner's decision on #57 names `sandbox-exec`.
+What the plan asked of the mode holds:
+- *No profile is applied in a forked child of a program with threads.* The daemon starts `sandbox-exec` as it starts
+  any program, and `sandbox-exec` is single-threaded.
+- *The command never sees the profile or its parameters.* After the exec they are no longer its arguments, and the
+  profile's file is in the sandbox's own folder, which the profile does not show. A process outside the sandbox that
+  lists the daemon's children can see the parameters while `sandbox-exec` starts, as it could see the folder anyway.
+- *Every path is a parameter, never pasted into the profile's text.* A unit test makes a sandbox over a folder named
+  `a") (allow default) ("b` and finds no path in the text.
+
+Each command gets its own `sandbox-exec`, so a command's own marker (point 3) is one more parameter. Between the
+profile and the command, `/bin/sh -c` sets `TMPDIR` to the sandbox's own `tmp` and puts the developer directory's
+`usr/bin` (from `xcode-select -p`) first on the search path, since the `/usr/bin` shims of Git and the other developer
+tools write a cache to the user's temporary folder, which the profile denies. The profile denies by default. Starting a
+profile took about 16 ms in the first trial.
+
+**1. Paths.**
+- *Rules, not moves.* Paths of `SandboxSpec` shown at their own place become allow rules on their resolved path. `/tmp`
+  and `/var` resolve to `/private/...`, and so does anything else under a link. `Source::Nothing` becomes a deny rule
+  after the allows, since a later rule wins.
+  - *Measured:* a path denied by rule stayed denied when asked for in another letter case.
+  - *Measured:* a hard link from a read-only file into a writable folder was refused, and the original was unchanged.
+- *Git keeps its private store.* The design under "What a sandbox shows of the repository" stays as it is: nothing of
+  the repository's own Git directory is visible but its objects, read-only, and the daemon validates each object before
+  taking it and only fast-forwards. Only the way it is shown changes. The agent's worktree's `.git` file names a private
+  administrative directory in the sandbox's folder, whose `commondir` names the private common directory. That common
+  directory's `objects/info/alternates` names the repository's objects, which the profile allows read-only. Its
+  `upstream`, `refs/remotes` and `refs/x100` are files the daemon writes there, read-only to the agent. So no variable
+  is needed inside. The daemon's own Git always names the repository's directory explicitly.
+
+  *Measured* in a scratch repository: an agent's commit, branch and tag all stayed in the private store, the
+  repository's refs and objects were unchanged, `git fsck` passed, and another worktree's `git status` was unaffected.
+  The agent's view sets neither `GIT_COMMON_DIR` nor `GIT_DIR`: the PC showed that the first moves the real branch,
+  and the second confuses a reviewer's worktree. The daemon's own view does set variables, for the reason below.
+- *The builder's own Git follows that `.git` too.* On Linux the worktree's `.git` on disk names the repository, and only
+  the sandbox sees the private store. Here the file on disk names the private store, so any Git run in the worktree
+  outside the sandbox reads its settings: a shell prompt, an editor, or the builder typing `git status`. The PC showed
+  that a `core.fsmonitor` written to the private `config` ran on a plain `git status` outside, and a hook in the private
+  `hooks` ran on a plain `git checkout -b`. So on macOS:
+  - *Writes in the private store are allowed only by name.* The agent may write the files Git changes while working:
+    `HEAD`, `ORIG_HEAD`, `FETCH_HEAD`, the merge, cherry-pick, revert and rebase state, `index`, `COMMIT_EDITMSG`,
+    `packed-refs`, `logs/`, `refs/heads/`, `refs/tags/`, `objects/` but not `objects/info/`, and the lock files of
+    these. One list in the code holds them. Everything else in the private common directory and administrative
+    directory is read-only, and a new name is refused. That covers `config`, `config.worktree`, `hooks/`, `info/`,
+    `commondir`, `gitdir` and `objects/info/alternates`, and also the worktree's `.git`. The daemon writes them.
+  - *The agent's own Git settings and hooks* go in the global config of its private home, which nothing outside reads.
+    A `core.hooksPath` there points at hooks in that home, so hooks still run inside. `git config --local` fails inside,
+    and the guide says why and says to use `--global`.
+  - *The contract changes on macOS for this reason.* `git_inside_cannot_touch_the_repository` writes the private store's
+    own `config` (`git config user.x y`, later `core.fsmonitor`) and a hook in `$g/hooks`, and expects them to work and
+    to last. On macOS the test does the same through the global config and `core.hooksPath`, and also expects the
+    writes to `config` and `hooks` to fail. Linux keeps the test as it is.
+  - *An escape test* plants `core.fsmonitor`, a hook, `include.path` and a `filter` from inside, then runs plain
+    `git status`, `git checkout -b` and `git add` in the worktree outside, and finds nothing ran. It is shown failing
+    with the write rule removed.
+  - *What stays.* The rebase and sequencer state the agent may write holds commands, such as `exec` lines, that run if
+    the builder continues the agent's rebase outside. That runs agent-written commands at the builder's request, as
+    running the agent's scripts would, and the guide says so.
+- *One administrative directory is live.* On Linux the daemon reads the worktree's `HEAD` and index from the
+  repository's own administrative directory, which the sandbox sees with only `commondir` replaced. Here the private
+  one is the only one in use. Its `HEAD` and index are the worktree's, and staged but uncommitted work is in that
+  index. `Git::commit`, `undone_merges` and the check that `HEAD` names the worktree's own branch read them there,
+  through the worktree's read-only `.git`, with hooks and `core.fsmonitor` turned off as the daemon's Git does today.
+  Objects and the branch reach the repository only through the validated fast-forward. The repository keeps its
+  registration of the worktree, locked, so the branch cannot be checked out twice, and its `HEAD` and index there are
+  not used. Step 1 lands this with tests of a commit of staged work, of `undone_merges` and of the `HEAD` check.
+- *The orchestration folder and skill assets* are at fixed paths on Linux (`/x100/orchestration`, the assets' root).
+  On macOS each sandbox gets its own real path, and the agent is told it in its environment and its start pack, where
+  it is told the fixed path today.
+- *The home* is a private folder in the sandbox's own directory, with `HOME`, `TMPDIR` and `XDG_*` pointing at it.
+  `CARGO_HOME` and `RUSTUP_HOME` point at the shared toolchain, read-only, as on Linux.
+- *Never allowed:*
+  - `~/.x100`, `~/.ssh`, `~/.claude`, `~/Library` and other sandboxes' folders
+  - the daemon's socket and data directory, except the sandbox's own folder
+- *Metadata.* Reading names and sizes is allowed only on the paths a sandbox is shown and their parent directories, not
+  everywhere. The trial profile allowed it everywhere, which shows more of the builder's home than Linux does. Whether
+  the toolchain runs with the narrower rule is to be measured in step 1.
+
+  *Measured (step 1a):* with the narrower rule, `git init`, `add`, `commit` and `log`, `node`, and `claude --version`
+  (2.1.353) ran inside, and `ls` of a folder beside a shown one was denied. Three things were needed beyond the shown
+  paths and their parents:
+  - The links themselves: a shown path that is a link, such as a program's folder, and `/tmp`, `/var` and `/etc`.
+  - The parents of the system folders the profile shows, such as `/Applications` for Xcode.
+  - The sandbox's own `processes` folder, which holds the logs that started processes write to. `node` aborts at
+    start unless it can read the metadata of the file its output goes to.
+
+**The profile of step 1a**, built from the paths in the order a later rule wins:
+- `system.sb`, which Apple ships, and nothing of `bsd.sb`, which allows reading metadata everywhere and reading and
+  writing any `.CFUserTextEncoding`.
+- Forking, executing and signalling processes of the same sandbox.
+- Reading the system's folders: `/usr`, `/bin`, `/sbin`, `/System`, `/Library/Developer`, Xcode, `/opt/homebrew`,
+  `/private/etc`, the time zones, the shared cache and `/private/var/select`, with the few files `xcode-select` and the
+  devices need.
+- Reading metadata as above.
+- Reading the programs and the paths shown read-only, and reading and writing the worktree, the home, the sandbox's
+  `tmp` and the paths shown writable.
+- Listening on, and connecting to, a Unix socket in those writable paths, which the contract's
+  `host_reaches_a_socket_inside` needs. Point 5 still decides every other Unix socket.
+- Denying every hidden path, after all of that.
+
+A path shown from another place (`Source::Host`) is refused with an error that says Seatbelt cannot move a path, and so
+are the network and the host's addresses until step 2. So the orchestration folder, skill assets and a login file,
+all shown from another place on Linux, reach a Seatbelt sandbox only when their steps land.
+
+**The contract on Seatbelt, step 1a.** These pass on the Mac: `contained`, `sandboxes_are_apart`,
+`terminal_reaches_inside`, `host_reaches_a_socket_inside`, `a_path_under_tmp_leaves_nothing_behind`,
+`a_sandbox_with_no_proxy_has_no_way_out` and `real_harnesses_start`. The last checks nothing on a machine without
+`codex`, as on Linux. `claude --version` was run inside by hand instead. Two tests changed so that one text holds on
+both systems, and Linux is unchanged by either:
+- `contained` writes its probe to `$TMPDIR`, which is `/tmp` in a bubblewrap sandbox or a container and the sandbox's
+  own `tmp` under Seatbelt. It still checks that nothing reached the host's `/tmp`.
+- `terminal_reaches_inside` calls BSD `script` with its own arguments on macOS.
+
+The rest wait for their step:
+- *1b, Git's private store:* built, below.
+- *2, network:* `endpoints_reach_the_host`, `a_dropped_mapping_frees_its_address_inside`,
+  `next_connection_finds_files_and_server` and `a_served_port_is_reachable_on_the_hosts_loopback_only`. Also
+  `the_network_is_there_only_when_asked_for`, which reads `/proc/net/dev` and so needs a macOS form of its own.
+- *3, ending everything:* `stopping_a_connection_ends_its_background` and `destroy_ends_everything`, which also start
+  their detached child with `setsid`, a program macOS does not have.
+- *5, the login:* `login_link_is_writable`, which shows the login file from another place.
+
+**Git's private store on Seatbelt. built (step 1b, 2026-12-21)**
+- *The layout.* `Git::private_in_place` makes the store with a private administrative directory at
+  `.x100/git/<branch>/admin`, beside `common`, and points the worktree's `.git` on disk at it. Its `commondir` names
+  the private common directory, whose `objects/info/alternates` names the repository's objects directly. `upstream`
+  and `refs/remotes` are written straight into the private common directory. The first time, the admin directory
+  takes the worktree's `HEAD` and index from the repository's. `private_for` keeps the bound layout of bubblewrap and
+  containers unchanged.
+- *The layout is chosen from x100's own records, never from `.git`* (the PC's review on #57). `Backend::git_in_place`
+  says which layout a backend needs. Only `Seatbelt` answers yes. The store's folder records `layout`, `worktree` and
+  `repository-admin`, which the agent cannot see.
+- *The daemon's view.* Every Git call the daemon makes in such a worktree runs with `GIT_DIR` set to the repository's
+  own administrative directory for that worktree, `GIT_WORK_TREE` set to the worktree, and `GIT_INDEX_FILE` set to the
+  private admin's index. Just before the call, the daemon copies the private `HEAD` into the repository's. Refs,
+  objects, config and `HEAD` resolve as they do for the Linux daemon. The index is the one live index the agent also
+  uses. The variables go in that call's environment only, never in the daemon's own (the PC's point 6).
+  - *Measured, git 2.54.0:* the proposal on #57 was `GIT_DIR` at the private admin with `GIT_COMMON_DIR` at the
+    repository. But when the directory `GIT_DIR` names has a `commondir` file, Git reads and writes refs through that
+    file and ignores `GIT_COMMON_DIR`, while objects follow `GIT_COMMON_DIR`. A daemon commit wrote its object to the
+    repository and moved the private branch. Hence the repository's own admin directory.
+  - `index_of` asks Git for `--git-path index`, which honours `GIT_INDEX_FILE`. On Linux the answer is the same file.
+- *Giving the worktree back.* `forget_private`, which `remove_worktree` and a run without a sandbox call, first takes
+  the agent's staged objects into the repository. It then copies the private `HEAD` and index back, and points `.git`
+  at the repository's admin directory again. `private_for` does the same if a worktree that was in place is shown
+  bound.
+- *The write list,* as Seatbelt rules. The private common directory and the private admin directory are read-only.
+  Each allows writing, by name, only:
+  - the state files: `HEAD`, `ORIG_HEAD`, `FETCH_HEAD`, `MERGE_HEAD`, `MERGE_MSG`, `MERGE_MODE`, `MERGE_RR`,
+    `AUTO_MERGE`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and `REBASE_HEAD`
+  - the bisect files, `index`, `COMMIT_EDITMSG`, `packed-refs` and `packed-refs.new`, each with its `.lock`
+  - the folders `logs/`, `refs/`, `objects/`, `worktrees/`, `rr-cache/`, `rebase-merge/`, `rebase-apply/` and
+    `sequencer/`. Inside them, `refs/remotes`, `refs/x100` and `objects/info` stay read-only.
+  - In the admin directory only, names beginning `index.stash.` and `next-index-`, the temporary indexes of
+    `git stash` and a partial `git commit`, which carry a process number. They use Seatbelt's `prefix` filter.
+  - Never `config`, `config.worktree`, `commondir`, `gitdir`, `hooks/`, `info/` or `objects/info/alternates`, and no
+    new name.
+  - The worktree's `.git` is read-only, so it cannot be rewritten, removed or renamed (the PC's point 2).
+  - The repository's objects are read-only, and nothing else of the repository's Git directory is shown.
+- *How rules combine.* Measured: the last matching rule wins. So the profile emits one rule per path, from the
+  shallowest to the deepest, as a later, deeper mount wins on Linux. A path that does not exist yet resolves through
+  its nearest existing parent. `Mount::named` and `Mount::prefix` express "this name may be written". Only `Seatbelt`
+  takes them, and bubblewrap and containers refuse them.
+- *Also built:*
+  - The private config holds `gc.auto = 0` and `maintenance.auto = false` for both layouts, since an automatic gc
+    inside would write names the list refuses (the PC's point 7).
+  - The daemon's `merge` and `commit` refuse while the agent has a merge, cherry-pick, revert or rebase in progress,
+    name it and the command that drops it, rather than ending it (the PC's point 5b). One check,
+    `nothing_in_progress`, serves both, and looks in the private admin when in place, where the agent's git writes
+    those files (`a_daemon_*_waits_for_*` tests).
+- *Not yet:* the orchestrator still asks for the bound layout. These come when `Seatbelt` can be chosen:
+  - choosing the layout from the backend
+  - showing the orchestration folder and skill assets at real paths
+  - the guide's lines saying that `git config --local` fails inside and `--global` is the way, and what `git branch
+    -d` prints when it cannot update the read-only config.
+
+**The Git contract on Seatbelt.** These pass on the Mac:
+- `git_commits_inside_and_merges_outside`, `a_reviewer_reads_its_workers_reported_commit_inside`,
+  `an_agent_commits_under_a_name_of_its_own`, `a_ref_pack_on_the_host_leaves_commits_inside_working` and
+  `everyday_git_that_writes_refs_works_inside`.
+- `everyday_git_that_writes_refs_works_inside` changed so that one text holds on both systems:
+  - it strips the spaces BSD `wc -l` pads its count with
+  - it turns `rerere` on with `git config --global`, which is where an agent's settings go, rather than in the
+    store's `config`.
+- `git_inside_cannot_touch_the_repository` stays for bubblewrap and containers. It writes the store's own `config`
+  and `hooks`, and expects that to work and to last, which this design forbids. On Seatbelt two tests take its place:
+  - `git_in_place_cannot_touch_the_repository_or_its_own_settings` makes the same 13 checks as that test. It adds 12
+    more: writes to the store's settings, the admin directory and the worktree's `.git`, and which directories Git
+    uses inside. Each write fails. Settings and a hook set through `--global` and `core.hooksPath` in the agent's
+    home do work.
+  - `nothing_planted_inside_runs_outside` plants `core.fsmonitor`, `include.path`, a `filter`, a hook, attributes,
+    `config.worktree`, a rewritten `.git`, and a nested repository with its own filter and fsmonitor (the case of
+    GHSA-2wv2-5rrf-58wv). Then it runs the builder's plain `git status`, `git add` and `git checkout -b`, and a
+    daemon commit, outside, and nothing runs.
+- *Shown failing with a rule removed:*
+  - With the private common directory writable, both new tests and `everyday_git_that_writes_refs_works_inside`
+    fail.
+  - With `.git` writable, both new tests fail.
+  - With the private admin directory writable, the first new test fails. The escape test still passes, because Git
+    reads `config.worktree` only when the repository's config turns on `extensions.worktreeConfig`, so that rule is a
+    second wall.
+
+**2. Network. built (step 2, 2026-12-21)** There is no network namespace, so every sandbox shares the host's
+loopback. Seatbelt filters by port, with host `localhost` or `*`. It cannot tell 127.0.0.2 from 127.0.0.1, so a sandbox
+cannot have an address of its own.
+
+*Measured:* with `network-bind`, `network-inbound` and `network-outbound` allowed for `localhost:18001` only, a process
+inside listened on 18001 and reached a host listener there. Binding 18002 failed with "Operation not permitted", and so
+did connecting to a host listener on 18003.
+
+*Measured while building step 2, on macOS 27.3:*
+- A host other than `localhost` or `*` is refused when the profile is read ("host must be * or localhost in network
+  address"), and so is port 0.
+- `listen` needs `network-inbound` on the local address. With `network-bind` alone the bind fails.
+- `localhost:P` also allows binding `0.0.0.0:P` and `[::]:P`, and such a server took connections on the Mac's
+  network address as well as on 127.0.0.1. Denying `*:P` after allowing `localhost:P` changed nothing, and in the
+  other order 127.0.0.1 was refused too. A deny on the remote address of `network-inbound` did not stop a connection
+  from the network address, so the check is made when the socket listens, not for each connection.
+- A program that binds port 0 is refused unless binding is allowed on `localhost:*`, and it then reaches itself only
+  if connecting is allowed on `localhost:*` too.
+
+A profile cannot grow, so each sandbox gets two sets of ports when it is made (`ports.rs`). Each is written into the
+profile by number. Only paths are parameters.
+
+- *The daemon's ports.* These hold the tool address and the routes of leases to come.
+  - The profile allows only `network-outbound` to them, never `network-bind` or `network-inbound`, so an agent cannot
+    take one of them.
+  - The daemon binds every one on 127.0.0.1 when the sandbox is made, and keeps it bound and listening until the
+    sandbox is destroyed. A connection to a port no route owns is accepted and closed at once, so there is no moment
+    when it is free.
+  - A route takes the next free port in turn and gives it back when its `Mapping` is dropped. The daemon copies each
+    connection to the route's address.
+  - `Seatbelt::daemon_ports`, 32 by default. A sandbox that runs out fails the route with a message saying so, and its
+    rules never widen.
+- *The agent's ports.* These are for servers the agent starts.
+  - The profile allows `network-bind` and `network-inbound` on these only, and no other sandbox gets them, from this
+    x100 or any other on the machine.
+  - They are chosen when the sandbox is made, from 20000 to 32767, below the system's range for outgoing connections,
+    skipping a few known ports. A port is taken only if it neither binds nor answers over TCP, and if the daemon can
+    bind it over UDP on 127.0.0.1. That UDP socket is the claim, held until the sandbox is gone, so another x100
+    process, of any user, finds the port claimed and passes it over (the PC's note on #81). No TCP socket is held in
+    between, since a held port could not be bound by the agent. An agent's server cannot use UDP on its own port.
+  - The profile also allows `network-outbound` to them, which the plan left out, so an agent can test its own server.
+  - `start_process` with a port takes one of the free ones, gives it in `Started::port` and in `PORT`, and if all are
+    taken says so and starts nothing. The port asked for is not used. `Seatbelt::agent_ports`, 8 by default.
+  - The builder reaches the server directly at that port on 127.0.0.1, so the tunnel is not needed for it.
+- *Nothing else.* Outbound to any other port is denied, the internet included. The vault's proxy route is one of the
+  daemon's ports, so traffic leaves as on Linux.
+
+On every backend now:
+- `Mapping::inside` is the address that reaches a route from inside, and `Sandbox::endpoint` the one for an address of
+  the spec. On Linux both are the host's address, as before.
+- `start_process` sets `PORT` to the port it gives, which on Linux is the one asked for.
+- The tunnel still starts every sandbox and is its anchor. Under `Seatbelt` it carries no connection.
+
+Limits that are real differences from Linux, for the builder to know:
+- *A server can face the network.* **decided (owner, 2026-12-21)**, after the measurement above. The agent's ports
+  are kept as planned, and this is documented. On Linux an agent's server is in a network namespace, out of reach of
+  the network. Here a server that binds `0.0.0.0` or `::` on one of its ports takes connections from the network.
+  Such a connection is a way in and out that does not pass the proxy, for anyone who can reach the Mac. No rule can
+  prevent it.
+- *Fixed ports.* A program that insists on a fixed port, such as a development server on 3000 or a test suite with a
+  fixed port, fails with "Operation not permitted". On Linux two agents can both serve 3000. The guide and the error
+  both name the ports the agent has.
+- *Port 0.* A program that binds port 0, as most test suites do (x100's own among them), fails with "Operation not
+  permitted".
+- *Reachable before approval.* On Linux, a server started without a port cannot be reached from the host. Here any
+  server in the agent's ports can be, by the builder's own processes, before any approval. The gate on
+  `tool.start_process.exposed` still decides whether x100 records and shows the address. That is accepted as a limit,
+  since only processes of the builder's on this machine can connect.
+- *A host program on an agent's port.* An agent's ports are not held over TCP, so a program of the host that later
+  binds one of them can be reached from that sandbox. They are chosen away from the ports programs usually take.
+
+*The contract on Seatbelt, step 2.* These pass on the Mac:
+- `endpoints_reach_the_host`, `a_dropped_mapping_frees_its_address_inside` and
+  `a_served_port_is_reachable_on_the_hosts_loopback_only`. They now use the addresses the sandbox gives, and the server
+  serves on `PORT`. Linux is unchanged by that, since there they are the same addresses and port.
+- Two tests for Seatbelt only:
+  - `an_agent_reaches_only_the_daemons_ports_and_its_own`. Inside, a route answers, and a daemon's port with no route
+    closes at once. Connecting to any other host port, and binding a daemon's port, a port outside the agent's or port
+    0, each fail with "Operation not permitted". The agent reaches a server on its own port.
+  - `sandboxes_reach_none_of_each_others_ports`. One sandbox can reach neither another's daemon's ports nor its
+    server.
+- `ports.rs` has unit tests for ports never shared between sandboxes, a port another process has claimed, a route and
+  a port with none, and a full set.
+  `seatbelt.rs` has one that the profile names each port once, for its side and direction only, and never `*`.
+
+*Rules changed one at a time:*
+- Outbound to every loopback port: 4 tests fail (`contained`, `a_sandbox_with_no_proxy_has_no_way_out` and the two
+  above).
+- No outbound to the daemon's ports: 4 fail (the endpoints test, the mapping test and the two above).
+- Bind on the daemon's ports, bind on every loopback port, or no outbound to the agent's ports: the first of the two
+  above fails.
+
+*Not yet,* for when the orchestrator can choose `Seatbelt`:
+- The proxy's route in the environment, the tool address in the MCP settings and the harness's `Expose` give the
+  host's address. They must give `Mapping::inside` and `Sandbox::endpoint`.
+- `start_process`'s reply must name `Started::port`.
+- The two port counts become daemon settings.
+- The guide must name the agent's ports and the limits above.
+
+**3. Ending everything.** There is no process namespace. A child that calls `setsid` leaves its parent's process group,
+and `launchd` adopts it, so neither the process tree nor the group finds it.
+
+*Measured:* a process can be tested for membership of a profile with `sandbox_check`. Each profile allows reading its
+own marker and denies a canary that no x100 profile allows. A process belongs to a marker when it is sandboxed, may read
+that marker and may not read the canary. macOS's own sandboxed services may read most files, so they fail the canary
+test. In the trial:
+- A `perl` that forked, called `setsid` and was adopted by `launchd` was found under its sandbox's marker and not under
+  another's.
+- A `sleep` in the other sandbox was found only there.
+- Killing the first sandbox's members ended the `perl` and left the `sleep` running.
+- With the marker file removed, nothing matched it, so a marker must exist for the test to work.
+
+How it is used:
+- *Two markers per command.* Each command's profile allows reading the sandbox's marker and its own command marker. So
+  `destroy` ends everything with the sandbox's marker. `stopping_a_connection_ends_its_background` ends the commands of
+  that connection by their markers, and stopping one server ends only its own, while the sandbox stays.
+- *A command reads only its own markers.* The markers sit in a folder of the sandbox's directory that a rule denies,
+  reading and listing included. Each command's profile then allows reading exactly two files in it by name: the
+  sandbox's marker and its own. No other rule may allow that folder, or every command would belong to every marker and
+  stopping one server would end them all. A test runs two commands in one sandbox and finds each a member of its own
+  marker only.
+- *Markers cannot be removed by the agent.* The profile denies writing them and their folder. The daemon checks they exist before it ends anything. A missing marker is an error that
+  stops new commands in the sandbox and is shown to the builder.
+- *How a set is ended.* The daemon lists the members among the builder's own processes. It stops them all with
+  `SIGSTOP` first, so a process that keeps forking cannot outrun the listing. It lists again until the list stops
+  growing, then sends the polite signal and, after the same grace as bubblewrap, `SIGKILL`. The rounds have a limit,
+  and when it is reached the error names what still runs.
+- *Each process is checked again just before its signal.* This narrows the window in which a process id is freed and
+  reused by a process outside the sandbox. It does not close it, since there is no process handle to signal by on
+  macOS.
+- *After a restart* the daemon ends the members of every sandbox folder still on disk.
+- *`sandbox_check` is not a public interface.* The startup probe therefore also proves it: it starts a command that
+  detaches a `setsid` child, and must find that child by its marker, must not find a process of its own outside, and
+  must end the child. If any of that fails, there is no sandbox on this machine and no agent runs.
+
+**4. Logins. decided (owner, 2026-12-20)** On macOS a Claude terminal connection does not use the builder's local
+login. The builder makes a long-lived token once with `claude setup-token`, x100 keeps it in the vault, and the proxy
+adds it to the agent's requests to `api.anthropic.com` and to no other host. No token is inside the sandbox, so nothing refreshes and no file of a login is shared.
+This changes the decided "a terminal connection uses the builder's local login" for macOS. It is the follow-up that
+"What a sandbox shows of a login" already describes, the placeholder the proxy swaps.
+
+Why not the local login:
+- Claude Code 2.1.353 refuses to write its credentials through a link (read from its program: "Refusing to write
+  through symlink"). So the trick of a link to the builder's file does not work.
+- A copy per agent lets one agent's refresh sign out the others and the builder, and splits Claude Code's refresh lock,
+  as the review of the first version of this plan showed.
+- A login in the keychain cannot be used inside a sandbox at all. *Measured:* `security find-generic-password` for Claude
+  Code's item answered "could not be found" inside, while the item exists.
+
+Without a token in the vault, the Claude harness on macOS is passed over, with that reason and what to run. Other
+harnesses that need a login get the same treatment when they come to macOS. Whether Claude Code accepts the proxy's
+token in place of its own, with no login of its own inside, is the first thing step 5 measures.
+
+**5. Mach services, Unix sockets and Apple events.** A port rule covers none of these. Each gets an escape test, shown
+failing with its rule removed.
+- *Mach services.* The profile lists only the Mach services the toolchain needs (`git`, `node`, `cargo`, `rustc`,
+  `claude`, `bash`, `zsh`), found by running them inside with denials logged, and denies all others. That includes
+  services that make a network request for their caller, such as `nsurlsessiond`, and the DNS responder, since a
+  sandbox resolves names only through the proxy.
+- *Unix sockets.* Connecting to any Unix socket outside the sandbox's own folder is denied, by name. Tests cover the
+  Docker socket, the SSH agent's socket, the DNS responder's socket and the daemon's socket. The contract's
+  `host_reaches_a_socket_inside` uses a path short enough for a Unix socket in the sandbox's folder.
+- *Apple events.* `appleevent-send` is denied, with the services that carry them. In a first trial `osascript` printed
+  an answer from Finder even with `appleevent-send` denied. That answer may be AppleScript's own, never sent. A real
+  event hung in the trial, at the system's Automation prompt on the host itself. So the test uses an event with an
+  effect that can be checked, such as making a folder, and is run once with someone at the screen.
+- *The rest:*
+  - `launchctl` and the launchd services
+  - `open` and LaunchServices. *Measured:* `open -a` found no application inside.
+  - the clipboard, the keychain, notifications and screen capture
+  - other users' and processes' information
+
+**A browser.** In the first trial Chrome would not start, because it could not load its own framework. Chrome also
+needs WindowServer, GPU and font services. The first step is to try headless Chrome inside with those allowed. If the
+list grows to cover the desktop, the recorder runs the browser in a sandbox of its own, with only the network route of
+the page it records, and agents reach it only through x100's tools. The pull request says which.
+
+**If Apple removes it, or `sandbox_check` changes.** The startup probe makes a sandbox, runs the membership test above
+and destroys it. If `sandbox_init_with_parameters` is missing, refuses the profile, or the membership test fails, every
+harness is passed over with that reason, and creating a project says so. Agents never run without a sandbox, except
+through the builder's existing, unsafe `run_without_sandbox`. Containers do not help on a Mac today (#50, #51), so until
+they are fixed the honest answer is that agents do not run.
+
+**Performance**, as the decided line asks, for each backend: the time to make a sandbox, the time to start a command in
+one, and the overhead on a build of x100 itself.
+
+**Not a default, nor selectable in a release, until steps 1 to 4 and the security review are done.** Until then
+`Seatbelt` is reachable only with a development setting.
+
+**Done when**, beside #57's own list:
+- The contract tests pass on the Mac against `Seatbelt`. A test that cannot hold there is named with its reason, not
+  weakened.
+- Every escape test in points 1, 2, 3 and 5 is shown failing with its rule removed. These include Git settings and
+  hooks planted for the builder's Git, an agent binding the daemon's block, a detached child after `destroy`, a command
+  that is a member of another command's marker, and one connection's background ending while another's runs.
+- With no sandbox available, the new-project error names the real reason.
+- One Claude agent edits a file, runs a command, commits and merges inside it on the Mac, using the vault token.
+- Linux is unchanged: the PC runs the sandbox and daemon tests (rule 8 of #1).
+- An agent that did not write it does a security review.
+
+**The order of work.** These wait on review of this plan. Each lands as its own pull request:
+1. The launcher, the profile and paths, including Git's private store, its write list and its one live
+   administrative directory, with the contract tests that need no network. It lands in two parts:
+   - *1a, built:* the launcher, the profile and paths, with the contract tests that need neither the network nor
+     Git's private store.
+   - *1b, built:* Git's private store, its write list and its one live administrative directory, with the Git
+     contract tests.
+2. *Network, built.*
+3. Ending everything.
+4. Mach services, sockets and the escape tests.
+5. The vault token for Claude on macOS.
+6. The browser.
+
+The end-to-end check needs step 5.
+
+**Nothing runs a real agent under `Seatbelt` before step 4 lands.** Steps 1 to 3 take Apple's `system.sb` whole, and
+with it the Mach services it allows. The known Seatbelt escapes go through those services rather than files:
+`launchctl submit`, `open` through LaunchServices, Apple events, and `defaults write` through `cfprefsd` into another
+application's settings. Point 5 tests each of them, in step 4. Until then the backend is used by its own tests only,
+and no daemon code, setting or development switch chooses it (the PC's condition on #75).
+
+The profile lets a command write to `/dev/tty`, its controlling terminal. Under the daemon that is the agent's own
+pseudo-terminal, so this is harmless there. When terminals are wired to `Seatbelt`, check that the terminal a command
+gets is always one the daemon made for it.
 
 ### What a sandbox shows of a login
 
@@ -3420,9 +4046,21 @@ inside the sandbox. The daemon's Git uses its own configuration and disables hoo
 **The daemon's commit of a worktree** (`Git::commit`) runs one at a time per worktree in the daemon, so a report
 and a handoff that commit the same worktree in the same second make one commit and no error. Before, the second
 found nothing left to commit, which git says only on its standard output, and the error carried only standard
-error, so it read "could not commit …: " with nothing after it (log #24730). A `git commit` that fails while the
-index then matches `HEAD` is no commit, since the agent's own git may have committed what was staged. Every git
-error the store reports carries what git said on standard error and then standard output, with each URL in it
+error, so it read "could not commit …: " with nothing after it (log #24730). It never runs `git commit`
+(2026-12-20, #77). It stages into an index of its own, writes that tree, makes the commit with `commit-tree` on the
+tip of the worktree's own branch alone, and moves that branch with `update-ref <branch> <new> <old>`. A tree the
+same as the tip's is no commit. `HEAD` and `MERGE_HEAD` are never read, so an agent cannot point `HEAD` at another
+branch after the check below and have the daemon's commit move it, as it could with `git commit`, nor choose the
+commit's parents. A worktree with a merge, cherry-pick, revert or rebase in progress is refused, with how to drop
+it. The daemon's merge
+into a worktree (`Git::merge`) runs `git merge` with `GIT_DIR` set to a fresh directory of its own under
+`.x100/merge`, which no sandbox shows. It holds a `commondir` file naming the repository, a `HEAD` naming the
+worktree's own branch and a copy of the worktree's index. The copy replaces the worktree's index, under its lock,
+once the merge is made, so nothing in the worktree's administrative directory steers the merge (`a_head_pointed_*`
+tests). With git 2.34, `GIT_COMMON_DIR` in the environment did not resolve the repository's branches, so the file
+is used. A copy of an index keeps the original's modification time, which git compares with its entries' to catch a
+file changed in the same second at the same size (`commits_of_one_worktree_at_once_make_one_commit_and_no_error`).
+Every git error the store reports carries what git said on standard error and then standard output, with each URL in it
 and in the command cut as egress lines are: no user information, and no path segment that looks like a secret.
 
 The daemon's git takes what the sandboxes wrote before it reads or moves a branch (`Git::sync_in`): for each
@@ -3446,6 +4084,16 @@ filter, diff or merge driver a worktree's `.gitattributes` names is defined only
 reads (the repository's own config, never shown in the sandbox, and the builder's own global and system files,
 which no sandbox shows), so an agent can pick among the builder's own drivers, such as git-lfs, and not name a
 program of its own for host git to run.
+
+**A repository inside a worktree (2026-12-20).** Git asks a nested repository that its index names for its status, and
+that run reads the nested repository's own configuration, which the agent writes: a filter named there ran under x100's
+own git, outside the sandbox. No flag stops it for `git add`. So the daemon stages in an index of its own under
+`.x100/index`, which no sandbox shows, and takes nested repositories out of it first. Git then adds each again at its
+current commit without running anything in it (`Git::stage`, `a_nested_repository_runs_nothing_outside_the_sandbox`). A
+submodule that is not checked out keeps its entry. For a commit the daemon holds the worktree's `index.lock` from before
+it stages until its index has replaced the worktree's. It reads the files of a conflict from the index, not with
+`git diff`. This covers x100's own git only. The builder's plain `git status` in an agent's worktree still runs what a
+nested repository there names.
 
 A tip that does not follow the branch, because the agent rewound or rewrote its own branch inside, is not taken,
 and not dropped unsaid: the next commit of the worktree, at the agent's report, is refused with words the agent
@@ -3655,7 +4303,7 @@ on its `PATH`, is given the variables, sees the browsers, and its start pack nam
   and once for each of the project's live connections, each of which may be building and has not yet written all it
   will. Refused, the agent is queued with `Incompatible::BuildRoom { free, needed, builds }`, a capacity reason
   like `DiskLow`, and tried again as room frees. A check waits for the floor and one build room. With a build room
-  of 70 GB and the floor of 50 GB, four builds need 330 GB free.
+  of 70 GB and the floor of 25 GB, four builds need 305 GB free.
 - **Build output goes when the work has merged.** When an agent's merge lands and it holds no other task and runs
   no process, the files git ignores in its worktree (`target`, `node_modules`) are renamed into `.x100/trash/` at
   once and removed on a thread of their own (`branches::drop_build_output`). Its branch keeps the work, and its

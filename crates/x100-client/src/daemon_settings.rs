@@ -533,11 +533,11 @@ impl Field {
     }
 
     pub fn reset(self) -> Option<DaemonSetting> {
-        self.setting(&DaemonSettings::default())
+        self.setting(&DaemonSettings::new_daemon())
     }
 
     pub fn at_default(self, s: &DaemonSettings) -> bool {
-        self.shown(s) == self.shown(&DaemonSettings::default())
+        self.shown(s) == self.shown(&DaemonSettings::new_daemon())
     }
 
     pub fn parse(self, text: &str) -> Result<DaemonSetting, String> {
@@ -604,7 +604,7 @@ impl Row {
 }
 
 pub fn rows(s: &DaemonSettings) -> Vec<Row> {
-    let defaults = DaemonSettings::default();
+    let defaults = DaemonSettings::new_daemon();
     Field::ALL
         .into_iter()
         .map(|field| Row {
@@ -862,7 +862,7 @@ mod tests {
     #[test]
     fn every_setting_the_daemon_takes_is_here() {
         let want = changed();
-        let mut got = DaemonSettings::default();
+        let mut got = DaemonSettings::new_daemon();
         for field in Field::ALL {
             assert!(
                 !field.at_default(&want),
@@ -890,7 +890,7 @@ mod tests {
 
     #[test]
     fn each_default_reads_back_as_the_change_that_resets_it() {
-        let d = DaemonSettings::default();
+        let d = DaemonSettings::new_daemon();
         for field in Field::ALL {
             match field.reset() {
                 Some(reset) => {
@@ -973,7 +973,7 @@ mod tests {
             );
         }
         assert_eq!(
-            decision::shown(&DaemonSettings::default()),
+            decision::shown(&DaemonSettings::new_daemon()),
             "none connected"
         );
     }
