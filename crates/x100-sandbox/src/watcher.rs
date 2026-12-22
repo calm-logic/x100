@@ -48,6 +48,9 @@ fn confine(args: &[String]) -> ExitCode {
         Ok(mark) => mark,
         Err(e) => return fail(&e.to_string()),
     };
+    if let Err(e) = x100_seatbelt::leave_launchd() {
+        return fail(&format!("letting go of launchd: {e}"));
+    }
     let mut named = OsString::from("MARK=");
     named.push(mark);
     let failed = std::process::Command::new(SANDBOX_EXEC)

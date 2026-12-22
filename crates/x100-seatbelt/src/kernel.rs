@@ -5,6 +5,9 @@ const PROC_UID_ONLY: u32 = 4;
 const PROC_PIDUNIQIDENTIFIERINFO: c_int = 17;
 const SANDBOX_FILTER_PATH: c_int = 1;
 const SANDBOX_CHECK_NO_REPORT: c_int = 0x4000_0000;
+const TASK_BOOTSTRAP_PORT: c_int = 4;
+const NO_PORT: u32 = 0;
+const REGISTERED_PORTS: usize = 3;
 const READ: &CStr = c"file-read-data";
 
 #[repr(C)]
@@ -32,6 +35,9 @@ unsafe extern "C" {
         ...
     ) -> c_int;
     fn proc_signal_with_audittoken(token: *mut AuditToken, signal: c_int) -> c_int;
+    static mach_task_self_: u32;
+    fn task_set_special_port(task: u32, which: c_int, port: u32) -> c_int;
+    fn mach_ports_register(task: u32, ports: *const u32, count: u32) -> c_int;
 }
 
 pub(crate) struct Identity {
@@ -121,5 +127,20 @@ pub(crate) fn signal(pid: i32, version: i32, signal: i32) -> io::Result<()> {
         0 => Ok(()),
         -1 => Err(io::Error::last_os_error()),
         code => Err(io::Error::from_raw_os_error(code)),
+    }
+}
+
+pub(crate) fn leave_launchd() -> io::Result<()> {
+    let none = [NO_PORT; REGISTERED_PORTS];
+    let count = u32::try_from(none.len()).expect("three ports");
+    let results = unsafe {
+        [
+            mach_ports_register(mach_task_self_, none.as_ptr(), count),
+            task_set_special_port(mach_task_self_, TASK_BOOTSTRAP_PORT, NO_PORT),
+        ]
+    };
+    match results.into_iter().find(|code| *code != 0) {
+        None => Ok(()),
+        Some(code) => Err(io::Error::other(format!("the kernel answered {code}"))),
     }
 }

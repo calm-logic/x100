@@ -50,6 +50,24 @@ const SYSTEM_LINKS: &[&str] = &["/tmp", "/var", "/etc"];
 
 const DEVICES_WRITTEN: &[&str] = &["/dev/null", "/dev/tty", "/dev/dtracehelper"];
 
+const CLOSED: &str = r#"(deny mach-lookup
+  (global-name-prefix "")
+  (local-name-prefix "")
+  (xpc-service-name-prefix ""))
+(deny mach-register
+  (global-name-prefix "")
+  (local-name-prefix ""))
+(deny process-info*)
+(allow process-info*
+  (target self)
+  (target same-sandbox))
+(deny sysctl-read
+  (sysctl-name-prefix "kern.procargs")
+  (sysctl-name-prefix "kern.proc."))
+(deny network-outbound
+  (literal "/private/var/run/syslog"))
+"#;
+
 const SEARCH_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 #[derive(Debug, Clone)]
@@ -154,6 +172,7 @@ pub(crate) fn profile(
         "(version 1)\n(deny default)\n(import \"system.sb\")\n\
          (allow process-fork process-exec)\n(allow signal (target same-sandbox))\n",
     );
+    r.text.push_str(CLOSED);
     let trees = existing(SYSTEM_TREES);
     let files = existing(SYSTEM_FILES);
 
@@ -591,8 +610,9 @@ mod tests {
             &marks_in(&spec.dir),
             &NO_NET,
         );
-        assert!(!made.text.contains("allow default"), "{}", made.text);
-        assert!(!made.text.contains('/'), "{}", made.text);
+        let written = made.text.replace(CLOSED, "");
+        assert!(!written.contains("allow default"), "{written}");
+        assert!(!written.contains('/'), "{written}");
         name_of(&made, &odd);
     }
 

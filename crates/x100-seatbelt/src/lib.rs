@@ -42,6 +42,10 @@ pub fn unique_id(pid: i32) -> Option<u64> {
     kernel::identity(pid).map(|i| i.unique)
 }
 
+pub fn leave_launchd() -> io::Result<()> {
+    kernel::leave_launchd()
+}
+
 impl Process {
     pub fn now(pid: i32) -> Option<Self> {
         let version = kernel::identity(pid)?.version;

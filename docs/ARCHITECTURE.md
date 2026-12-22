@@ -124,7 +124,7 @@ says it is a link (not "another daemon is running").
 | `x100-router` | Finding and allocating leases: effort ranges, allowed harnesses, cost table, cool-offs, machine caps, warm connections, the ledger, budget enforcement. |
 | `x100-jobs` | The real clock, scheduled jobs, and firing them. |
 | `x100-sandbox` | Create, run in, and destroy an isolated workspace for one agent. |
-| `x100-seatbelt` | On macOS, which of the user's processes a Seatbelt profile holds, and a signal to exactly one of them. The only calls into the kernel for this, so the `unsafe` they need is in one module. Empty elsewhere. |
+| `x100-seatbelt` | On macOS, which of the user's processes a Seatbelt profile holds, and a signal to exactly one of them, and letting go of `launchd`. The only calls into the kernel for this, so the `unsafe` they need is in one module. Empty elsewhere. |
 | `x100-vault` | Encrypted credential store, references, the egress proxy, redaction. |
 | `x100-gate` | Action classification, risk levels, the pause and resume flow. |
 | `x100-integrations` | Services the builder connects once: Homebox and GitHub. Finding a local one, connecting, and the calls. |
@@ -3892,8 +3892,8 @@ removed in turn:
   profile that may read everything beside a sandbox that is destroyed, and it survives.
 
 *Limits.*
-- A process that leaves the sandbox through a system service, such as `launchctl submit`, has no profile and is not a
-  member. Point 5 closes those ways out, in step 4.
+- A process started for the agent by a system service would have no profile and would not be a member. Since step 4 no
+  service can be reached (point 5).
 - If both the daemon and the watcher are killed, the agent's processes run until a daemon ends the leftovers.
 
 *Not yet, for when the daemon can choose `Seatbelt`:* its start must call `end_leftovers` on the sandboxes' folder
@@ -3917,26 +3917,62 @@ Without a token in the vault, the Claude harness on macOS is passed over, with t
 harnesses that need a login get the same treatment when they come to macOS. Whether Claude Code accepts the proxy's
 token in place of its own, with no login of its own inside, is the first thing step 5 measures.
 
-**5. Mach services, Unix sockets and Apple events.** A port rule covers none of these. Each gets an escape test, shown
-failing with its rule removed.
-- *Mach services.* The profile lists only the Mach services the toolchain needs (`git`, `node`, `cargo`, `rustc`,
-  `claude`, `bash`, `zsh`), found by running them inside with denials logged, and denies all others. That includes
-  services that make a network request for their caller, such as `nsurlsessiond`, and the DNS responder, since a
-  sandbox resolves names only through the proxy.
-- *Unix sockets.* Connecting to any Unix socket outside the sandbox's own folder is denied, by name. Tests cover the
-  Docker socket, the SSH agent's socket, the DNS responder's socket and the daemon's socket. The contract's
-  `host_reaches_a_socket_inside` uses a path short enough for a Unix socket in the sandbox's folder.
-- *Apple events.* `appleevent-send` is denied, with the services that carry them. In a first trial `osascript` printed
-  an answer from Finder even with `appleevent-send` denied. That answer may be AppleScript's own, never sent. A real
-  event hung in the trial, at the system's Automation prompt on the host itself. So the test uses an event with an
-  effect that can be checked, such as making a folder, and is run once with someone at the screen.
-- *The rest:*
-  - `launchctl` and the launchd services
-  - `open` and LaunchServices. *Measured:* `open -a` found no application inside.
-  - the clipboard, the keychain, notifications and screen capture
-  - other users' and processes' information
+**5. Mach services, Unix sockets and Apple events. built (step 4, 2026-12-21)** A port rule covers none of these.
 
-**A browser.** In the first trial Chrome would not start, because it could not load its own framework. Chrome also
+*An agent has no line to launchd.* Every process inherits a "bootstrap port", its line to `launchd`, which hands out
+every other service and runs the user's background jobs. The launcher lets go of it, and of the registered ports, just
+before it becomes `sandbox-exec`, and what it starts inherits none.
+- *Why the profile is not enough.* *Measured:* with every service denied by name, a command inside could still start and
+  disable a job of the user's own with `launchctl kickstart` and `disable`, and print the login session's services. It
+  could not add a job. No rule stopped it without breaking ordinary programs. Apple's BlastDoor profile filters these
+  messages by number, but applying such a filter needs an entitlement (`sandbox_apply: Operation not permitted`).
+- *It cannot be taken back.* A test program tries every special and registered port it inherits, and none answers as
+  `launchd` does.
+- *So no service can be looked up at all.* *Measured:* 2,076 of the machine's services answered outside, 20 in a
+  sandbox of step 3, all of them allowed by `system.sb`, and none now. That closes `open` and LaunchServices, Apple
+  events, the clipboard, preferences, the keychain, screen capture, and the services that use the network for their
+  caller. The profile also denies every service by name, a second lock for the first.
+
+*What an agent may ask of the kernel.*
+- *Other processes.* On macOS a program may read the arguments and the environment of the user's other programs,
+  Apple's own excepted, and tokens are often in them. *Measured:* a sandbox of step 3 could. The profile now denies
+  `kern.procargs*`, the process table (`kern.proc.*`) and `process-info` of anything but the sandbox's own processes.
+- *Unix sockets* outside the sandbox's folders are denied. `system.sb` allows the system log's, and the profile takes
+  that back.
+
+*A rule needs a filter to undo one of `system.sb`'s.* *Measured:* `(deny mach-lookup)` changed nothing, since
+`system.sb` allows services by name. `(deny mach-lookup (global-name-prefix ""))` denies them all.
+
+*What does not work inside for this reason:*
+- *The user's name by number.* `whoami` prints `501`, and Node's `os.userInfo()` and Python's `pwd.getpwuid` fail.
+  Programs that read `USER` or `HOME` are not affected, so the daemon should set `USER` and `LOGNAME`.
+- *The system's certificate check* (`trustd`). Programs that carry their own roots work. How the proxy's certificate is
+  trusted is part of step 5.
+- *A browser that needs the window server.* See below.
+
+The rest of the toolchain needs no service: `git`, `node`, `npm`, `cargo`, `rustc`, `cc`, `swiftc`, `python3`, `make`,
+`codesign`, `zsh` and Claude Code start and work. `mktemp` and `swiftc` failed in step 3 and work now, because without
+the service that names the user's temporary folder they use `TMPDIR`.
+
+*Tests* (`tests/seatbelt_escapes.rs`). Each checks its effect from outside, and all but the desktop one also show that
+the same thing works outside. Each rule was removed in turn, and one test failed each time:
+- Keeping the line to `launchd`: the `launchd` test.
+- Keeping it and allowing the services: the services test. Allowing the services alone changes nothing, as the first
+  lock still holds.
+- Each of the `process-info`, `kern.procargs` and `kern.proc` rules: the test of other processes. It also fails if a
+  command cannot see its own child.
+- The system log's socket: the socket test.
+
+The Apple event was tried only without a line to `launchd`, so no prompt could appear on the builder's screen.
+
+*Found on the way, not part of this step:*
+- Claude Code stops at start because it wants `/tmp/claude-UID`. With `CLAUDE_CODE_TMPDIR` set to the sandbox's own
+  folder it starts. Step 5 sets it.
+- A command inside cannot make a pseudo-terminal, as `script` does, or a named POSIX semaphore, as Python's
+  `multiprocessing` does. Neither is allowed yet.
+
+**A browser.** Since step 4 no process in an agent's sandbox can reach the window server or any other service, so a
+browser that needs them must run in a sandbox of its own. In the first trial Chrome would not start, because it could not load its own framework. Chrome also
 needs WindowServer, GPU and font services. The first step is to try headless Chrome inside with those allowed. If the
 list grows to cover the desktop, the recorder runs the browser in a sandbox of its own, with only the network route of
 the page it records, and agents reach it only through x100's tools. The pull request says which.
@@ -3973,7 +4009,7 @@ one, and the overhead on a build of x100 itself.
      contract tests.
 2. *Network, built.*
 3. *Ending everything, built.*
-4. Mach services, sockets and the escape tests.
+4. *Mach services, sockets and the escape tests, built.*
 5. The vault token for Claude on macOS.
 6. The browser.
 
