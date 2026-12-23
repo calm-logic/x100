@@ -4,10 +4,15 @@ mod available;
 mod common;
 
 use std::fs;
+use std::io::Write;
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::num::NonZeroU16;
 use std::os::unix::fs::symlink;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::*;
-use x100_remote::{Programs, Ssh};
+use x100_remote::{Address, Programs, Ssh, Unreachable};
 
 const RESOLVE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/pins/resolve.sh");
 
@@ -275,4 +280,40 @@ async fn every_option_x100_relies_on_holds_against_a_config_that_says_otherwise(
         path.starts_with(&ssh.sockets().display().to_string()),
         "{path}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_scan_turned_away_by_real_ssh_says_so_even_when_config_is_quiet() {
+    if available::installed("ssh").is_none() || available::installed("ssh-keyscan").is_none() {
+        return;
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address_on_loopback = listener.local_addr().unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let stop = done.clone();
+    let server = std::thread::spawn(move || {
+        while let Ok((mut stream, _)) = listener.accept() {
+            if stop.load(Ordering::Acquire) {
+                break;
+            }
+            let _ = stream.write_all(b"Not allowed at this time\r\n");
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+    });
+    let folder = tempfile::tempdir().unwrap();
+    let config = folder.path().join("config");
+    fs::write(&config, "Host *\nLogLevel QUIET\n").unwrap();
+    let ssh = Ssh::open(&folder.path().join("data"))
+        .unwrap()
+        .with_config(config);
+    let address = Address {
+        host: "127.0.0.1".parse().unwrap(),
+        user: None,
+        port: NonZeroU16::new(address_on_loopback.port()),
+    };
+    let refused = ssh.scan(&address).await;
+    done.store(true, Ordering::Release);
+    let _ = TcpStream::connect(address_on_loopback);
+    server.join().unwrap();
+    assert_eq!(refused, Err(Unreachable::TurnedAway.into()));
 }

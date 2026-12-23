@@ -25,7 +25,6 @@ pub(crate) const FIXED: &[(&str, &str)] = &[
     ("ServerAliveCountMax", "3"),
     ("ConnectTimeout", "10"),
     ("ConnectionAttempts", "1"),
-    ("LogLevel", "ERROR"),
     ("LogVerbose", "none"),
     ("SetEnv", "X100=1"),
     ("GSSAPIDelegateCredentials", "no"),
@@ -56,6 +55,7 @@ pub(crate) fn knows_gssapi_key_exchange(stdout: &str, stderr: &str) -> Option<bo
 pub(crate) struct Session<'a> {
     pub(crate) config: &'a Path,
     pub(crate) log: &'a Path,
+    pub(crate) log_level: &'a str,
     pub(crate) knows_gssapi_key_exchange: bool,
     pub(crate) known_hosts: &'a Path,
     pub(crate) sockets: &'a Path,
@@ -68,6 +68,7 @@ impl Session<'_> {
         let mut line = config_arguments(self.config);
         line.extend(["-E".into(), self.log.into()]);
         line.extend(FIXED.iter().copied().flat_map(pin));
+        line.extend(pin(("LogLevel", self.log_level)));
         if self.knows_gssapi_key_exchange {
             line.extend(pin(NO_GSSAPI_KEY_EXCHANGE));
         }
