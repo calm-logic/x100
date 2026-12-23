@@ -954,12 +954,17 @@ async fn an_agent_whose_lease_was_stopped_on_request_with_background_work_record
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_whose_background_work_finished_before_a_restart_is_not_told() {
-    let ended = vec![
+    let started = LeaseEvent::TurnStarted { given: Vec::new() };
+    let in_the_same_turn = vec![
+        started.clone(),
         LeaseEvent::BackgroundWork,
-        LeaseEvent::TurnStarted { given: Vec::new() },
         LeaseEvent::TurnEnded,
     ];
-    assert_eq!(restarted_after(ended).await, 0, "its work had finished");
+    let in_a_later_turn = vec![LeaseEvent::BackgroundWork, started, LeaseEvent::TurnEnded];
+    for finished in [in_the_same_turn, in_a_later_turn] {
+        let events = format!("{finished:?}");
+        assert_eq!(restarted_after(finished).await, 0, "{events}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -978,18 +983,19 @@ async fn an_interrupted_turn_keeps_its_background_work_and_is_told_after_a_resta
 
 const BACKGROUNDS_ITS_CHECK: &str = r#"
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Run the long check" }
-steps = [
-  { text = "Started it in the background." },
-  { background = true },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The check runs." } } } },
-]
-
-[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Every process it had started stopped with it" }
 steps = [
   { text = "Starting the check again." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The check runs again." } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Run the long check" }
+steps = [
+  { text = "Started it in the background." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The check runs." } } } },
+  { background = true },
+  { stall = true },
 ]
 "#;
 
@@ -997,16 +1003,16 @@ steps = [
 async fn an_agent_whose_harness_reported_background_work_is_told_once_after_a_restart() {
     let mut w = World::new(Setup::new(&script(BACKGROUNDS_ITS_CHECK))).await;
     w.send("Run the long check").await;
-    w.settle().await;
+    w.until(
+        "the harness reports work in a turn that is held open",
+        |s| {
+            s.leases()
+                .any(|l| l.run.agent == w.lead && l.background && l.state == LeaseState::Running)
+        },
+    )
+    .await;
     let lead = w.state().agent(w.lead).unwrap().clone();
-    assert_eq!(lead.state, AgentState::Waiting(Waiting::OnWaits));
     let wait = *lead.waits.keys().next().expect("the project lead waits");
-    assert!(
-        w.state()
-            .leases()
-            .any(|l| l.run.agent == w.lead && l.background),
-        "the harness reported the work"
-    );
     w.restart().await;
     woken_and_told(&w, wait).await;
     w.finish().await;

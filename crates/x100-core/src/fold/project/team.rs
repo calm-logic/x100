@@ -433,6 +433,7 @@ impl ProjectState {
         let mut turn_on = None;
         match event {
             LeaseEvent::BackgroundWork => rec.background = true,
+            LeaseEvent::TurnEnded => rec.background = false,
             LeaseEvent::TurnStarted { .. } => {
                 rec.background = false;
                 rec.turns += 1;
