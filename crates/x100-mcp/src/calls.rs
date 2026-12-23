@@ -253,17 +253,34 @@ pub async fn call(
                 .map_err(failed)?;
             Ok(view::task_series(&series))
         }
-        Tool::Pause => {
+        Tool::Pause | Tool::Resume => {
             let project = project(c, a)?;
-            c.request(PauseProject { project }).await.map_err(failed)?;
-            Ok(format!(
-                "Paused {project}: no turn starts until it is resumed."
-            ))
-        }
-        Tool::Resume => {
-            let project = project(c, a)?;
-            c.request(ResumeProject { project }).await.map_err(failed)?;
-            Ok(format!("Resumed {project}."))
+            let paused = matches!(tool, Tool::Pause);
+            let answer = if paused {
+                c.request(PauseProject { project }).await.map_err(failed)?;
+                format!("Paused {project}: no turn starts until it is resumed.")
+            } else {
+                c.request(ResumeProject { project }).await.map_err(failed)?;
+                format!("Resumed {project}.")
+            };
+            let through = c
+                .read_events_before(project, None, 1)
+                .await
+                .ok()
+                .and_then(|events| events.first().map(|event| event.seq));
+            let _ = c
+                .wait_for(SETTLE, |s| {
+                    let Some(p) = s.projects.get(&project) else {
+                        return Some(());
+                    };
+                    let caught_up = match through {
+                        Some(seq) => p.seq() >= Some(seq),
+                        None => p.is_paused() == paused,
+                    };
+                    caught_up.then_some(())
+                })
+                .await;
+            Ok(answer)
         }
         Tool::Stop => {
             let project = project(c, a)?;
