@@ -70,10 +70,11 @@ leaks='(?<![\w.-])(/home/(?!builder/)|/Users/|/root/|/tmp/)|BEGIN [A-Z ]*PRIVATE
 leaks+="|\\b$(id -un)\\b"
 # An agent's sandbox is named x100 (bubblewrap's --hostname), which every log names as the program.
 [[ $(hostname) != x100 ]] && leaks+="|$(hostname)"
-# Captured first: under pipefail, `head` closing the pipe early would fail the check and hide a leak.
-found=$(grep -rnoP "$leaks" "$out" | head -5 || true)
+# Perl, not `grep -P`, which macOS lacks: a check that cannot run must stop the script.
+found=$(LEAKS=$leaks find "$out" -type f -exec perl -ne \
+  'while (/$ENV{LEAKS}/g) { print "$ARGV:$.:$&\n" } close ARGV if eof' {} +)
 if [[ -n $found ]]; then
-  echo "$found"
+  echo "${found:0:2000}"
   echo "the fixtures above name this machine: fix the renames in save_stored_log.rs" >&2
   exit 1
 fi
