@@ -233,9 +233,20 @@ fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
     file.write_all(content.as_bytes())
 }
 
+const KEYCHAINS: &str = "Library/Keychains";
+
+fn keychains_beside(login: &Path) -> Option<PathBuf> {
+    let keychains = login.parent()?.join(KEYCHAINS);
+    keychains.is_dir().then_some(keychains)
+}
+
 fn make_home(home: &Path, login: &Path, worktree: &Path, code_mode: bool) -> std::io::Result<()> {
     std::fs::create_dir_all(home)?;
     std::os::unix::fs::symlink(login, home.join(".claude"))?;
+    if let Some(keychains) = keychains_beside(login) {
+        std::fs::create_dir(home.join("Library"))?;
+        std::os::unix::fs::symlink(keychains, home.join(KEYCHAINS))?;
+    }
     let mut projects = serde_json::Map::new();
     let trusted = json!({ "hasTrustDialogAccepted": true });
     projects.insert(worktree.display().to_string(), trusted.clone());
@@ -507,6 +518,22 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, [".claude", ".claude.json"]);
+    }
+
+    #[test]
+    fn a_login_beside_a_keychain_is_found_from_the_connections_own_home() {
+        let base = tempfile::tempdir().unwrap();
+        let login = base.path().join("builder/.claude");
+        let keychains = base.path().join("builder/Library/Keychains");
+        for dir in [&login, &keychains] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let home = base.path().join("home");
+        super::make_home(&home, &login, base.path(), false).unwrap();
+        assert_eq!(
+            std::fs::read_link(home.join("Library/Keychains")).unwrap(),
+            keychains
+        );
     }
 
     #[test]
