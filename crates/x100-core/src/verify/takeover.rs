@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use stateright::{Model, Property};
 
@@ -71,7 +71,9 @@ struct RunModel {
     agent: AgentId,
     purpose: RunPurpose,
     task: Option<TaskId>,
-    leases: Vec<LeaseState>,
+    generations: u8,
+    last: Option<LeaseState>,
+    prior_live: bool,
     open: bool,
 }
 
@@ -81,9 +83,23 @@ impl RunModel {
             agent: AGENT,
             purpose: RunPurpose::Work,
             task,
-            leases: Vec::new(),
+            generations: 0,
+            last: None,
+            prior_live: false,
             open: true,
         }
+    }
+
+    fn push_lease(&mut self, state: LeaseState) {
+        if self.last.as_ref().is_some_and(|l| l.is_live()) {
+            self.prior_live = true;
+        }
+        self.generations += 1;
+        self.last = Some(state);
+    }
+
+    fn live_count(&self) -> usize {
+        usize::from(self.prior_live) + usize::from(self.last.as_ref().is_some_and(|l| l.is_live()))
     }
 
     fn run(&self, index: usize) -> Run {
@@ -106,7 +122,7 @@ struct State {
     current: Option<Lease>,
     inbox: Inbox,
     delivered: u8,
-    handled: BTreeSet<InboxItemId>,
+    handled: u32,
     in_turn: BTreeMap<Lease, Vec<InboxItemId>>,
     failures: u8,
     in_a_row: u8,
@@ -126,7 +142,7 @@ struct State {
     reused: Option<usize>,
     kept: bool,
     resumed: bool,
-    reviewers: Vec<AgentId>,
+    bad_reviewer: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,19 +198,17 @@ impl State {
     }
 
     fn lease_state(&self, lease: Lease) -> &LeaseState {
-        &self.runs[Self::run_index(lease)].leases[lease.generation as usize - 1]
-    }
-
-    fn lease_state_mut(&mut self, lease: Lease) -> &mut LeaseState {
-        &mut self.runs[Self::run_index(lease)].leases[lease.generation as usize - 1]
+        let r = &self.runs[Self::run_index(lease)];
+        debug_assert_eq!(lease.generation, u32::from(r.generations));
+        r.last.as_ref().expect("live lease state")
     }
 
     fn live_of(&self, index: usize) -> Option<Lease> {
-        let leases = &self.runs[index].leases;
-        leases.last().filter(|l| l.is_live())?;
+        let r = &self.runs[index];
+        r.last.as_ref().filter(|l| l.is_live())?;
         Some(Lease {
             run: run_id(index),
-            generation: leases.len() as u32,
+            generation: u32::from(r.generations),
         })
     }
 
@@ -223,7 +237,7 @@ impl State {
 
     fn reviewing(&self) -> Option<usize> {
         self.review_run()
-            .filter(|i| self.runs[*i].leases.last() == Some(&LeaseState::Running))
+            .filter(|i| self.runs[*i].last == Some(LeaseState::Running))
     }
 
     fn reused_open(&self) -> Option<usize> {
@@ -237,12 +251,12 @@ impl State {
     }
 
     fn generations(&self, index: usize) -> Option<(RunId, u32)> {
-        Some((run_id(index), self.runs.get(index)?.leases.len() as u32))
+        Some((run_id(index), u32::from(self.runs.get(index)?.generations)))
     }
 
     fn stale(&self) -> impl Iterator<Item = (usize, Lease)> + '_ {
         self.runs.iter().enumerate().flat_map(|(i, r)| {
-            (1..r.leases.len() as u32).map(move |generation| {
+            (1..u32::from(r.generations)).map(move |generation| {
                 (
                     i,
                     Lease {
@@ -267,6 +281,7 @@ impl State {
             self.held = false;
         }
         self.delivered += 1;
+        debug_assert!(self.delivered < u32::BITS as u8);
         let id = item(self.delivered);
         let was_waiting_for_room = matches!(self.agent, AgentState::Waiting(Waiting::ForRoom(_)));
         self.agent = agent::next(&self.agent, &AgentEvent::Delivered { item: id, what }).ok()?;
@@ -279,9 +294,9 @@ impl State {
 
     fn end_room_wait(&mut self) {
         if let Some(job) = self.room_wait
-            && let Ok(cancelled) = job::next(&job, &JobEvent::Cancelled { by: Actor::Daemon })
+            && job::next(&job, &JobEvent::Cancelled { by: Actor::Daemon }).is_ok()
         {
-            self.room_wait = Some(cancelled);
+            self.room_wait = None;
         }
     }
 
@@ -313,11 +328,13 @@ impl Takeover {
 
     fn verdict(&self, s: &mut State, verdict: Verdict) -> Option<()> {
         let i = s.reviewing()?;
-        s.reviewers.push(s.runs[i].agent);
+        if s.runs[i].agent == AGENT || s.runs[i].agent == DELEGATOR {
+            s.bad_reviewer = true;
+        }
         self.task_event(s, &TaskEvent::Reviewed(verdict))?;
         let lease = Lease {
             run: run_id(i),
-            generation: s.runs[i].leases.len() as u32,
+            generation: u32::from(s.runs[i].generations),
         };
         self.apply(s, lease, &LeaseEvent::TurnEnded)?;
         self.apply(
@@ -354,16 +371,16 @@ impl Takeover {
         });
         let holding = Holding {
             open: s.runs.get(index)?.open,
-            generations: s.runs[index].leases.len() as u32,
+            generations: u32::from(s.runs[index].generations),
             live: s.live_of(index),
             acting: &acting,
             on_task,
         };
         (self.m.grant)(&holding, lease.generation).ok()?;
-        if s.reused == Some(index) && s.runs[index].leases.is_empty() {
+        if s.reused == Some(index) && s.runs[index].generations == 0 {
             s.resumed = std::mem::take(&mut s.kept);
         }
-        s.runs[index].leases.push(LeaseState::INITIAL);
+        s.runs[index].push_lease(LeaseState::INITIAL);
         s.current = Some(lease);
         Some(())
     }
@@ -389,7 +406,7 @@ impl Takeover {
             return None;
         }
         let next = (self.m.lease)(s.lease_state(lease), event).ok()?;
-        *s.lease_state_mut(lease) = next;
+        s.runs[index].last = next.is_live().then_some(next);
         Some(())
     }
 
@@ -426,7 +443,7 @@ impl Model for Takeover {
             current: None,
             inbox: Inbox::default(),
             delivered: 0,
-            handled: BTreeSet::new(),
+            handled: 0,
             in_turn: BTreeMap::new(),
             failures: 0,
             in_a_row: 0,
@@ -446,40 +463,95 @@ impl Model for Takeover {
             reused: None,
             kept: false,
             resumed: false,
-            reviewers: Vec::new(),
+            bad_reviewer: false,
         };
         s.deliver(InboxItem::Task { task: TASK })
             .expect("a planned agent accepts its first task");
         vec![s]
     }
 
-    fn actions(&self, _: &State, actions: &mut Vec<Step>) {
-        actions.extend([
-            Step::Message,
-            Step::Allocate,
-            Step::NothingCompatible,
-            Step::CompatibleAgain,
-            Step::RoomWaitDeadline,
-            Step::StartTurn,
-            Step::EndTurn(Then::Report),
-            Step::EndTurn(Then::CarryOn),
-            Step::EndTurn(Then::Nothing),
-            Step::EndLastTurn,
-            Step::Fail,
-            Step::Retry,
-            Step::Restart,
-            Step::StaleCall,
-            Step::PlanHandoff,
-            Step::OpenReview(AGENT),
-            Step::OpenReview(DELEGATOR),
-            Step::OpenReview(REVIEWER),
-            Step::StartReview,
-            Step::Accept,
-            Step::SendBack,
-            Step::Discard,
-            Step::Retire,
-            Step::Reuse,
-        ]);
+    fn actions(&self, s: &State, actions: &mut Vec<Step>) {
+        let live = s.live_current();
+        let has_work = s.has_work();
+        let task_open = s.task_open();
+        let has_waiting = s.inbox.waiting().next().is_some();
+        if !s.message_sent {
+            actions.push(Step::Message);
+        }
+        if s.agent == AgentState::Working && has_work && !s.held {
+            actions.push(Step::Allocate);
+            if live.is_none() && !s.no_room_once {
+                actions.push(Step::NothingCompatible);
+            }
+        }
+        if matches!(s.agent, AgentState::Waiting(Waiting::ForRoom(_))) {
+            actions.push(Step::CompatibleAgain);
+        }
+        if matches!(s.room_wait, Some(JobState::Scheduled { .. })) {
+            actions.push(Step::RoomWaitDeadline);
+        }
+        if let Some(lease) = live {
+            let state = s.lease_state(lease);
+            if s.agent == AgentState::Working
+                && (has_waiting || (*state == LeaseState::Starting && task_open))
+            {
+                actions.push(Step::StartTurn);
+            }
+            if *state == LeaseState::Running {
+                if task_open {
+                    actions.push(Step::EndTurn(Then::Report));
+                    actions.push(Step::EndTurn(Then::CarryOn));
+                } else {
+                    actions.push(Step::EndTurn(Then::Nothing));
+                }
+            }
+            if matches!(state, LeaseState::HandingOff(_)) {
+                actions.push(Step::EndLastTurn);
+            }
+            if s.failures < MAX_FAILURES {
+                actions.push(Step::Fail);
+            }
+            if !s.restarted && task_open {
+                actions.push(Step::Restart);
+            }
+            if !s.planned && task_open {
+                actions.push(Step::PlanHandoff);
+            }
+            if s.agent == AgentState::Idle {
+                actions.push(Step::Retire);
+            }
+        }
+        if s.held {
+            actions.push(Step::Retry);
+        }
+        if has_waiting && s.stale().next().is_some() {
+            actions.push(Step::StaleCall);
+        }
+        if let Some(i) = s.review_run() {
+            if s.runs[i].generations == 0 {
+                actions.push(Step::StartReview);
+            }
+        } else {
+            for who in [AGENT, DELEGATOR, REVIEWER] {
+                if (self.m.may_review)(who, Some(&s.task)) {
+                    actions.push(Step::OpenReview(who));
+                }
+            }
+        }
+        if s.reported {
+            if s.reviewing().is_some() {
+                actions.push(Step::Accept);
+                if !s.sent_back {
+                    actions.push(Step::SendBack);
+                }
+                if !s.discarded {
+                    actions.push(Step::Discard);
+                }
+            }
+            if s.reused.is_none() {
+                actions.push(Step::Reuse);
+            }
+        }
     }
 
     fn next_state(&self, s: &State, step: Step) -> Option<State> {
@@ -513,15 +585,14 @@ impl Model for Takeover {
             }
             Step::RoomWaitDeadline => {
                 let job = s.room_wait?;
-                s.room_wait = Some(
-                    job::next(
-                        &job,
-                        &JobEvent::Fired {
-                            at: Timestamp::from_millis(1),
-                        },
-                    )
-                    .ok()?,
-                );
+                job::next(
+                    &job,
+                    &JobEvent::Fired {
+                        at: Timestamp::from_millis(1),
+                    },
+                )
+                .ok()?;
+                s.room_wait = None;
                 s.deadline_passed = true;
             }
             Step::StartTurn => {
@@ -557,8 +628,9 @@ impl Model for Takeover {
                 }
                 self.apply(&mut s, lease, &LeaseEvent::TurnEnded)?;
                 s.inbox.turn_completed(lease);
-                s.handled
-                    .extend(s.in_turn.remove(&lease).unwrap_or_default());
+                for id in s.in_turn.remove(&lease).unwrap_or_default() {
+                    s.handled |= 1u32 << (id.ulid().0 as u8 - 1);
+                }
                 s.in_a_row = 0;
                 match then {
                     Then::Report if s.task_open() => {
@@ -659,11 +731,11 @@ impl Model for Takeover {
             }
             Step::StartReview => {
                 let i = s.review_run()?;
-                if !s.runs[i].leases.is_empty() {
+                if s.runs[i].generations != 0 {
                     return None;
                 }
                 let lease = Lease::first(run_id(i));
-                s.runs[i].leases.push(LeaseState::INITIAL);
+                s.runs[i].push_lease(LeaseState::INITIAL);
                 self.apply(&mut s, lease, &LeaseEvent::Launched { session: None })?;
                 self.apply(
                     &mut s,
@@ -747,12 +819,7 @@ impl Model for Takeover {
         vec![
             Property::always(
                 "at most one live lease per run, and at most one live lease per agent",
-                |_, s: &State| {
-                    s.runs
-                        .iter()
-                        .all(|r| r.leases.iter().filter(|l| l.is_live()).count() <= 1)
-                        && s.acting().len() <= 1
-                },
+                |_, s: &State| s.runs.iter().all(|r| r.live_count() <= 1) && s.acting().len() <= 1,
             ),
             Property::always("the live generation is admitted", |m, s: &State| {
                 s.acting()
@@ -772,7 +839,7 @@ impl Model for Takeover {
             ),
             Property::always(
                 "a task is reviewed only by a Review run whose agent is not its author's",
-                |_, s: &State| s.reviewers.iter().all(|a| *a != AGENT && *a != DELEGATOR),
+                |_, s: &State| !s.bad_reviewer,
             ),
             Property::always("a Review run closes with its verdict", |_, s: &State| {
                 s.runs.iter().all(|r| {
@@ -801,12 +868,12 @@ impl Model for Takeover {
                 |_, s: &State| {
                     s.resumed
                         && s.reused
-                            .is_some_and(|i| !s.runs[i].open && !s.runs[i].leases.is_empty())
+                            .is_some_and(|i| !s.runs[i].open && s.runs[i].generations > 0)
                 },
             ),
             Property::sometimes(
                 "a takeover gives the same run its next lease generation",
-                |_, s: &State| s.task_runs().any(|r| r.leases.len() >= 2),
+                |_, s: &State| s.task_runs().any(|r| r.generations >= 2),
             ),
             Property::sometimes(
                 "the task is done after a send-back, in its one run",
@@ -819,21 +886,23 @@ impl Model for Takeover {
             Property::always(
                 "every delivered item is waiting or was handled by a completed turn",
                 |_, s: &State| {
-                    let unhandled: BTreeSet<_> = s.inbox.unhandled().collect();
-                    (1..=s.delivered)
-                        .map(item)
-                        .all(|i| unhandled.contains(&i) != s.handled.contains(&i))
+                    let mut unhandled = 0u32;
+                    for id in s.inbox.unhandled() {
+                        unhandled |= 1u32 << (id.ulid().0 as u8 - 1);
+                    }
+                    let all = (1u32 << s.delivered) - 1;
+                    (unhandled ^ s.handled) == all && (unhandled & s.handled) == 0
                 },
             ),
             Property::always(
                 "every delegated task ends in a report to its delegator",
-                |m, s: &State| !is_terminal(m, s) || (s.reported && s.task.worked_by().is_none()),
+                |m, s: &State| (s.reported && s.task.worked_by().is_none()) || !is_terminal(m, s),
             ),
             Property::always("every inbox item is handled in the end", |m, s: &State| {
-                !is_terminal(m, s) || s.inbox.is_empty()
+                s.inbox.is_empty() || !is_terminal(m, s)
             }),
             Property::always("the agent ends idle, not waiting", |m, s: &State| {
-                !is_terminal(m, s) || s.agent == AgentState::Idle
+                s.agent == AgentState::Idle || !is_terminal(m, s)
             }),
             Property::sometimes("the task is done after a takeover", |_, s: &State| {
                 s.failures > 0 && s.done_with(|o| *o == Outcome::Completed)
