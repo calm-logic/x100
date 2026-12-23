@@ -1615,7 +1615,9 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
     report after it is accepted as it arrives, so the lead is told to have each fault repeated before and after its
     repair, and to name what is left.
   - Agents are told the rule in force: `pack/guide.rs` takes the setting for the lead's, the worker's and the
-    reviewer's guide.
+    reviewer's guide. Switching back from `FinishedWork` to `EveryPart` while a task is in flight leaves a single
+    already-landed part without a final review unless a second part lands, because `EveryPart` asks for two parts
+    before a final review.
 - **Who reviews.** The fold refuses a Review run whose agent is the task's assignee or delegator at any step of its
   chain, or whose task is not waiting for review (`Corrupt::NotAReviewer`, `run::may_review`). The model in
   `x100-core/src/verify/takeover.rs` checks "a task is reviewed only by a Review run whose agent is not its author's",

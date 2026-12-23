@@ -113,6 +113,11 @@ repeat = true
 steps = [{ text = "The whole is ready." }]
 
 [[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Hand on the halves" }
+repeat = true
+steps = [{ text = "The whole is ready." }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = ": accepted.\nReviewed: " }
 repeat = true
 steps = [
@@ -135,6 +140,14 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nLanded: " }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The whole is made." } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "More is out.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "\nLanded: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The halves are held." } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "More is out.", done = 50 } } } },
 ]
 
@@ -597,6 +610,18 @@ async fn finished_work_made_in_a_single_part_is_reviewed_too() {
     let s = done(&w, task).await;
     assert_eq!(reviews(&s), [task]);
     assert_eq!(landings_heard(&w, w.lead), 1);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_whole_handed_on_lands_its_parts_without_review_and_reviews_the_whole() {
+    let (w, task) = finished_work(&[ACCEPT], "Hand on the halves").await;
+    let s = done(&w, task).await;
+    assert_eq!(reviews(&s), [task], "only the handed-on whole is reviewed");
+    assert_eq!(landings_heard(&w, w.agent("Tech")), 2);
+    for file in ["left.txt", "right.txt"] {
+        assert!(w.project_dir().join(file).exists(), "{file} is on main");
+    }
     w.finish().await;
 }
 

@@ -218,11 +218,15 @@ impl ProjectState {
             && reviewed < self.agents_review().final_reviews()
     }
 
-    pub fn is_a_whole(&self, task: TaskId) -> bool {
+    fn delegated_by_builder(&self, task: TaskId) -> bool {
         self.tasks
             .get(&task)
             .and_then(|t| t.state.assignment())
             .is_some_and(|a| a.delegated_by(crate::party::Party::Builder))
+    }
+
+    pub fn is_a_whole(&self, task: TaskId) -> bool {
+        self.delegated_by_builder(task)
             && self.reflection_of(task).is_none()
             && self.parts_done(task) >= self.agents_review().parts_of_a_whole()
     }
@@ -237,7 +241,7 @@ impl ProjectState {
         self.agents_review() == AgentsReview::FinishedWork
             && self
                 .root_of(task)
-                .is_some_and(|root| root != task && self.is_the_builders(root))
+                .is_some_and(|root| root != task && self.delegated_by_builder(root))
     }
 
     fn root_of(&self, task: TaskId) -> Option<TaskId> {
