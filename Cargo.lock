@@ -9757,6 +9757,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "nix 0.29.0",
+ "portable-pty",
  "rcgen",
  "rustls",
  "serde",

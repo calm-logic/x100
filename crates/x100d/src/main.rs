@@ -32,6 +32,14 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    match runtime(RELAY_WORKERS).block_on(x100d::left_behind(&args)) {
+        Ok(None) => {}
+        Ok(Some(code)) => return code,
+        Err(e) => {
+            eprintln!("x100d: could not leave the terminal it was started from: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
     let runtime = runtime(DAEMON_WORKERS);
     let ended = runtime.block_on(async {
         let daemon = match Daemon::start(config).await {
