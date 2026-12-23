@@ -8,7 +8,6 @@ use common::*;
 use http::{Request, Response};
 use http_body_util::BodyExt;
 use tokio::sync::{Notify, oneshot};
-use x100_core::credential::UseOutcome;
 use x100_core::run::RunPurpose;
 
 const CHUNK: usize = 64 * 1024;
@@ -93,7 +92,7 @@ async fn a_streamed_response_of_several_megabytes_arrives_as_it_is_sent_with_a_s
 }
 
 #[tokio::test]
-async fn a_streamed_upload_with_a_reference_split_across_writes_is_swapped_as_it_goes() {
+async fn a_streamed_upload_passes_as_it_is_sent_with_its_reference_unchanged() {
     let mut s = setup();
     let (first_seen, got_first) = oneshot::channel::<()>();
     let first_seen = Arc::new(Mutex::new(Some(first_seen)));
@@ -158,7 +157,7 @@ async fn a_streamed_upload_with_a_reference_split_across_writes_is_swapped_as_it
     let seen = client.await.unwrap();
     assert_eq!((seen.status, seen.text().as_str()), (200, "stored"));
     let (head_bytes, total, encoding) = received.lock().unwrap().clone();
-    let expected_head = format!("{{\"key\":\"{VALUE}\"}}\n");
+    let expected_head = format!("{{\"key\":\"{}\"}}\n", s.reference);
     assert!(
         head_bytes.starts_with(expected_head.as_bytes()),
         "{:?}",
@@ -166,10 +165,7 @@ async fn a_streamed_upload_with_a_reference_split_across_writes_is_swapped_as_it
     );
     assert_eq!(total, expected_head.len() + total_filler);
     assert_eq!(encoding.as_deref(), Some("chunked"));
-    assert_eq!(
-        s.report().await.uses,
-        vec![(s.reference, UseOutcome::Injected)]
-    );
+    assert_eq!(s.report().await.uses, vec![]);
 }
 
 #[tokio::test]

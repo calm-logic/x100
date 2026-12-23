@@ -592,8 +592,9 @@ impl Tool {
                 "List the placeholder secret references available to this project (global and \
                  project-scoped vaults), with each secret's name, placeholder reference \
                  (`ref_...`), allowed hosts, and allowed commands. Never returns raw secret \
-                 values; pass the placeholder reference in HTTP requests or wrapped commands and \
-                 the vault injects the real value at the boundary."
+                 values; pass the placeholder reference in a header of an HTTP request or to a wrapped \
+                 command and the vault injects the real value at the boundary. A reference in the \
+                 address or body of a request is sent as it is."
             }
             Tool::UpdateProjectSettings => {
                 "Project lead only. Update operational project settings: `name`, `intent`, `preview`, \
