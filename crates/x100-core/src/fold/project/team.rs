@@ -180,6 +180,7 @@ impl ProjectState {
                 turns: 0,
                 context: None,
                 spent: Spent::default(),
+                background: false,
             },
         );
         ch.part(ProjectPart::Team)
@@ -431,7 +432,10 @@ impl ProjectState {
         let rec = self.leases.get_mut(&id).ok_or(unknown(record))?;
         let mut turn_on = None;
         match event {
+            LeaseEvent::BackgroundWork => rec.background = true,
+            LeaseEvent::TurnEnded => rec.background = false,
             LeaseEvent::TurnStarted { .. } => {
+                rec.background = false;
                 rec.turns += 1;
                 rec.task = run::acts_for(rec.run.task, current);
                 turn_on = rec.task;
