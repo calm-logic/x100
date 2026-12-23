@@ -124,7 +124,6 @@ impl Transport {
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
-                    .process_group(0)
                     .spawn()
                     .map_err(|e| format!("could not start {}: {e}", launch.program.display())),
             ),
