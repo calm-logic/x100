@@ -5668,7 +5668,8 @@ one daemon serves.
 
 **The daemon has no terminal.** Before anything else `x100d` starts a session of its own, so neither it nor anything it
 starts has the terminal it was started from as its own. A daemon started by hand leads its session already and cannot
-leave it, so it starts itself again as a child, passes on a request to end, and ends with it. Tested by `x100d`'s
+leave it, so it starts itself again as a child and ends with it. Ctrl-C, a request to end and closing the terminal
+all end both. A daemon that a client started goes on when the terminal is closed. Tested by `x100d`'s
 `tests/started_in_a_terminal.rs`, in both ways.
 
 | Option | For | Against |

@@ -17,6 +17,7 @@ pub async fn left_behind(args: &[OsString]) -> io::Result<Option<ExitCode>> {
     }
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
+    let mut closed = signal(SignalKind::hangup())?;
     let mut daemon = Command::new(std::env::current_exe()?).args(args).spawn()?;
     let pid = daemon.id().and_then(|id| i32::try_from(id).ok());
     loop {
@@ -27,6 +28,7 @@ pub async fn left_behind(args: &[OsString]) -> io::Result<Option<ExitCode>> {
             }
             _ = term.recv() => {}
             _ = int.recv() => {}
+            _ = closed.recv() => {}
         }
         if let Some(pid) = pid {
             let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);

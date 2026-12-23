@@ -24,10 +24,22 @@ fn eventually<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-fn a_daemon_started_in_a_terminal_leaves_it(leads_the_session: bool) {
+#[derive(Clone, Copy, PartialEq)]
+enum Start {
+    ByAProgram,
+    ByHand,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Asked,
+    TerminalClosed,
+}
+
+fn a_daemon_started_in_a_terminal_leaves_it(start: Start, end: End) {
     let env = Env::new();
     let pty = native_pty_system().openpty(PtySize::default()).unwrap();
-    let mut command = if leads_the_session {
+    let mut command = if start == Start::ByHand {
         CommandBuilder::new(env!("CARGO_BIN_EXE_x100d"))
     } else {
         let mut shell = CommandBuilder::new("/bin/sh");
@@ -58,20 +70,38 @@ fn a_daemon_started_in_a_terminal_leaves_it(leads_the_session: bool) {
         "the daemon has {}",
         terminal_of(&daemon)
     );
-    let target = if leads_the_session { &first } else { &daemon };
-    let killed = std::process::Command::new("kill").arg(target).status();
-    assert!(killed.unwrap().success());
-    let ended = eventually("it ends", || started.try_wait().unwrap());
-    assert!(ended.success(), "{ended:?}");
-    assert_eq!(terminal_of(&daemon), "", "the daemon ended too");
+    match end {
+        End::Asked => {
+            let asked = match start {
+                Start::ByHand => &first,
+                Start::ByAProgram => &daemon,
+            };
+            let killed = std::process::Command::new("kill").arg(asked).status();
+            assert!(killed.unwrap().success());
+            let ended = eventually("it ends", || started.try_wait().unwrap());
+            assert!(ended.success(), "{ended:?}");
+        }
+        End::TerminalClosed => {
+            drop(pty);
+            eventually("it ends", || started.try_wait().unwrap());
+        }
+    }
+    eventually("the daemon ended too", || {
+        terminal_of(&daemon).is_empty().then_some(())
+    });
 }
 
 #[test]
 fn a_daemon_a_program_starts_from_a_terminal_leaves_it() {
-    a_daemon_started_in_a_terminal_leaves_it(false);
+    a_daemon_started_in_a_terminal_leaves_it(Start::ByAProgram, End::Asked);
 }
 
 #[test]
 fn a_daemon_started_by_hand_leaves_the_terminal_and_still_ends_with_it() {
-    a_daemon_started_in_a_terminal_leaves_it(true);
+    a_daemon_started_in_a_terminal_leaves_it(Start::ByHand, End::Asked);
+}
+
+#[test]
+fn a_daemon_started_by_hand_ends_when_its_terminal_is_closed() {
+    a_daemon_started_in_a_terminal_leaves_it(Start::ByHand, End::TerminalClosed);
 }
