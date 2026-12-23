@@ -7,11 +7,19 @@ use x100_core::review::{FileBody, FileDiff, LineKind, PAGE_LINES};
 use x100_store::Git;
 use x100_store::git::{CredentialFiles, DiffPage, Entry};
 
+const COMMIT_DATE: &str = "2020-01-02T00:00:00Z";
+
 fn sh(dir: &Path, args: &[&str]) -> String {
+    sh_at(dir, args, COMMIT_DATE)
+}
+
+fn sh_at(dir: &Path, args: &[&str], date: &str) -> String {
     let o = Command::new("git")
         .arg("-C")
         .arg(dir)
         .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
         .args(args)
         .output()
         .unwrap();
@@ -97,6 +105,43 @@ fn history_is_read_newest_first_in_pages_and_only_full_reachable_commits_are_kno
     let short = CommitId(first.0[..10].to_owned());
     for other in [elsewhere, tree, unknown, short, CommitId("main".into())] {
         assert!(!git.reaches(&merge, &other).unwrap(), "{}", other.0);
+    }
+}
+
+#[test]
+fn history_pages_put_children_before_parents_with_equal_or_skewed_dates() {
+    for root_date in [COMMIT_DATE, "2020-01-03T00:00:00Z"] {
+        let (dir, git) = repository();
+        let dir = dir.path();
+        sh_at(
+            dir,
+            &["commit", "-q", "--allow-empty", "-m", "Root"],
+            root_date,
+        );
+        sh(dir, &["checkout", "-q", "-b", "side"]);
+        sh_at(
+            dir,
+            &["commit", "-q", "--allow-empty", "-m", "Side"],
+            "2020-01-01T00:00:00Z",
+        );
+        sh(dir, &["checkout", "-q", "main"]);
+        sh(dir, &["commit", "-q", "--allow-empty", "-m", "Main"]);
+        sh(dir, &["merge", "-q", "--no-ff", "-m", "Merge", "side"]);
+        let head = git.head().unwrap();
+
+        for (skip, expected) in [
+            (0, &["Merge", "Main"][..]),
+            (2, &["Side", "Root"]),
+            (4, &[]),
+        ] {
+            let subjects: Vec<_> = git
+                .history(&head, skip, 2)
+                .unwrap()
+                .into_iter()
+                .map(|commit| commit.subject)
+                .collect();
+            assert_eq!(subjects, expected, "{root_date}, skip {skip}");
+        }
     }
 }
 
