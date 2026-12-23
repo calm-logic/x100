@@ -804,11 +804,13 @@ fn report_with_prefix(
         _ if at.state.reflection_of(task).is_some() => {
             events.push(task_event(Actor::Daemon, task, TaskEvent::Closed));
         }
-        Party::Agent(_) => events.extend(review_opened(at.state, at.ctx.clock, task)),
         Party::Builder if completed && at.state.wants_final_review(task) => {
             events.extend(review_opened(at.state, at.ctx.clock, task));
         }
-        Party::Builder if completed => {
+        Party::Agent(_) if !completed || !at.state.lands_without_a_review_of_its_own(task) => {
+            events.extend(review_opened(at.state, at.ctx.clock, task));
+        }
+        Party::Agent(_) | Party::Builder if completed => {
             events.push(task_event(
                 Actor::Daemon,
                 task,
@@ -819,7 +821,7 @@ fn report_with_prefix(
                 .merge_key(task)
                 .and_then(|k| MergePlan::of(at.state, k));
         }
-        Party::Builder => {}
+        Party::Agent(_) | Party::Builder => {}
     }
     Ok(Plan {
         commit: vec![me],
@@ -1366,7 +1368,7 @@ pub(crate) fn merged(
             }
             if let Some(run) = state
                 .review_run_on(task)
-                .filter(|_| !plan.builders || state.reviews_of_latest_report(task) > 0)
+                .filter(|_| state.reviews_of_latest_report(task) > 0)
             {
                 events.push(deliver(
                     clock,
@@ -1378,6 +1380,8 @@ pub(crate) fn merged(
                         by: decided_by(state, task, run),
                     },
                 ));
+            } else if !plan.builders {
+                events.push(deliver(clock, plan.by, InboxItem::Landed { task }));
             }
             if plan.builders {
                 let reflection = crate::reflect::started(state, clock, &events, |_| {

@@ -209,8 +209,12 @@ fn reviewed(
         Verdict::SendBack { note, .. } => (
             "sent back",
             format!(
-                "It is back with {}, and its next report gets a fresh review.\nThe reviewer asked: {note}",
-                assignee.clone().unwrap_or_default()
+                "It is back with {}, and {}.\nThe reviewer asked: {note}",
+                assignee.clone().unwrap_or_default(),
+                match state.lands_without_a_review_of_its_own(task) {
+                    true => "lands when it is reported completed and the check passes",
+                    false => "its next report gets a fresh review",
+                }
             ),
         ),
         Verdict::Discard { reason } => ("discarded", format!("Nothing of it lands: {reason}.")),
@@ -240,6 +244,25 @@ fn reviewed(
     text.push_str(&format!(
         "\n{then}\nThe verdict is final: a follow-up is a new task."
     ));
+    text
+}
+
+fn landed(state: &ProjectState, t: &TaskRecord) -> String {
+    let mut text = format!(
+        "{} is on main. Nobody reviewed it on its own: the finished whole gets one review.\n\
+         Landed: {}",
+        t.task.title, t.task.id
+    );
+    if let Some(a) = t.state.assignment() {
+        text.push_str(&format!(
+            "\nFrom: {}",
+            party(state, Party::Agent(a.assignee))
+        ));
+    }
+    if let Some(r) = t.state.report() {
+        text.push_str(&format!("\nIts report: {}", r.summary));
+    }
+    text.push_str("\nA follow-up is a new task.");
     text
 }
 
@@ -463,6 +486,10 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
         } => match state.task(*task) {
             Some(t) => reviewed(state, t, *run, verdict, *by),
             None => format!("A review of a task that is not in the log.\nReviewed: {task}"),
+        },
+        InboxItem::Landed { task } => match state.task(*task) {
+            Some(t) => landed(state, t),
+            None => format!("Work on a task that is not in the log landed.\nLanded: {task}"),
         },
         InboxItem::Raised { task } => match state.task(*task) {
             Some(t) if t.assigned_to_builder => format!(

@@ -34,6 +34,9 @@ pub enum InboxItem {
         verdict: Verdict,
         by: crate::party::Party,
     },
+    Landed {
+        task: TaskId,
+    },
     Raised {
         task: TaskId,
     },

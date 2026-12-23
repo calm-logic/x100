@@ -5,9 +5,11 @@ use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::review::ReviewView;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Open};
+use x100_client::Client;
 use x100_client::review::{LINE_ROWS, Row};
 use x100_core::comment::Said;
 use x100_core::id::{ProjectId, TaskId};
+use x100_core::review::AgentsReview;
 
 fn review(
     window: WindowHandle<Shell>,
@@ -203,4 +205,36 @@ fn a_diff_of_two_pages_offers_next_then_previous_as_icons() {
         vcx.read(|cx| matches!(view.read(cx).diff(), Some(Ok(d)) if d.page == 0))
     });
     assert!(bounds(&mut vcx, "review-prev").is_none());
+}
+
+#[test]
+fn what_agents_review_is_chosen_from_a_list_in_settings() {
+    let (mut run, client, project) = Run::settings_project();
+    let (_window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the main panel opens", |vcx| {
+        bounds(vcx, "tab-Tasks").is_some()
+    });
+    click(&mut vcx, "tab-Settings");
+    let agents = |client: &Client| {
+        client.with_state(|s| {
+            s.projects[&project]
+                .project()
+                .unwrap()
+                .settings
+                .review
+                .agents
+        })
+    };
+    assert_eq!(agents(&client), AgentsReview::EveryPart);
+    for (option, chosen) in [
+        ("review-agents-finished-work", AgentsReview::FinishedWork),
+        ("review-agents-every-part", AgentsReview::EveryPart),
+    ] {
+        click(&mut vcx, "review-agents-switch");
+        click(&mut vcx, option);
+        pump_until(&mut vcx, "the choice is saved", |_| {
+            agents(&client) == chosen
+        });
+        assert!(bounds(&mut vcx, option).is_none(), "the list closes");
+    }
 }

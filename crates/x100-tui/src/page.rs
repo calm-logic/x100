@@ -68,6 +68,7 @@ pub enum Setting {
     UnlinkHomebox,
     Deploy,
     MergeReview,
+    AgentsReview,
     Check,
     ClearCheck,
     EnvironmentHttp(x100_core::id::EnvironmentId),

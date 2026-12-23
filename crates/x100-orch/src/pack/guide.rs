@@ -1,3 +1,5 @@
+use x100_core::review::AgentsReview;
+
 pub(super) fn brief(lead: bool, review: bool, specs: bool) -> String {
     let role = if review {
         "Review one report independently. Check the task, discussion, diff, evidence and hard \
@@ -35,7 +37,7 @@ pub(super) fn brief(lead: bool, review: bool, specs: bool) -> String {
     )
 }
 
-pub(super) fn guide(lead: bool, specs: bool) -> String {
+pub(super) fn guide(lead: bool, specs: bool, agents: AgentsReview) -> String {
     let (who, talk, questions, work, tree, task, report, own_specs) = match lead {
         true => (
             LEAD,
@@ -44,7 +46,7 @@ pub(super) fn guide(lead: bool, specs: bool) -> String {
             LEAD_WORK,
             LEAD_TREE,
             LEAD_TASK,
-            LEAD_REPORT,
+            format!("{} {LEAD_REPORT}", lead_report_opening(agents)),
             LEAD_SPECS,
         ),
         false => (
@@ -54,7 +56,7 @@ pub(super) fn guide(lead: bool, specs: bool) -> String {
             AGENT_WORK,
             AGENT_TREE,
             AGENT_TASK,
-            AGENT_REPORT,
+            agent_report(agents).to_owned(),
             AGENT_SPECS,
         ),
     };
@@ -67,11 +69,29 @@ pub(super) fn guide(lead: bool, specs: bool) -> String {
         false => format!("\n\n{PACE}\n\n{TESTS}"),
     };
     let links = if lead { BUILDER_LINKS } else { "" };
+    let reviewed = match agents {
+        AgentsReview::EveryPart => REVIEWED,
+        AgentsReview::FinishedWork => LANDS,
+    };
     let hard = crate::tools::HARD_INPUTS;
     format!(
-        "{who}\n\n{INBOX}\n\n{talk}{links}\n\n{CONVERSATIONS}\n\n{questions}\n\n{work}\n\n{DELEGATING}\n\n{IMAGES}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{REVIEWED}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
+        "{who}\n\n{INBOX}\n\n{talk}{links}\n\n{CONVERSATIONS}\n\n{questions}\n\n{work}\n\n{DELEGATING}\n\n{IMAGES}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{reviewed}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
         sizing()
     )
+}
+
+fn lead_report_opening(agents: AgentsReview) -> &'static str {
+    match agents {
+        AgentsReview::EveryPart => LEAD_REPORT_PARTS,
+        AgentsReview::FinishedWork => LEAD_REPORT_WHOLE,
+    }
+}
+
+fn agent_report(agents: AgentsReview) -> &'static str {
+    match agents {
+        AgentsReview::EveryPart => AGENT_REPORT,
+        AgentsReview::FinishedWork => AGENT_REPORT_LANDS,
+    }
 }
 
 pub(super) fn review_guide(specs: bool) -> String {
@@ -96,6 +116,11 @@ const FINAL: &str = "This is the final review of finished work. Agents built it 
      parts and each part was reviewed alone; nobody independent has used the whole. Judge the \
      product: the parts are on main, your working directory holds them as they stand, and there \
      may be no merge request of its own to read.";
+
+const ONLY_REVIEW: &str = "This is the one review this work gets. Agents built it in parts, and \
+     each part landed when the project's check passed: nobody independent has looked at any of it. \
+     Judge the product: the parts are on main, your working directory holds them as they stand, and \
+     there may be no merge request of its own to read.";
 
 const REPAIRED: &str = "\nThe work was sent back once and repaired, so give most care to each fault \
      the last reviewer asked for and to what the repair touched.";
@@ -126,6 +151,17 @@ const USE: &str = "Now use it. List what a person would do with it to get what t
      Give your verdict with `review`. `discard` is not open to you here: only the builder drops \
      what they asked for. Keep to about ten minutes.";
 
+const BREAK: &str = "Now try to break it. List what the ask requires and what a person would do \
+     to get it, then look for faults where they hide: two features used together, the same thing \
+     done twice or in another order, awkward and large inputs, and whatever goes out and comes back \
+     in, such as undo, saving, exporting and loading again. Do it through the real interface, at \
+     every screen size the ask covers, by touch where a person would touch.\n\
+     If you can start subagents, give two of them an area each at once and take a third yourself.\n\
+     Then do every fault again from a fresh start, theirs and the ones you saw in the pictures too, \
+     and drop what does not happen again.\n\
+     Give your verdict with `review`. `discard` is not open to you here: only the builder drops \
+     what they asked for. Keep to about fifteen minutes.";
+
 const SEND_BACK: &str = "\n`send_back` if any fault happened again, small ones too: a person sees \
      them every time, and this is the one round in which they get fixed. Write one note that lists \
      them all, worst first: where, the steps, what is wrong and what should happen. Leave out taste \
@@ -135,17 +171,25 @@ const LAST_REVIEW: &str = "\nThe round for small repairs is over, so `send_back`
      that breaks the ask, with one note that says where, the steps, what is wrong and what should \
      happen. Otherwise name what is left in a `comment`, and then `accept`.";
 
-pub(super) fn final_review(looked: bool, repaired: bool) -> String {
+pub(super) fn final_review(looked: bool, repaired: bool, agents: AgentsReview) -> String {
+    let what = match agents {
+        AgentsReview::EveryPart => FINAL,
+        AgentsReview::FinishedWork => ONLY_REVIEW,
+    };
     let again = if repaired { REPAIRED } else { "" };
     match looked {
-        false => format!("{FINAL}{again}\n{LOOK}"),
-        true => format!("{FINAL}{again}\n{LOOKED}\n{}", use_it(repaired)),
+        false => format!("{what}{again}\n{LOOK}"),
+        true => format!("{what}{again}\n{LOOKED}\n{}", use_it(repaired, agents)),
     }
 }
 
-pub(super) fn use_it(repaired: bool) -> String {
+pub(super) fn use_it(repaired: bool, agents: AgentsReview) -> String {
+    let how = match agents {
+        AgentsReview::EveryPart => USE,
+        AgentsReview::FinishedWork => BREAK,
+    };
     let verdict = if repaired { LAST_REVIEW } else { SEND_BACK };
-    format!("{USE}{verdict}")
+    format!("{how}{verdict}")
 }
 
 const VERDICT: &str = "The verdict. Call `review` once, on your task, and your verdict is \
@@ -156,6 +200,12 @@ const VERDICT: &str = "The verdict. Call `review` once, on your task, and your v
      `reason` drops work that should not land; a task handed on whole goes back to the agent \
      that handed it on. Send back a failed report unless the task truly cannot be done. Then \
      stop: your run closes with your verdict.";
+
+const LANDS: &str = "Reviews. Work you delegate lands on main when its agent reports it completed \
+     and the project's check passes: nobody reviews it on its own. You hear it as Landed in your \
+     inbox. A report that says the work failed goes to a Review run, a fresh agent that is neither \
+     its author nor you, and you hear its verdict as Reviewed. A follow-up on landed work is a new \
+     task.";
 
 const REVIEWED: &str = "Reviews. You do not review the work you delegate: x100 gives each \
      report on it to a Review run, a fresh agent that is neither its author nor you, and that \
@@ -414,12 +464,23 @@ const TASK: &str = "the task on the \"Current task\" line of what you are given.
      wakes you. Use `wait` for an explicit deadline, observation, or another dependency. \
      Handle anything it delivers immediately.";
 
-const LEAD_REPORT: &str = "When agents built the work in two or more parts, your report starts a \
+const LEAD_REPORT_PARTS: &str = "When agents built the work in two or more parts, your report starts a \
      final review: a fresh agent uses the finished whole as the builder would. So report once every \
      part has landed and the whole starts, and leave the full walk through to that review. \
      Nothing is done until it accepts, so tell the builder only then. If it sends the work back, \
      delegate the faults in its note together, to as few agents as their files allow, and report \
-     again once they have landed. When you report the builder's task, your summary goes to the \
+     again once they have landed.";
+
+const LEAD_REPORT_WHOLE: &str = "When agents built any of the work, your report starts its one \
+     review: a fresh agent uses the finished whole as the builder would, and tries to break it. \
+     Report as soon as every part has landed and the whole starts, and leave the full walk through \
+     to that review. Nothing is done until then, so do not tell the builder yet. If it sends the \
+     work back, its note lists every fault. Fix them in one batch: delegate them together, to as \
+     few agents as their files allow, and ask each to repeat its faults before and after. Fix \
+     forward, and never take landed work back over a small fault. Then report again: that report \
+     is accepted as it arrives, so name in it whatever you left.";
+
+const LEAD_REPORT: &str = "When you report the builder's task, your summary goes to the \
      builder: its work is already on the project's main branch, landed task by task as each \
      was accepted. If the project is a web app or anything opened in a browser, make sure its \
      Preview is set up before you report: if `PREVIEW` is not live or configured yet, start \
@@ -432,6 +493,15 @@ const LEAD_REPORT: &str = "When agents built the work in two or more parts, your
      again with their agents: wait for their reviews to come back, then report again. A \
      builder's task you handed on whole is Done once its merge lands: no report follows a \
      merge, so tell the builder yourself.";
+
+const AGENT_REPORT_LANDS: &str = "When you report your work completed, it lands on main as one \
+     commit once the project's check passes. Nobody reviews it on its own. The finished whole gets \
+     one review, by an agent that tries to break it, so a fault you leave is found late. Use what \
+     you built as a person would, with awkward inputs, before you report. If the check fails, the \
+     landing conflicts or main moved, you are told what is new: work on your branch, commit at each \
+     stopping point, then `report` again. Report a task failed only when a real blocker stops it, \
+     never to put it off: x100 starts you on Pending work only when you have room, so a task you \
+     are given is yours to do now.";
 
 const AGENT_REPORT: &str = "When you report, your report asks for review of your task's merge \
      request: a Review run, a fresh agent x100 starts for it, accepts it, which lands your branch \
@@ -454,13 +524,16 @@ const IDS: &str = "Ids. Use only ids you were given: here, in what you are given
 mod tests {
     #[test]
     fn only_the_project_agent_gets_chat_link_instructions() {
-        for guide in [super::brief(true, false, false), super::guide(true, false)] {
+        for guide in [
+            super::brief(true, false, false),
+            super::guide(true, false, Default::default()),
+        ] {
             assert!(guide.contains("xlk_preview") && guide.contains("full tsk_ ID"));
         }
         for guide in [
             super::brief(false, false, false),
             super::brief(true, true, false),
-            super::guide(false, false),
+            super::guide(false, false, Default::default()),
         ] {
             assert!(!guide.contains("xlk_preview"));
         }
@@ -468,11 +541,14 @@ mod tests {
 
     #[test]
     fn every_agent_is_asked_to_link_the_files_it_names() {
-        for lead in [true, false] {
-            assert!(
-                super::guide(lead, false).contains("Link a file you name as `[name](path:line)`"),
-                "the guide (lead: {lead}) asks for file links"
-            );
+        for agents in super::AgentsReview::ALL {
+            for lead in [true, false] {
+                assert!(
+                    super::guide(lead, false, agents)
+                        .contains("Link a file you name as `[name](path:line)`"),
+                    "the guide (lead: {lead}) asks for file links"
+                );
+            }
         }
     }
 }

@@ -7,7 +7,9 @@ use x100_core::fold::{ChatItem, Key, ProjectState, RunRecord};
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
-use x100_core::party::Party;
+use x100_core::party::{Actor, Party};
+use x100_core::project::SettingChange;
+use x100_core::review::AgentsReview;
 use x100_core::run::{LeaseState, RunPurpose};
 use x100_core::task::{TaskState, Verdict};
 use x100_core::thread::ItemBody;
@@ -111,6 +113,11 @@ repeat = true
 steps = [{ text = "The whole is ready." }]
 
 [[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Hand on the halves" }
+repeat = true
+steps = [{ text = "The whole is ready." }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = ": accepted.\nReviewed: " }
 repeat = true
 steps = [
@@ -124,6 +131,38 @@ repeat = true
 steps = [
   { call = { delegate = { name = "Mender", task = { new = { title = "Mend the seam", ask = "Mend.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The seam is out.", done = 80 } } } },
+]
+"#;
+
+const PARTS_LAND: &str = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nLanded: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The whole is made." } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "More is out.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "\nLanded: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The halves are held." } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "More is out.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make a half that fails" }
+steps = [
+  { call = { delegate = { name = "Broken", task = { new = { title = "Broken half", ask = "Break.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "One half is out.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Broken\n", input_contains = "A task for you: Broken half" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = { failed = { reason = "It cannot be made." } }, summary = "It cannot be made." } } },
 ]
 "#;
 
@@ -505,5 +544,94 @@ async fn small_faults_send_a_whole_handed_on_back_only_once() {
         !woken_by_a_comment(&w, w.agent("Tech")),
         "its author waits for the verdict"
     );
+    w.finish().await;
+}
+
+const ONE_REVIEW: &str = r#"start_pack_contains = "PURPOSE: review\n", initial_context_contains = "This is the one review this work gets""#;
+
+async fn finished_work(finals: &[Final], brief: &str) -> (World, TaskId) {
+    let finals: String = finals
+        .iter()
+        .map(|(when, then)| format!("\n[[turn]]\nwhen = {{ {ONE_REVIEW}{when} }}\n{then}\n"))
+        .collect();
+    let script: &'static str =
+        Box::leak(format!("{HEAD}\n{PARTS_LAND}\n{finals}{PARTS_PASS}").into_boxed_str());
+    let w = World::new(Setup::new(script)).await;
+    w.store
+        .log
+        .append(
+            Actor::Builder,
+            ProjectEvent::SettingChanged(SettingChange::AgentsReview(AgentsReview::FinishedWork)),
+        )
+        .unwrap();
+    w.send(brief).await;
+    w.until("the builder's task is open", |s| whole(s).is_some())
+        .await;
+    let task = whole(&w.state()).unwrap();
+    (w, task)
+}
+
+fn reviews(s: &ProjectState) -> Vec<TaskId> {
+    s.runs()
+        .filter(|r| r.run.purpose == RunPurpose::Review)
+        .filter_map(|r| r.run.task)
+        .collect()
+}
+
+fn landings_heard(w: &World, to: AgentId) -> usize {
+    w.log()
+        .iter()
+        .filter(|e| {
+            matches!(&e.event, ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::Delivered { what: InboxItem::Landed { .. }, .. },
+            } if *agent == to)
+        })
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn finished_work_gets_one_review_and_its_repair_lands_without_another() {
+    let (w, task) = finished_work(&[SEND_BACK], "Make both halves").await;
+    let s = done(&w, task).await;
+    assert_eq!(reviews(&s), [task], "only the whole is reviewed, and once");
+    assert_eq!(landings_heard(&w, w.lead), 3, "both halves and the repair");
+    assert_eq!(s.task(task).unwrap().send_backs, 1);
+    assert_eq!(reports_seen(&s), [false, true]);
+    for file in ["left.txt", "right.txt", "seam.txt"] {
+        assert!(w.project_dir().join(file).exists(), "{file} is on main");
+    }
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn finished_work_made_in_a_single_part_is_reviewed_too() {
+    let (w, task) = finished_work(&[ACCEPT], "Make one half").await;
+    let s = done(&w, task).await;
+    assert_eq!(reviews(&s), [task]);
+    assert_eq!(landings_heard(&w, w.lead), 1);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_whole_handed_on_lands_its_parts_without_review_and_reviews_the_whole() {
+    let (w, task) = finished_work(&[ACCEPT], "Hand on the halves").await;
+    let s = done(&w, task).await;
+    assert_eq!(reviews(&s), [task], "only the handed-on whole is reviewed");
+    assert_eq!(landings_heard(&w, w.agent("Tech")), 2);
+    for file in ["left.txt", "right.txt"] {
+        assert!(w.project_dir().join(file).exists(), "{file} is on main");
+    }
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_part_that_failed_is_reviewed_though_only_finished_work_is() {
+    let (w, task) = finished_work(&[ACCEPT], "Make a half that fails").await;
+    w.until("the failed part is given to a reviewer", |s| {
+        reviews(s).iter().any(|t| *t != task)
+    })
+    .await;
+    assert_eq!(landings_heard(&w, w.lead), 0);
     w.finish().await;
 }

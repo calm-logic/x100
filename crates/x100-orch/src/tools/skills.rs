@@ -34,7 +34,7 @@ fn query(text: &str) -> Result<(), Refusal> {
 pub(crate) fn load_skill(at: &At, name: &SkillName) -> Result<Plan, Refusal> {
     if let Some(topic) = name.0.strip_prefix("x100:") {
         let reply = match topic {
-            "workflow" => crate::pack::workflow(at.purpose(), at.is_lead(), at.state.specs_on()),
+            "workflow" => crate::pack::workflow(at.state, at.purpose(), at.is_lead()),
             "models" if at.purpose() != x100_core::run::RunPurpose::Review => {
                 let daemon = at.ctx.daemon.ok_or("no model catalogue is available")?;
                 format_allowed_models(daemon, at.project)

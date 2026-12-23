@@ -638,6 +638,9 @@ fn project_events() -> Vec<ProjectEvent> {
         )),
         P::SettingChanged(SettingChange::MergeReview(Some(true))),
         P::SettingChanged(SettingChange::MergeReview(None)),
+        P::SettingChanged(SettingChange::AgentsReview(
+            x100_core::review::AgentsReview::FinishedWork,
+        )),
         P::SettingChanged(SettingChange::Check(Some(
             x100_core::review::CheckCommand {
                 command: "cargo test --workspace".into(),

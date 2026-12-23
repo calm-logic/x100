@@ -110,6 +110,14 @@ impl App {
                         };
                         self.change(project, SettingChange::MergeReview(next));
                     }
+                    Setting::AgentsReview => {
+                        use x100_core::review::AgentsReview;
+                        let next = match settings.review.agents {
+                            AgentsReview::EveryPart => AgentsReview::FinishedWork,
+                            AgentsReview::FinishedWork => AgentsReview::EveryPart,
+                        };
+                        self.change(project, SettingChange::AgentsReview(next));
+                    }
                     Setting::Check => {
                         let now = settings.review.check.map(|c| c.command).unwrap_or_default();
                         self.ask_with(

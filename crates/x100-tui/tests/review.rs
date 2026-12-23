@@ -89,6 +89,20 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     screen.wait_for("review is on", |t| {
         t.contains("Review merges before landing  on")
     });
+    assert!(
+        screen
+            .text()
+            .contains("Agents review                 Every part")
+    );
+    assert!(screen.select(&Target::Setting(Setting::AgentsReview)));
+    screen.press(KeyCode::Enter);
+    screen.wait_for("agents review the finished work", |t| {
+        t.contains("Agents review                 The finished work")
+    });
+    screen.press(KeyCode::Enter);
+    screen.wait_for("agents review every part again", |t| {
+        t.contains("Agents review                 Every part")
+    });
     assert!(screen.select(&Target::Setting(Setting::Check)));
     screen.press(KeyCode::Enter);
     screen.type_text("echo 'test page::title ... ok'; echo 'test result: ok. 1 passed'");

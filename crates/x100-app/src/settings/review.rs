@@ -4,7 +4,7 @@ use x100_client::{Change, words};
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand, DEFAULT_CHECK_LIMIT, Review};
+use x100_core::review::{AgentsReview, CheckCommand, DEFAULT_CHECK_LIMIT, Review};
 
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
@@ -31,6 +31,7 @@ pub struct ReviewPart {
     limit: Entity<TextInput>,
     network: bool,
     merges_menu_open: bool,
+    agents_menu_open: bool,
     debounce: Option<Task<()>>,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
@@ -67,6 +68,7 @@ impl ReviewPart {
             limit,
             network: false,
             merges_menu_open: false,
+            agents_menu_open: false,
             debounce: None,
             outcome: None,
             _subscriptions: subscriptions,
@@ -132,6 +134,11 @@ impl ReviewPart {
     pub fn choose(&mut self, review: Option<bool>, cx: &mut Context<Self>) {
         self.merges_menu_open = false;
         self.send(SettingChange::MergeReview(review), cx);
+    }
+
+    pub fn choose_agents(&mut self, agents: AgentsReview, cx: &mut Context<Self>) {
+        self.agents_menu_open = false;
+        self.send(SettingChange::AgentsReview(agents), cx);
     }
 
     pub fn set_network(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -256,8 +263,49 @@ impl Render for ReviewPart {
                 .collect(),
         );
 
+        let agents_now = m.review.agents;
+        let agents_dropdown = ui::dropdown(
+            "review-agents-trigger",
+            "review-agents-switch".into(),
+            words::agents_review(agents_now),
+            175.,
+            self.agents_menu_open,
+            cx.listener(|this, open: &bool, _, cx| {
+                this.agents_menu_open = *open;
+                cx.notify();
+            }),
+            AgentsReview::ALL
+                .iter()
+                .map(|agents| {
+                    let agents = *agents;
+                    let key = match agents {
+                        AgentsReview::EveryPart => "review-agents-every-part",
+                        AgentsReview::FinishedWork => "review-agents-finished-work",
+                    };
+                    ui::dropdown_option(
+                        key,
+                        key.to_owned(),
+                        words::agents_review(agents),
+                        agents == agents_now,
+                        cx.listener(move |this, _, _, cx| this.choose_agents(agents, cx)),
+                    )
+                })
+                .collect(),
+        );
+
         let network = self.network;
         let mut rows = vec![
+            ui::row(
+                "help-review-agents",
+                "Agents review",
+                Some(SharedString::from(
+                    "Every part: each task is reviewed before it lands. The finished work: tasks \
+                     land once the check passes, and one review tries to break the whole.",
+                )),
+                agents_dropdown,
+            )
+            .debug_selector(|| "review-agents-now".into())
+            .into_any_element(),
             ui::row(
                 "help-review-merges",
                 "Review merges before landing",
