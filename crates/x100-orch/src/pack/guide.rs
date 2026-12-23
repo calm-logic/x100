@@ -541,11 +541,14 @@ mod tests {
 
     #[test]
     fn every_agent_is_asked_to_link_the_files_it_names() {
-        for lead in [true, false] {
-            assert!(
-                super::guide(lead, false).contains("Link a file you name as `[name](path:line)`"),
-                "the guide (lead: {lead}) asks for file links"
-            );
+        for agents in super::AgentsReview::ALL {
+            for lead in [true, false] {
+                assert!(
+                    super::guide(lead, false, agents)
+                        .contains("Link a file you name as `[name](path:line)`"),
+                    "the guide (lead: {lead}) asks for file links"
+                );
+            }
         }
     }
 }
