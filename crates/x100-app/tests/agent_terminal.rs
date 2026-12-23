@@ -19,6 +19,7 @@ use x100_core::harness::HarnessKind;
 use x100_core::id::RunId;
 use x100_core::party::Actor;
 use x100_core::run::{Run, RunPurpose};
+use x100_core::terminal::ChunkKind;
 use x100_core::testing::FERNLEAF;
 use x100_core::thread::{InputKind, ItemBody as Item, ThreadKey, ThreadState};
 
@@ -984,18 +985,30 @@ fn a_terminal_connections_pane_leaves_out_its_programs_input_box() {
     ] {
         let mut cx = TestAppContext::single();
         let w = Arc::new(live_on(&kind, program));
+        let recorded_bytes: usize = w
+            .recording
+            .iter()
+            .filter_map(|chunk| match &chunk.what {
+                ChunkKind::Output { bytes } => Some(bytes.0.len()),
+                ChunkKind::Resize { .. } => None,
+            })
+            .sum();
         let (agent, lease) = w.live;
         let mut p = open(&mut cx, &w, ThreadKey::run(agent, lease.run));
         p.until("the live run's thread is shown", |p| {
             p.has("message", "Working on the live screen.")
         });
         p.set_raw(true);
-        p.until("the screen is drawn", |p| {
-            p.raw()
-                .is_some_and(|r| r.screen.iter().any(|row| row.contains(hint)))
+        let view = p.pane.read_with(&p.vcx, |t, _| t.raw_terminal()).unwrap();
+        p.until("the full recording is drawn", |p| {
+            view.read_with(&p.vcx, |v, _| v.stats().bytes) == recorded_bytes
         });
         let shown = p.raw().unwrap();
         assert_eq!(shown.screen.len(), 20, "{kind:?}");
+        assert!(
+            shown.screen.iter().any(|row| row.contains(hint)),
+            "{kind:?}"
+        );
         assert_eq!(
             shown.painted,
             shown.screen[..20 - hidden],
@@ -1004,7 +1017,6 @@ fn a_terminal_connections_pane_leaves_out_its_programs_input_box() {
         let painted_hint = shown.painted.iter().any(|r| r.contains(hint));
         assert_eq!(painted_hint, hidden == 0, "{kind:?}");
 
-        let view = p.pane.read_with(&p.vcx, |t, _| t.raw_terminal()).unwrap();
         let until = Instant::now() + WAIT;
         let resized = loop {
             p.vcx.executor().advance_clock(SETTLE);
