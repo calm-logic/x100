@@ -57,7 +57,15 @@ pub async fn add(hub: &Hub, p: AddCredential) -> Result<CredentialAdded, RpcErro
 }
 
 pub async fn replace(hub: &Hub, p: ReplaceCredential) -> Result<Done, RpcError> {
-    let value = SecretValue::from(p.value.expose());
+    let of_a_token = hub
+        .log
+        .with_state(|d| d.settings().is_an_accounts_token(p.credential));
+    let value = if of_a_token {
+        super::harnesses::whole_token(&p.value)?
+    } else {
+        p.value
+    };
+    let value = SecretValue::from(value.expose());
     let (vault, log) = (hub.vault.clone(), hub.log.clone());
     blocking(move || {
         vault.replace(p.credential, value).map_err(vault_error)?;

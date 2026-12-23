@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::capacity::ByteCount;
 use crate::decision::{ConfiguredDecisionModel, DecisionModel};
-use crate::harness::HarnessAccount;
+use crate::harness::{HarnessAccount, HarnessAuth};
+use crate::id::CredentialRef;
 use crate::integration::{GitHubConnection, HomeboxConnection};
 use crate::job::Interval;
 use crate::money::Percent;
@@ -107,6 +108,12 @@ const fn minutes(n: u64) -> Duration {
 pub const NEW_DAEMON_DISK_FLOOR: ByteCount = ByteCount::gib(25);
 
 impl DaemonSettings {
+    pub fn is_an_accounts_token(&self, credential: CredentialRef) -> bool {
+        self.accounts
+            .iter()
+            .any(|a| a.auth == HarnessAuth::Token(credential))
+    }
+
     pub fn new_daemon() -> DaemonSettings {
         DaemonSettings {
             disk_floor: NEW_DAEMON_DISK_FLOOR,

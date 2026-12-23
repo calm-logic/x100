@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use x100_core::credential::Projects;
 use x100_core::fold::DaemonState;
-use x100_core::harness::HarnessAuth;
 use x100_core::id::{AgentId, CredentialRef, HarnessId, ProjectId};
 use x100_core::run::{Lease, RunPurpose};
 use x100_harness::{ConnectionSpec, Harness, Permissions, SpawnHook, StallPolicy};
@@ -252,15 +251,9 @@ fn credential_for(
     if let Some(bound) = d.harness(harness).and_then(|h| h.credential) {
         return Some(bound);
     }
-    let of_a_token = |c: CredentialRef| {
-        d.settings()
-            .accounts
-            .iter()
-            .any(|a| a.auth == HarnessAuth::Token(c))
-    };
     d.credentials()
         .map(|r| &r.credential)
-        .filter(|c| !of_a_token(c.reference))
+        .filter(|c| !d.settings().is_an_accounts_token(c.reference))
         .find(|c| {
             let in_project = match &c.scope.projects {
                 Projects::All => true,
@@ -293,7 +286,7 @@ mod credential_tests {
     use super::*;
     use x100_core::credential::{Credential, CredentialScope, VaultScope};
     use x100_core::event::{DaemonEvent, Envelope, Seq};
-    use x100_core::harness::{HarnessAccount, HarnessProvider};
+    use x100_core::harness::{HarnessAccount, HarnessAuth, HarnessProvider};
     use x100_core::party::Actor;
     use x100_core::settings::DaemonSetting;
     use x100_core::time::Timestamp;

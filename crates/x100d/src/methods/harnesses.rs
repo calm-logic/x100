@@ -130,19 +130,13 @@ pub async fn connect(hub: &Hub, p: ConnectHarness) -> Result<HarnessConnected, R
                     ),
                 ));
             }
-            let whole: String = token.expose().split_whitespace().collect();
-            if whole.is_empty() {
-                return Err(RpcError::new(
-                    ErrorCode::Rejected,
-                    "give the token that `claude setup-token` prints",
-                ));
-            }
+            let whole = whole_token(&token)?;
             keep(
                 hub,
                 id,
                 p.provider,
                 label,
-                Secret::new(whole),
+                whole,
                 "token",
                 HarnessAuth::Token,
             )
@@ -152,6 +146,17 @@ pub async fn connect(hub: &Hub, p: ConnectHarness) -> Result<HarnessConnected, R
     daemon::rediscover(hub).await?;
     hub.orch.reconsider();
     Ok(HarnessConnected { harness: id })
+}
+
+pub(super) fn whole_token(pasted: &Secret) -> Result<Secret, RpcError> {
+    let whole: String = pasted.expose().split_whitespace().collect();
+    if whole.is_empty() {
+        return Err(RpcError::new(
+            ErrorCode::Rejected,
+            "give the token that `claude setup-token` prints",
+        ));
+    }
+    Ok(Secret::new(whole))
 }
 
 async fn keep(

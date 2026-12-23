@@ -139,13 +139,15 @@ async fn claude_code_runs_on_a_token_its_agent_never_holds() {
         .await
         .unwrap();
     assert_eq!(blocked, Blocked::KeyRefused);
-    r.client
-        .request(ReplaceCredential {
+    let replace = |value: String| {
+        r.client.request(ReplaceCredential {
             credential,
-            value: Secret::new(NEXT),
+            value: Secret::new(value),
         })
-        .await
-        .unwrap();
+    };
+    assert!(replace(" \n".into()).await.is_err());
+    let wrapped = format!("{}\n  {}\n", &NEXT[..9], &NEXT[9..]);
+    replace(wrapped).await.unwrap();
     r.client
         .wait_for(common::real::PATIENCE, |_| {
             r.provider
