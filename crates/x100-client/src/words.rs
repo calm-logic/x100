@@ -326,6 +326,14 @@ pub fn ask_me_about(level: AskMeAbout) -> &'static str {
     }
 }
 
+pub fn agents_review(review: x100_core::review::AgentsReview) -> &'static str {
+    use x100_core::review::AgentsReview;
+    match review {
+        AgentsReview::EveryPart => "Every part",
+        AgentsReview::FinishedWork => "The finished work",
+    }
+}
+
 pub fn merge_review(review: Option<bool>) -> &'static str {
     match review {
         None => "as Ask me about says",

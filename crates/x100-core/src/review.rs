@@ -13,6 +13,38 @@ pub struct Review {
     pub merges: Option<bool>,
     #[serde(default)]
     pub check: Option<CheckCommand>,
+    #[serde(default, skip_serializing_if = "AgentsReview::is_every_part")]
+    pub agents: AgentsReview,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentsReview {
+    #[default]
+    EveryPart,
+    FinishedWork,
+}
+
+impl AgentsReview {
+    pub const ALL: [AgentsReview; 2] = [AgentsReview::EveryPart, AgentsReview::FinishedWork];
+
+    fn is_every_part(&self) -> bool {
+        *self == AgentsReview::EveryPart
+    }
+
+    pub(crate) fn parts_of_a_whole(self) -> usize {
+        match self {
+            AgentsReview::EveryPart => 2,
+            AgentsReview::FinishedWork => 1,
+        }
+    }
+
+    pub(crate) fn final_reviews(self) -> usize {
+        match self {
+            AgentsReview::EveryPart => 2,
+            AgentsReview::FinishedWork => 1,
+        }
+    }
 }
 
 impl Review {
@@ -492,6 +524,7 @@ mod tests {
                 let set = Review {
                     merges: Some(choice),
                     check: None,
+                    agents: AgentsReview::default(),
                 };
                 assert_eq!(set.holds(level), choice, "{choice} at {level:?}");
             }
@@ -507,6 +540,7 @@ mod tests {
         ] {
             let review: Review = serde_json::from_str(stored).unwrap();
             assert_eq!(review.merges, read, "{stored}");
+            assert_eq!(review.agents, AgentsReview::EveryPart, "{stored}");
             assert_eq!(serde_json::to_string(&review).unwrap(), stored);
         }
     }

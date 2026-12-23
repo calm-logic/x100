@@ -1602,6 +1602,22 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   `discard` it comes at once, in the verdict's own commit. Its text is read from the item, so a later report on the
   task does not change what it says. **proposed (K5d)** A merge that fails sends the task back to its author with no
   `Reviewed`, and the next report opens a new Review run.
+- **What agents review.** **decided (owner, 2026-12-22, #94)** `Settings::review.agents` (`AgentsReview`, set with
+  `SettingChange::AgentsReview`, MCP `{"agents_review": "finished_work"}`) is `EveryPart` unless the builder chose
+  `FinishedWork`; settings stored before it read as `EveryPart`. With `FinishedWork`:
+  - A completed report on a task whose top task is the builder's (`ProjectState::lands_without_a_review_of_its_own`) is
+    accepted by the daemon in the commit that records it, as the lead's own report on a builder's task is, and lands
+    through the project's check and the builder's review before merge as any accepted work does. The delegator gets
+    `InboxItem::Landed { task }` with the merge. A merge that fails sends the task back as before.
+  - A failed report, and a task under no task of the builder's, still get a Review run.
+  - The final review comes after one part, not two, since nobody has reviewed it, and there is one, not two. Its guide
+    says it is the only review and asks for an attempt to break the work (`pack/guide.rs` `ONLY_REVIEW`, `BREAK`). The
+    report after it is accepted as it arrives, so the lead is told to have each fault repeated before and after its
+    repair, and to name what is left.
+  - Agents are told the rule in force: `pack/guide.rs` takes the setting for the lead's, the worker's and the
+    reviewer's guide. Switching back from `FinishedWork` to `EveryPart` while a task is in flight leaves a single
+    already-landed part without a final review unless a second part lands, because `EveryPart` asks for two parts
+    before a final review.
 - **Who reviews.** The fold refuses a Review run whose agent is the task's assignee or delegator at any step of its
   chain, or whose task is not waiting for review (`Corrupt::NotAReviewer`, `run::may_review`). The model in
   `x100-core/src/verify/takeover.rs` checks "a task is reviewed only by a Review run whose agent is not its author's",

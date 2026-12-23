@@ -954,6 +954,12 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     );
     let _ = writeln!(
         out,
+        "Agents review: {}  change {{\"agents_review\": {}}}",
+        words::agents_review(s.review.agents),
+        json(&s.review.agents)
+    );
+    let _ = writeln!(
+        out,
         "Check command: change {{\"check\": {}}}",
         json(&s.review.check)
     );

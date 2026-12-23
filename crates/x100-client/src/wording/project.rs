@@ -48,6 +48,9 @@ pub(super) fn setting(n: &Names, change: &SettingChange) -> String {
                 words::reflect_every(*every)
             )
         }
+        SettingChange::AgentsReview(review) => {
+            format!("Set what agents review: {}", words::agents_review(*review))
+        }
         SettingChange::MergeReview(review) => format!(
             "Set review before landing: {}",
             words::merge_review(*review)

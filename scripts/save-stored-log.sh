@@ -37,6 +37,7 @@ conversations  questions     project_conversations_keep_their_own_questions_acro
 after_merge    after_merge   a_failed_run_is_told_to_the_project_lead_and_stays_told_after_a_restart
 pipeline       after_merge   a_release_pipeline_is_kept_across_a_restart_with_the_after_merge_command_first
 background     background    a_restart_tells_an_agent_whose_turn_left_background_work_running_once
+agents_review  agents_review finished_work_is_reviewed_once_and_reads_the_same_after_a_restart
 "
 
 mkdir -p "$root/target/tmp"

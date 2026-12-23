@@ -334,8 +334,8 @@ impl Tool {
                  leave it out for the tier below yours). Link spec headings as `path#anchor` with \
                  `specs` while specs are on. Set `parent` when holding multiple tasks, or hand on \
                  a whole held task with `task: { held }` or `raised` instead of opening a single \
-                 subtask. A fresh Review run reviews its report and its final verdict arrives as \
-                 Reviewed. Stop when idle."
+                 subtask. Its report lands by itself, or goes to a fresh Review run, as x100:workflow \
+                 says for this project: you hear Landed or Reviewed. Stop when idle."
             }
             Tool::Review => {
                 "Give your verdict on the one task this Review run reviews; it is final. `accept` \
@@ -386,8 +386,8 @@ impl Tool {
                  builder's task, the summary goes to the builder; if a top-level builder task \
                  failed into `InReview`, the project lead can also call `report` on it directly once the \
                  work is ready. A completed report opens the task's merge request: its branch's \
-                 diff against main, for a Review run x100 starts to accept (land on main as one \
-                 commit) or send back. Completed work gives `coverage`: each requirement of the ask, and while specs \
+                 diff against main. It lands on main as one commit once it is accepted, by a Review \
+                 run or as it arrives, as x100:workflow says for this project. Completed work gives `coverage`: each requirement of the ask, and while specs \
                  are on every spec heading the task links, by its `path#anchor` in `spec` (a report \
                  that leaves one out is refused), met \
                  or not, how you checked it with inputs of your own and not only the happy path, \
