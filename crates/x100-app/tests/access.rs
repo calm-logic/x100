@@ -8,9 +8,7 @@ use x100_app::chat::{Composer, PickFrom};
 use x100_app::settings::SettingsView;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
-use x100_client::Client;
 use x100_core::access::{Access, Given};
-use x100_proto::ProjectSource;
 
 const SCRIPT: &str = r#"
 [harness]
@@ -35,32 +33,8 @@ repeat = true
 steps = [{ text = "noted" }]
 "#;
 
-fn open_access(
-    run: &mut Run,
-    client: &Client,
-    outside: PathBuf,
-) -> (WindowHandle<Shell>, VisualTestContext) {
-    run.cx.update(|cx| cx.set_global(PickFrom(outside)));
-    run.rt.block_on(async {
-        let project = client
-            .create_project(ProjectSource::New {
-                name: "Access".into(),
-            })
-            .await
-            .expect("the project is created");
-        client
-            .wait_for(WAIT, |s| {
-                s.daemon.project(project)?;
-                s.projects.get(&project)?.project().map(|_| ())
-            })
-            .await
-            .expect("the client has the new project");
-    });
-    let (window, mut vcx) = run.open(client.clone());
-    pump_until(&mut vcx, "the message box is drawn", |vcx| {
-        bounds(vcx, "composer-input").is_some()
-    });
-    (window, vcx)
+fn composer(window: WindowHandle<Shell>, vcx: &VisualTestContext) -> Entity<Composer> {
+    selected_composer(window, vcx)
 }
 
 fn typed(composer: &Entity<Composer>, vcx: &VisualTestContext) -> String {
@@ -79,8 +53,14 @@ fn a_folder_picked_with_at_is_the_leads_in_its_first_turn_and_taken_back_from_se
     let album = album.canonicalize().unwrap();
     let mut run = Run::scripted(&SCRIPT.replace("%ALBUM%", &album.display().to_string()));
     let client = run.client();
-    let (window, mut vcx) = open_access(&mut run, &client, outside.path().to_path_buf());
-    let composer = selected_composer(window, &vcx);
+    run.cx
+        .update(|cx| cx.set_global(PickFrom(outside.path().to_path_buf())));
+    let (window, mut vcx) = run.open(client.clone());
+    new_from_picker(&mut vcx, "Access");
+    pump_until(&mut vcx, "the message box is drawn", |vcx| {
+        bounds(vcx, "composer-input").is_some()
+    });
+    let composer = composer(window, &vcx);
 
     assert!(
         bounds(&mut vcx, "send").is_none(),
@@ -277,8 +257,13 @@ fn a_folder_with_a_space_picked_with_at_is_written_in_quotes_and_granted_as_chos
         &[("HOME", home.path().display().to_string())],
     );
     let client = run.client();
-    let (window, mut vcx) = open_access(&mut run, &client, out.clone());
-    let composer = selected_composer(window, &vcx);
+    run.cx.update(|cx| cx.set_global(PickFrom(out.clone())));
+    let (window, mut vcx) = run.open(client.clone());
+    new_from_picker(&mut vcx, "Access");
+    pump_until(&mut vcx, "the message box is drawn", |vcx| {
+        bounds(vcx, "composer-input").is_some()
+    });
+    let composer = composer(window, &vcx);
 
     click(&mut vcx, "composer-input");
     vcx.simulate_input("@");

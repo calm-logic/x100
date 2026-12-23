@@ -732,8 +732,18 @@ pub fn new_from_picker(vcx: &mut VisualTestContext, name: &str) {
     click(vcx, "project-source-New project");
     vcx.simulate_input(name);
     vcx.simulate_keystrokes("enter");
-    pump_until(vcx, "the new project opens", |vcx| {
-        bounds(vcx, "composer-input").is_some()
+    pump_until(vcx, "the new project is loaded and open", |vcx| {
+        if bounds(vcx, "project-picker").is_some() || bounds(vcx, "composer-input").is_none() {
+            return false;
+        }
+        vcx.update(|window, cx| {
+            let shell = window.root::<Shell>().flatten()?;
+            let session = shell.read(cx).session().read(cx);
+            let project = session.selected()?;
+            session.project(project, |state, daemon| {
+                daemon.project(project).is_some() && state.project().is_some()
+            })
+        }) == Some(true)
     });
 }
 
