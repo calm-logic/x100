@@ -1346,8 +1346,15 @@ commit, and if the log refuses that commit the project's loop stops:
   gives back what it held, so its agent is woken by that. An agent whose `start_process` processes a graceful
   shutdown or the next start's recovery ended is also given a `TurnFailed` item with `Failure::DaemonRestarted`
   and nothing to redo (`recover::told_of_the_restart`), which wakes it and ends its wait in the same commit, and
-  none while one is still waiting in its inbox. An agent with nothing running sleeps through the restart. No
-  stored shape is new.
+  none while one is still waiting in its inbox. The same item goes to an agent whose turn had work running in the
+  background, or a `ScheduleWakeup` pending, when the daemon stopped (#6). The harness says so when it holds a turn open
+  for it (`ConnectionOutput::BackgroundWork`), and the log keeps it as `LeaseEvent::BackgroundWork`, which marks the
+  lease (`LeaseRecord::background`). The end of that turn, or the start of another, takes the mark away, and a turn
+  that was interrupted keeps it. A turn that goes on after its work has ended is marked until it ends, so a restart in
+  between tells its agent too; that turn is done again anyway. A lease takes the report in every live state, the last
+  turn before a handoff included. One that failed or was stopped for another reason is not told of. An agent with
+  nothing running sleeps through the restart. Older logs read as no such work. Tested by `x100-orch`'s `tests/waits.rs`
+  and `x100d`'s `tests/background.rs`, whose log is the stored-log fixture.
 
 A graceful shutdown ends its leases by the same rule. Rewinding applies only across a restart: a start that
 fails while the daemon runs, accepted or not, counts toward the three failures below. The dispatch model
@@ -5720,12 +5727,18 @@ with the usual answer that tells the agent to end it, and no `wait` is held. It 
 turns end; a turn still running a stall timeout after the drain began stops with the daemon, recorded failed
 because the daemon restarted, and the new build takes it over as after any restart. The daemon then stops as on
 SIGTERM, every connection ended and its socket, pid file and log let go, and the program starts the new one in its
-place with the same arguments and `--upgraded-from` its build, in its own process group. The new daemon waits up
+place with the same arguments and `--upgraded-from` its build, in a session of its own. The new daemon waits up
 to 30 s for the old one to let go of the data directory's lock, which happens when the old process ends however
 it ends, and its log names both builds. A host after-merge run, in a process group of its own, goes on through
 the move and is recorded once, by the new daemon, as through any restart. A client's own `replace_if_idle` and a
 daemon client started while nothing answered race the new daemon for the lock; one wins and the rest exit, so
 one daemon serves.
+
+**The daemon has no terminal.** Before anything else `x100d` starts a session of its own, so neither it nor anything it
+starts has the terminal it was started from as its own. A daemon started by hand leads its session already and cannot
+leave it, so it starts itself again as a child and ends with it. Ctrl-C, a request to end and closing the terminal
+all end both. A daemon that a client started goes on when the terminal is closed. Tested by `x100d`'s
+`tests/started_in_a_terminal.rs`, in both ways.
 
 | Option | For | Against |
 |---|---|---|

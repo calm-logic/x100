@@ -216,6 +216,7 @@ pub(super) fn lease_event(n: &Names, lease: Lease, event: &LeaseEvent) -> String
                 n => format!("{who} took {n} things that arrived {how}, without ending its turn"),
             }
         }
+        LeaseEvent::BackgroundWork => format!("{who} left work running in the background"),
         LeaseEvent::TurnInterrupted => format!("{who}'s turn was stopped on request"),
         LeaseEvent::ContextReported(fill) => {
             format!("{who}'s context is {} full", words::context(Some(*fill)))

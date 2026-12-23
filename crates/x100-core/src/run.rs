@@ -640,6 +640,7 @@ pub enum LeaseEvent {
         items: Vec<InboxItemId>,
     },
     TurnInterrupted,
+    BackgroundWork,
     ContextReported(ContextFill),
     OverShare(OverShare),
     CompactionStarted,
@@ -673,6 +674,7 @@ impl LeaseEvent {
             LeaseEvent::ItemsGiven { .. } => "ItemsGiven",
             LeaseEvent::SteerRead { .. } => "SteerRead",
             LeaseEvent::TurnInterrupted => "TurnInterrupted",
+            LeaseEvent::BackgroundWork => "BackgroundWork",
             LeaseEvent::ContextReported(_) => "ContextReported",
             LeaseEvent::OverShare(_) => "OverShare",
             LeaseEvent::CompactionStarted => "CompactionStarted",
@@ -697,7 +699,7 @@ pub fn next(state: &LeaseState, event: &LeaseEvent) -> Result<LeaseState, Reject
         (S::Running, E::TurnEnded | E::TurnInterrupted) => Some(S::Warm),
         (S::Running, E::ItemsGiven { .. }) => Some(S::Running),
         (S::HandingOff(reason), E::TurnEnded) => Some(S::Ended(EndReason::HandedOff(*reason))),
-        (live, E::ContextReported(_)) => Some(live.clone()),
+        (live, E::BackgroundWork | E::ContextReported(_)) => Some(live.clone()),
         (S::Warm, E::OverShare(_)) => Some(S::Warm),
         (S::Warm, E::CompactionStarted) => Some(S::Compacting),
         (S::Compacting, E::Compacted) => Some(S::Warm),
@@ -808,6 +810,23 @@ mod tests {
         assert!(over(worker, TaskState::Cancelled(Some(own), None)));
         assert!(over(worker, TaskState::Open));
         assert!(assignment_over(worker, None));
+    }
+
+    #[test]
+    fn work_left_in_the_background_is_taken_in_every_live_state_and_changes_none() {
+        let live = [
+            LeaseState::Starting,
+            LeaseState::Running,
+            LeaseState::Warm,
+            LeaseState::Compacting,
+            LeaseState::HandingOff(PlannedReason::EffortChanged),
+        ];
+        for state in live {
+            assert!(state.is_live());
+            assert_eq!(next(&state, &LeaseEvent::BackgroundWork), Ok(state));
+        }
+        let ended = LeaseState::Ended(EndReason::Rewound);
+        assert!(next(&ended, &LeaseEvent::BackgroundWork).is_err());
     }
 
     #[test]
