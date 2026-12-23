@@ -57,6 +57,17 @@ struct Target {
     port: u16,
 }
 
+impl Target {
+    fn authority(&self) -> Option<HeaderValue> {
+        let usual = if self.tls { 443 } else { 80 };
+        let named = match self.port == usual {
+            true => self.host.clone(),
+            false => format!("{}:{}", self.host, self.port),
+        };
+        HeaderValue::try_from(named).ok()
+    }
+}
+
 pub(crate) async fn accept(listener: TcpListener, ctx: Arc<RouteCtx>) {
     while let Ok((stream, _)) = listener.accept().await {
         let conn = Arc::clone(&ctx);
@@ -293,6 +304,10 @@ async fn forward(
         report: Arc::clone(&report.0),
     };
     strip_hop_by_hop(&mut parts.headers);
+    let Some(authority) = target.authority() else {
+        return plain(StatusCode::BAD_REQUEST, "bad request target");
+    };
+    parts.headers.insert(header::HOST, authority);
     swap_headers(&mut parts.headers, &mut decide);
     parts.headers.insert(
         header::ACCEPT_ENCODING,
