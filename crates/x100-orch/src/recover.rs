@@ -7,7 +7,7 @@ use x100_core::id::AgentId;
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::process::ProcessEnd;
-use x100_core::run::Failure;
+use x100_core::run::{EndReason, Failure, LeaseState, StopReason};
 use x100_core::time::Clock;
 use x100_store::ProjectStore;
 
@@ -34,7 +34,11 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<()
         )?;
     }
     let told = store.log.with_state(|s| {
-        let mut told = told_of_the_restart(s, clock, running.iter().map(|(a, _)| *a));
+        let mut told = told_of_the_restart(
+            s,
+            clock,
+            running.iter().map(|(a, _)| *a).chain(left_running(s)),
+        );
         let ended = crate::settle::settle(s, &told, clock);
         told.extend(ended);
         told
@@ -53,6 +57,26 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<()
     }
     let _ = std::fs::remove_dir_all(&scratch);
     Ok(())
+}
+
+pub(crate) fn left_running(s: &ProjectState) -> Vec<AgentId> {
+    s.agents()
+        .filter(|a| {
+            a.leases
+                .last()
+                .and_then(|l| s.lease(*l))
+                .is_some_and(|l| l.background && still_waiting(&l.state))
+        })
+        .map(|a| a.id)
+        .collect()
+}
+
+fn still_waiting(state: &LeaseState) -> bool {
+    state.is_live()
+        || matches!(
+            state,
+            LeaseState::Ended(EndReason::Stopped(StopReason::DaemonRestarted))
+        )
 }
 
 pub(crate) fn told_of_the_restart(

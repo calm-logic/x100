@@ -272,6 +272,7 @@ impl Protocol for FakeProtocol {
                 used,
                 window: self.window,
             }),
+            FromFake::Background => ConnectionOutput::BackgroundWork,
             FromFake::Windows(windows) => {
                 let now = self.clock.now();
                 ConnectionOutput::Usage(

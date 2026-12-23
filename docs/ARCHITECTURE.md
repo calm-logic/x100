@@ -1346,8 +1346,15 @@ commit, and if the log refuses that commit the project's loop stops:
   gives back what it held, so its agent is woken by that. An agent whose `start_process` processes a graceful
   shutdown or the next start's recovery ended is also given a `TurnFailed` item with `Failure::DaemonRestarted`
   and nothing to redo (`recover::told_of_the_restart`), which wakes it and ends its wait in the same commit, and
-  none while one is still waiting in its inbox. An agent with nothing running sleeps through the restart. No
-  stored shape is new.
+  none while one is still waiting in its inbox. The same item goes to an agent whose turn had work running in the
+  background, or a `ScheduleWakeup` pending, when the daemon stopped (#6). The harness says so when it holds a turn open
+  for it (`ConnectionOutput::BackgroundWork`), and the log keeps it as `LeaseEvent::BackgroundWork`, which marks the
+  lease (`LeaseRecord::background`). The end of that turn, or the start of another, takes the mark away, and a turn
+  that was interrupted keeps it. A turn that goes on after its work has ended is marked until it ends, so a restart in
+  between tells its agent too; that turn is done again anyway. A lease takes the report in every live state, the last
+  turn before a handoff included. One that failed or was stopped for another reason is not told of. An agent with
+  nothing running sleeps through the restart. Older logs read as no such work. Tested by `x100-orch`'s `tests/waits.rs`
+  and `x100d`'s `tests/background.rs`, whose log is the stored-log fixture.
 
 A graceful shutdown ends its leases by the same rule. Rewinding applies only across a restart: a start that
 fails while the daemon runs, accepted or not, counts toward the three failures below. The dispatch model

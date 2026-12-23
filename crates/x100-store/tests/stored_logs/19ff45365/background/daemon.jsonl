@@ -1,0 +1,9 @@
+{"seq":1,"at":1797923893689,"by":"daemon","event":{"setting_changed":{"disk_floor":26843545600}}}
+{"seq":2,"at":1797923893830,"by":"daemon","event":{"harness_added":{"id":"hns_01MAE9TWJ6KHFEMAXXD3Z99EZG","kind":{"custom":{"name":"fake-background"}},"support":{"further_turns":true,"compaction":true,"context_fill":true,"permission_hook":true,"session_resume":true,"holds_calls":false},"models":[{"model":"fake-one","tier":"mid","context_window":200000,"cache_lifetime":{"secs":300,"nanos":0},"levels":[["low",{"rates":{"input":1000000,"output":5000000,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"long_context":null}],["medium",{"rates":{"input":1000000,"output":5000000,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"long_context":null}],["high",{"rates":{"input":1000000,"output":5000000,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"long_context":null}]]}],"login":null}}}
+{"seq":3,"at":1797923893830,"by":"daemon","event":{"machine_added":{"id":"mch_01MAE9TWJ6Z04VFYRSF63RJ909","name":"local","harnesses":["hns_01MAE9TWJ6KHFEMAXXD3Z99EZG"],"cap":16,"passed_over":[],"reach":"here","risk_floor":"low"}}}
+{"seq":4,"at":1797923894032,"by":"builder","event":{"setting_changed":{"memory_floor":0}}}
+{"seq":5,"at":1797923894042,"by":"builder","event":{"setting_changed":{"disk_floor":0}}}
+{"seq":6,"at":1797923894050,"by":"builder","event":{"setting_changed":{"turns_without_progress":1}}}
+{"seq":7,"at":1797923894238,"by":"builder","event":{"project_added":{"project":"prj_01MAE9TWSBCAXMXFQRJRR93WWX"}}}
+{"seq":8,"at":1797923894665,"by":"builder","event":{"setting_changed":{"memory_floor":0}}}
+{"seq":9,"at":1797923894675,"by":"builder","event":{"setting_changed":{"disk_floor":0}}}

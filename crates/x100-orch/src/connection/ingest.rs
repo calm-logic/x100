@@ -252,6 +252,9 @@ impl Actor_ {
             ConnectionOutput::Context(fill) => {
                 self.event(LeaseEvent::ContextReported(fill)).await?;
             }
+            ConnectionOutput::BackgroundWork => {
+                self.event(LeaseEvent::BackgroundWork).await?;
+            }
             ConnectionOutput::Usage(windows) => {
                 if let Some(harness) = self.grant.as_ref().map(|r| r.harness) {
                     let shared = Arc::clone(&self.shared);
