@@ -257,22 +257,6 @@ fn ticks(s: &ProjectState) -> Vec<Timestamp> {
 async fn reported(priorities: [&str; 3]) -> (World, AgentId, [TaskId; 3]) {
     let script = script(priorities, REPORTS);
     let w = World::new(setup(&script)).await;
-    let probe = std::env::var_os("ORCH_PROBE_MARKER").map(|marker| {
-        let git = x100_store::Git::new(w.project_dir());
-        let agent = AgentId::from_u128(0);
-        let run = x100_core::id::RunId::from_u128(0);
-        git.create_run_worktree(agent, run, "probe-retired", "main").unwrap();
-        std::thread::spawn(move || {
-            let marker = std::path::Path::new(&marker);
-            let started = std::time::Instant::now();
-            while !marker.exists() {
-                assert!(started.elapsed() < Duration::from_secs(10), "Git did not reach the probe");
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            eprintln!("probe: removing the sibling after git opened its commondir");
-            git.remove_run_worktree(agent, run).unwrap();
-        })
-    });
     w.send("Queue up three features").await;
     w.until("the three Coders reported", |s| {
         ["Feature A", "Feature B", "Feature C"].iter().all(|t| {
@@ -282,9 +266,6 @@ async fn reported(priorities: [&str; 3]) -> (World, AgentId, [TaskId; 3]) {
     })
     .await;
     w.settle().await;
-    if let Some(probe) = probe {
-        probe.join().unwrap();
-    }
     let s = w.state();
     let abc = ["Feature A", "Feature B", "Feature C"].map(|t| task_titled(&s, t));
     for task in abc {
