@@ -1350,7 +1350,9 @@ commit, and if the log refuses that commit the project's loop stops:
   background, or a `ScheduleWakeup` pending, when the daemon stopped (#6). The harness says so when it holds a turn open
   for it (`ConnectionOutput::BackgroundWork`), and the log keeps it as `LeaseEvent::BackgroundWork`, which marks the
   lease (`LeaseRecord::background`). The end of that turn, or the start of another, takes the mark away, and a turn
-  that was interrupted keeps it. A lease that failed or was stopped for another reason is not told. An agent with
+  that was interrupted keeps it. A turn that goes on after its work has ended is marked until it ends, so a restart in
+  between tells its agent too; that turn is done again anyway. A lease takes the report in every live state, the last
+  turn before a handoff included. One that failed or was stopped for another reason is not told of. An agent with
   nothing running sleeps through the restart. Older logs read as no such work. Tested by `x100-orch`'s `tests/waits.rs`
   and `x100d`'s `tests/background.rs`, whose log is the stored-log fixture.
 
