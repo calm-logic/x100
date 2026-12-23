@@ -238,6 +238,48 @@ async fn a_host_that_answers_from_the_body_cannot_be_made_to_spell_a_value_out()
 }
 
 #[tokio::test]
+async fn a_request_names_the_host_it_goes_to_whatever_it_said() {
+    let s = setup();
+    let named = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&named);
+    let edge = TestServer::https(Some(s.ca.server_config(&[ALLOWED])), move |req| {
+        let log = Arc::clone(&log);
+        async move {
+            let hosts: Vec<_> = req.headers().get_all("host").iter().cloned().collect();
+            log.lock().unwrap().push(hosts);
+            respond(204, "")
+        }
+    })
+    .await;
+    let route = s
+        .proxy
+        .open_route(requester(RunPurpose::Work), &[], &[])
+        .await
+        .unwrap();
+    let said: [&[&str]; 4] = [
+        &["attacker.test"],
+        &[ALLOWED, "attacker.test"],
+        &[],
+        &[ALLOWED],
+    ];
+    for hosts in &said {
+        let mut request =
+            Request::get("/").header("authorization", format!("Bearer {}", s.reference));
+        for host in *hosts {
+            request = request.header("host", *host);
+        }
+        let request = request.body(empty()).unwrap();
+        https_via(&route, &s.authority, ALLOWED, edge.port, request).await;
+    }
+    let expected = format!("{ALLOWED}:{}", edge.port);
+    let named = named.lock().unwrap();
+    assert_eq!(named.len(), said.len(), "every request arrived");
+    for hosts in named.iter() {
+        assert_eq!(hosts, &[expected.as_str()], "{named:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_project_not_allowed_gets_nothing() {
     let mut s = setup_with(
         &[ALLOWED],

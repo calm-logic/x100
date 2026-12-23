@@ -4781,7 +4781,9 @@ can read, and the first-run guide says so.
 daemon, which replaces references in the headers of outbound requests with values, for hosts the credential is allowed
 to reach. A reference in the address or the body goes out as it is (#103): a host that works on what it is sent, such as
 a model or a page others can read, could show the value in a form no scan knows. A credential that a host takes only in
-the body, such as an OAuth client secret, does not work through the proxy. To see inside HTTPS requests the proxy ends TLS itself, with a certificate authority the daemon creates
+the body, such as an OAuth client secret, does not work through the proxy. The proxy writes the `Host` header itself,
+from the host it was asked to reach, so a request cannot be led to another site by that name on a network that serves
+many. To see inside HTTPS requests the proxy ends TLS itself, with a certificate authority the daemon creates
 and only sandboxes trust. Everything a connection emits is scanned for known values before it is stored or shown.
 Every use is an event.
 
