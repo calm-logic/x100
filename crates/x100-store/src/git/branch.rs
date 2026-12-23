@@ -1,26 +1,15 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, RunId};
 
 use super::stage::IndexLock;
-use super::{Git, name_ok, out, run, run_raw, unmerged};
+use super::{Git, PathLocks, name_ok, out, path_lock, run, run_raw, unmerged};
 use crate::error::{Error, Result, io};
 
-fn commit_lock(worktree: &Path) -> Arc<Mutex<()>> {
-    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
-    let key = worktree
-        .canonicalize()
-        .unwrap_or_else(|_| worktree.to_path_buf());
-    let mut locks = LOCKS
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    Arc::clone(locks.entry(key).or_default())
-}
+static COMMIT_LOCKS: LazyLock<PathLocks> = LazyLock::new(Default::default);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,38 +21,7 @@ pub enum MergeOutcome {
 
 impl Git {
     pub fn create_worktree(&self, agent: AgentId, branch: &str, from: &str) -> Result<PathBuf> {
-        name_ok(branch)?;
-        name_ok(from)?;
-        let path = self.worktree_path(agent);
-        if path.exists() {
-            return Err(Error::WorktreeExists(path));
-        }
-        let parent = path.parent().expect("a worktree path has a parent");
-        std::fs::create_dir_all(parent).map_err(io(parent))?;
-        self.add_worktree(&path, branch, from)?;
-        Ok(path)
-    }
-
-    fn add_worktree(&self, path: &Path, branch: &str, from: &str) -> Result<()> {
-        let p = path.to_string_lossy();
-        let exists = self.resolve_now(&format!("refs/heads/{branch}")).is_ok();
-        let args: Vec<&str> = if exists {
-            vec!["worktree", "add", "-q", &p, branch]
-        } else {
-            vec!["worktree", "add", "-q", "-b", branch, &p, from]
-        };
-        run(&self.project, args, &[]).map(drop)
-    }
-
-    pub fn remove_worktree(&self, agent: AgentId) -> Result<()> {
-        self.forget_private(&self.worktree_path(agent));
-        self.remove_worktree_now(agent)
-    }
-
-    fn remove_worktree_now(&self, agent: AgentId) -> Result<()> {
-        let path = self.worktree_path(agent);
-        let p = path.to_string_lossy();
-        run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
+        self.add_worktree(self.worktree_path(agent), branch, from)
     }
 
     pub fn create_run_worktree(
@@ -73,27 +31,46 @@ impl Git {
         branch: &str,
         from: &str,
     ) -> Result<PathBuf> {
+        self.add_worktree(self.run_worktree_path(agent, of), branch, from)
+    }
+
+    fn add_worktree(&self, path: PathBuf, branch: &str, from: &str) -> Result<PathBuf> {
         name_ok(branch)?;
         name_ok(from)?;
-        let path = self.run_worktree_path(agent, of);
-        if path.exists() {
-            return Err(Error::WorktreeExists(path));
-        }
-        let parent = path.parent().expect("a worktree path has a parent");
-        std::fs::create_dir_all(parent).map_err(io(parent))?;
-        self.add_worktree(&path, branch, from)?;
-        Ok(path)
+        self.locking_worktrees(|| {
+            if path.exists() {
+                return Err(Error::WorktreeExists(path));
+            }
+            let parent = path.parent().expect("a worktree path has a parent");
+            std::fs::create_dir_all(parent).map_err(io(parent))?;
+            let p = path.to_string_lossy();
+            let exists = self.resolve_now(&format!("refs/heads/{branch}")).is_ok();
+            let args: Vec<&str> = if exists {
+                vec!["worktree", "add", "-q", &p, branch]
+            } else {
+                vec!["worktree", "add", "-q", "-b", branch, &p, from]
+            };
+            run(&self.project, args, &[])?;
+            Ok(path)
+        })
+    }
+
+    pub fn remove_worktree(&self, agent: AgentId) -> Result<()> {
+        let path = self.worktree_path(agent);
+        self.forget_private(&path);
+        self.remove_worktree_at(&path)
     }
 
     pub fn remove_run_worktree(&self, agent: AgentId, of: RunId) -> Result<()> {
-        self.forget_private(&self.run_worktree_path(agent, of));
-        self.remove_run_worktree_now(agent, of)
+        let path = self.run_worktree_path(agent, of);
+        self.forget_private(&path);
+        self.remove_worktree_at(&path)
     }
 
-    fn remove_run_worktree_now(&self, agent: AgentId, of: RunId) -> Result<()> {
-        let path = self.run_worktree_path(agent, of);
+    fn remove_worktree_at(&self, path: &Path) -> Result<()> {
         let p = path.to_string_lossy();
-        run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
+        self.locking_worktrees(|| run(&self.project, ["worktree", "remove", "--force", &p], &[]))
+            .map(drop)
     }
 
     pub fn move_ignored(&self, worktree: &Path, trash: &Path) -> Result<Vec<String>> {
@@ -128,7 +105,7 @@ impl Git {
     }
 
     pub fn commit(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
-        let lock = commit_lock(worktree);
+        let lock = path_lock(&COMMIT_LOCKS, worktree);
         let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
         self.synced(|seen| {
             self.refused(worktree, seen)?;

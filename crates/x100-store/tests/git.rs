@@ -1677,3 +1677,61 @@ fn preparing_a_repair_sandbox_keeps_the_private_topic_and_missing_registered_ref
     assert_eq!(sh(dir.path(), &["show-ref"]), refs);
     assert_eq!(sh(&path, &["symbolic-ref", "HEAD"]).trim(), topic);
 }
+
+#[test]
+fn removing_a_sibling_worktree_waits_while_another_worktree_is_being_added() {
+    use nix::sys::stat::Mode;
+    use std::io::Write;
+    use std::time::Duration;
+    use x100_core::id::RunId;
+
+    let (dir, git) = project_with_history();
+    let (first, second, third) = (
+        (AgentId::from_u128(1), RunId::from_u128(1)),
+        (AgentId::from_u128(2), RunId::from_u128(2)),
+        (AgentId::from_u128(3), RunId::from_u128(3)),
+    );
+    git.create_run_worktree(first.0, first.1, "x100/first", "main")
+        .unwrap();
+    let kept = git
+        .create_run_worktree(second.0, second.1, "x100/second", "main")
+        .unwrap();
+    let name = git
+        .run_worktree_path(first.0, first.1)
+        .file_name()
+        .unwrap()
+        .to_owned();
+    let commondir = dir
+        .path()
+        .join(".git/worktrees")
+        .join(name)
+        .join("commondir");
+    let orig = fs::read(&commondir).unwrap();
+    fs::remove_file(&commondir).unwrap();
+    nix::unistd::mkfifo(&commondir, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
+
+    let via_worktree = Git::new(&kept);
+    let remover = git.clone();
+    let (adding, control) = std::thread::scope(|s| {
+        let adding =
+            s.spawn(|| via_worktree.create_run_worktree(third.0, third.1, "x100/third", "main"));
+        let control = s.spawn(move || {
+            let mut fifo = fs::OpenOptions::new().write(true).open(&commondir).unwrap();
+            fs::remove_file(&commondir).unwrap();
+            fs::write(&commondir, &orig).unwrap();
+            let removing = std::thread::spawn(move || {
+                remover.remove_run_worktree(first.0, first.1).unwrap();
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            assert!(!removing.is_finished(), "remove waited for add to finish");
+            fifo.write_all(&orig).unwrap();
+            drop(fifo);
+            removing.join().unwrap();
+        });
+        (adding.join().unwrap(), control.join())
+    });
+    control.unwrap();
+    let added = adding.unwrap();
+    assert!(added.exists());
+    assert!(!git.run_worktree_path(first.0, first.1).exists());
+}
