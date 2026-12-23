@@ -85,7 +85,7 @@ the server's own build answers again, the calls answer from it.
 | `read_skill` | Reads one skill's full markdown and metadata (origin, revision, whether it shadows or is shadowed, and assets path) from the library or a project override. |
 | `write_skill` | Writes a skill to the machine-wide library (`scope=library`) or a project override (`scope=project`, requiring `project`), enforcing `base_revision` to prevent overwriting concurrent edits. |
 | `log` | Reads the Log after a point, or its latest lines. |
-| `pause`, `resume` | Pauses or resumes a project. |
+| `pause`, `resume` | Pauses or resumes a project. The tools wait until the local view has caught up to the recorded change before returning. |
 | `stop`, `start_again` | Stops a task or an agent, or starts stopped work again. |
 | `wait` | Waits until something new happens, up to a timeout, and reports what changed. |
 
