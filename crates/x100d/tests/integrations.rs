@@ -50,13 +50,16 @@ async fn use_local_is_offered_first_and_connects_with_no_key_typed() {
             .find(|q| q.path == "/api/auth/me")
             .unwrap();
     assert_eq!(me.authorization, Some(format!("Bearer {LOCAL_KEY}")));
-    let credential = r.client.with_state(|s| {
-        s.daemon
-            .credentials()
-            .find(|c| c.credential.reference == connected.credential)
-            .map(|c| c.credential.clone())
-            .unwrap()
-    });
+    let credential = r
+        .client
+        .wait_for(WAIT, |s| {
+            s.daemon
+                .credentials()
+                .find(|c| c.credential.reference == connected.credential)
+                .map(|c| c.credential.clone())
+        })
+        .await
+        .unwrap();
     let authority = format!("127.0.0.1:{}", r.hb.port);
     assert_eq!(credential.scope.hosts, [authority].into());
     assert_eq!(
@@ -73,13 +76,13 @@ async fn use_local_is_offered_first_and_connects_with_no_key_typed() {
         .disconnect_integration(Integration::Homebox)
         .await
         .unwrap();
-    let left = r.client.with_state(|s| {
-        (
-            s.daemon.settings().homebox.clone(),
-            s.daemon.credentials().count(),
-        )
-    });
-    assert_eq!(left, (None, 0));
+    r.client
+        .wait_for(WAIT, |s| {
+            (s.daemon.settings().homebox.is_none() && s.daemon.credentials().count() == 0)
+                .then_some(())
+        })
+        .await
+        .expect("disconnect removes the homebox setting and its credential");
     r.daemon.terminate();
 }
 
@@ -125,12 +128,21 @@ async fn without_a_local_homebox_the_builder_gives_a_host_and_a_key() {
     let me = seen.iter().rfind(|q| q.path == "/api/auth/me").unwrap();
     assert_eq!(me.host, REMOTE_HOST);
     assert_eq!(me.authorization, Some(format!("Bearer {EDIT_KEY}")));
-    let hosts = r.client.with_state(|s| {
-        s.daemon
-            .credentials()
-            .map(|c| c.credential.scope.hosts.clone())
-            .collect::<Vec<_>>()
-    });
+    let hosts = r
+        .client
+        .wait_for(WAIT, |s| {
+            s.daemon
+                .credentials()
+                .any(|c| c.credential.reference == connected.credential)
+                .then(|| {
+                    s.daemon
+                        .credentials()
+                        .map(|c| c.credential.scope.hosts.clone())
+                        .collect::<Vec<_>>()
+                })
+        })
+        .await
+        .unwrap();
     assert_eq!(
         hosts,
         [[REMOTE_HOST.to_owned()].into()],
