@@ -255,7 +255,8 @@ pub async fn call(
         }
         Tool::Pause | Tool::Resume => {
             let project = project(c, a)?;
-            let answer = if matches!(tool, Tool::Pause) {
+            let paused = matches!(tool, Tool::Pause);
+            let answer = if paused {
                 c.request(PauseProject { project }).await.map_err(failed)?;
                 format!("Paused {project}: no turn starts until it is resumed.")
             } else {
@@ -265,17 +266,20 @@ pub async fn call(
             let through = c
                 .read_events_before(project, None, 1)
                 .await
-                .map_err(failed)?
-                .first()
-                .map(|event| event.seq);
-            c.wait_for(SETTLE, |s| {
-                s.projects
-                    .get(&project)
-                    .is_none_or(|p| p.seq() >= through)
-                    .then_some(())
-            })
-            .await
-            .map_err(failed)?;
+                .ok()
+                .and_then(|events| events.first().map(|event| event.seq));
+            let _ = c
+                .wait_for(SETTLE, |s| {
+                    let Some(p) = s.projects.get(&project) else {
+                        return Some(());
+                    };
+                    let caught_up = match through {
+                        Some(seq) => p.seq() >= Some(seq),
+                        None => p.is_paused() == paused,
+                    };
+                    caught_up.then_some(())
+                })
+                .await;
             Ok(answer)
         }
         Tool::Stop => {
