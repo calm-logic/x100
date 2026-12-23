@@ -22,6 +22,7 @@ impl Git {
             &self.project,
             [
                 "log",
+                "--date-order",
                 "-z",
                 "--no-patch",
                 "--no-show-signature",

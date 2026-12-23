@@ -2283,7 +2283,8 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   folders first, with `cut` when there are more. `.git`, and `.x100` in the top folder, are left out. Entries
   `credential_file` matches are left out and counted in `withheld`.
 - **History (`x100d/src/methods/history.rs`, `x100-store/src/git/history.rs`).** `git.history { project, head, skip }`
-  returns 50 commits and the head they were read from. Later pages send that head back, so main moving does not
+  returns up to 50 commits and the head they were read from. Git orders commits by committer date, newest first,
+  with every child before its parents (`--date-order`). Later pages send that head back, so main moving does not
   shift them. `git.commit { project, commit, page }` returns one commit, its message and a page of its diff against
   its first parent, or against the empty tree for a first commit. A commit is accepted only as a full lowercase
   object id. A branch, tag, short id or expression is `Rejected` before git sees it. `git.history` starts only at
