@@ -4771,8 +4771,10 @@ is no OS keychain, as on Linux or WSL without a secret service, the vault's key 
 can read, and the first-run guide says so.
 
 **proposed** An agent sees names such as `ref_7f3a`. The sandbox's only route out is an HTTP proxy run by the
-daemon, which replaces references in outbound requests with values, for hosts the credential is allowed to
-reach. To see inside HTTPS requests the proxy ends TLS itself, with a certificate authority the daemon creates
+daemon, which replaces references in the headers of outbound requests with values, for hosts the credential is allowed
+to reach. A reference in the address or the body goes out as it is (#103): a host that works on what it is sent, such as
+a model or a page others can read, could show the value in a form no scan knows. A credential that a host takes only in
+the body, such as an OAuth client secret, does not work through the proxy. To see inside HTTPS requests the proxy ends TLS itself, with a certificate authority the daemon creates
 and only sandboxes trust. Everything a connection emits is scanned for known values before it is stored or shown.
 Every use is an event.
 

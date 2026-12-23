@@ -7,7 +7,7 @@ use bytes::Bytes;
 use http::header::{self, HeaderMap, HeaderName, HeaderValue};
 use http::{Method, Request, Response, StatusCode, Uri};
 use http_body_util::combinators::BoxBody;
-use http_body_util::{BodyExt, Empty, Full, Limited};
+use http_body_util::{BodyExt, Empty, Full};
 use hyper::body::Incoming;
 use hyper::client::conn::http1::SendRequest;
 use hyper::server::conn::http1;
@@ -20,16 +20,14 @@ use x100_core::action::{GitHeaders, egress_path, git_service};
 use x100_core::credential::{UseOutcome, Via};
 use x100_core::id::CredentialRef;
 
-use super::body::{BoxError, Transform, Transformed};
+use super::body::{BoxError, Transformed};
 use super::{Admit, EgressOutcome, EgressReport, Shared};
-use crate::refs::{self, Decide, Swapper};
+use crate::refs::{self, Decide};
 use crate::scope::Requester;
 use crate::store::Denied;
 
 type Body = BoxBody<Bytes, BoxError>;
 type Upstream = tokio::sync::Mutex<Option<SendRequest<Body>>>;
-
-const BUFFER_LIMIT: usize = 4 << 20;
 
 pub(crate) struct RouteCtx {
     pub(crate) shared: Arc<Shared>,
@@ -300,18 +298,12 @@ async fn forward(
         header::ACCEPT_ENCODING,
         HeaderValue::from_static("identity"),
     );
-    parts.uri = match origin_form(&parts.uri, &mut decide) {
+    drop(decide);
+    parts.uri = match origin_form(&parts.uri) {
         Some(uri) => uri,
         None => return plain(StatusCode::BAD_REQUEST, "bad request target"),
     };
-    let body = match request_body(&mut parts.headers, body, &mut decide).await {
-        Ok(body) => body,
-        Err(e) => {
-            report.finish(EgressOutcome::Failed(e.clone()));
-            return plain(StatusCode::BAD_REQUEST, &e);
-        }
-    };
-    drop(decide);
+    let body = body.map_err(BoxError::from).boxed();
     let response = send(upstream, target, ctx, Request::from_parts(parts, body)).await;
     match response {
         Ok(response) => {
@@ -325,41 +317,6 @@ async fn forward(
                 "the proxy could not reach the host",
             )
         }
-    }
-}
-
-async fn request_body(
-    headers: &mut HeaderMap,
-    body: Incoming,
-    decide: &mut Swap,
-) -> Result<Body, String> {
-    let length = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<usize>().ok());
-    match length {
-        Some(n) if n <= BUFFER_LIMIT => {
-            let bytes = Limited::new(body, BUFFER_LIMIT)
-                .collect()
-                .await
-                .map_err(|e| format!("reading the request body: {e}"))?
-                .to_bytes();
-            let swapped = refs::swap_all(&bytes, decide);
-            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(swapped.len()));
-            Ok(Full::new(Bytes::from(swapped))
-                .map_err(|e| match e {})
-                .boxed())
-        }
-        Some(_) => Ok(body.map_err(BoxError::from).boxed()),
-        None if hyper::body::Body::is_end_stream(&body) => Ok(empty()),
-        None => Ok(Transformed::new(
-            body,
-            BodySwap {
-                swapper: Swapper::default(),
-                decide: decide.clone(),
-            },
-        )
-        .boxed()),
     }
 }
 
@@ -484,21 +441,11 @@ fn swap_headers(headers: &mut HeaderMap, decide: &mut Swap) {
     }
 }
 
-fn origin_form(uri: &Uri, decide: &mut Swap) -> Option<Uri> {
-    let pq = uri.path_and_query().map_or("/", |pq| pq.as_str());
-    let (path, query) = match pq.split_once('?') {
-        Some((path, query)) => (path, Some(query)),
-        None => (pq, None),
-    };
-    let mut out = path.as_bytes().to_vec();
-    if let Some(query) = query {
-        out.push(b'?');
-        out.extend(refs::swap_all(query.as_bytes(), decide));
-    }
-    Uri::try_from(out).ok()
+fn origin_form(uri: &Uri) -> Option<Uri> {
+    let target = uri.path_and_query().map_or("/", |pq| pq.as_str());
+    Uri::try_from(target).ok()
 }
 
-#[derive(Clone)]
 struct Swap {
     shared: Arc<Shared>,
     requester: Requester,
@@ -524,21 +471,6 @@ impl Decide for Swap {
             }
             Err(Denied::Unknown) => false,
         }
-    }
-}
-
-struct BodySwap {
-    swapper: Swapper,
-    decide: Swap,
-}
-
-impl Transform for BodySwap {
-    fn push(&mut self, chunk: &[u8]) -> Vec<u8> {
-        self.swapper.push(chunk, &mut self.decide)
-    }
-
-    fn finish(&mut self) -> Vec<u8> {
-        self.swapper.finish(&mut self.decide)
     }
 }
 

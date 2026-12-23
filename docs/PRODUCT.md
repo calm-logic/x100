@@ -1065,7 +1065,8 @@ unknown outcome and the builder checks what happened upstream before another wri
 - **v1** Credentials and vaults: one global vault (shared across projects) and per-project vaults. Add a secret to
   the global vault or a project's vault, limit the hosts it may reach and the commands that may receive it, and
   replace or remove it. Values are never read back; workers inspect available placeholder references (`ref_...`),
-  names, vault scope, allowed hosts, and allowed commands via `list_secrets`.
+  names, vault scope, allowed hosts, and allowed commands via `list_secrets`. A reference works in a request's
+  headers, not in its address or body.
 - **v1** Two-tier project settings: operational Tier 1 settings (`name`, `intent`, `preview`, `remote_repo`) can be
   updated by the project lead via `update_project_settings`; security, approval, budget, sandbox, and review
   guardrails remain builder-only.
