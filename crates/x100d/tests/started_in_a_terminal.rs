@@ -72,6 +72,8 @@ fn a_daemon_started_in_a_terminal_leaves_it(start: Start, end: End) {
     );
     match end {
         End::Asked => {
+            let mut shown = pty.master.try_clone_reader().unwrap();
+            std::thread::spawn(move || std::io::copy(&mut shown, &mut std::io::sink()));
             let asked = match start {
                 Start::ByHand => &first,
                 Start::ByAProgram => &daemon,
