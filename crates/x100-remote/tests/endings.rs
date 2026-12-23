@@ -1,6 +1,7 @@
 mod common;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -101,7 +102,9 @@ async fn a_command_finds_what_the_accounts_login_shell_finds() {
     let mac = Mac::new().await;
     let own = mac.home().join("own tools");
     fs::create_dir(&own).unwrap();
-    fs::copy("/bin/echo", own.join("brew")).unwrap();
+    let brew = own.join("brew");
+    fs::write(&brew, "#!/bin/sh\nprintf '%s\\n' \"$*\"\n").unwrap();
+    fs::set_permissions(&brew, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(
         mac.home().join(".profile"),
         "echo noise; echo noise >&2; printf half; PATH=\"$HOME/own tools:$PATH\"; export PATH OTHER=1\n",
@@ -149,7 +152,6 @@ async fn a_record_that_cannot_be_written_is_not_silence() {
         .home()
         .join(".x100-remote")
         .join(blocks.operation.as_str());
-    use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(record, fs::Permissions::from_mode(0o700)).unwrap();
 }
 

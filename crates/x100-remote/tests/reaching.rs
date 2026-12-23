@@ -184,6 +184,7 @@ async fn each_failure_has_its_own_reason_and_starts_nothing() {
     for (behaviour, reason) in [
         (Behaviour::Refuses, Unreachable::Refused),
         (Behaviour::NoRoute, Unreachable::NoRoute),
+        (Behaviour::TurnsAway, Unreachable::TurnedAway),
     ] {
         desk.standin.behave(behaviour);
         assert_eq!(desk.ssh.scan(&mini()).await, Err(reason.into()));

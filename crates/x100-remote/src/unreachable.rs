@@ -80,7 +80,11 @@ impl Unreachable {
         {
             return Unreachable::NoRoute;
         }
-        if any(&["kex_exchange_identification", "Not allowed at this time"]) {
+        if any(&[
+            "kex_exchange_identification",
+            "Not allowed at this time",
+            "banner exchange:",
+        ]) {
             return Unreachable::TurnedAway;
         }
         Unreachable::Ssh {
@@ -147,6 +151,14 @@ mod tests {
             ),
             (
                 "kex_exchange_identification: Connection closed by remote host",
+                TurnedAway,
+            ),
+            (
+                "kex_exchange_identification: Connection closed by remote host\nConnection closed by 127.0.0.1 port 22",
+                TurnedAway,
+            ),
+            (
+                "banner exchange: Connection to 127.0.0.1 port 22: Broken pipe",
                 TurnedAway,
             ),
             (
