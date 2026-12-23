@@ -50,6 +50,45 @@ const SYSTEM_LINKS: &[&str] = &["/tmp", "/var", "/etc"];
 
 const DEVICES_WRITTEN: &[&str] = &["/dev/null", "/dev/tty", "/dev/dtracehelper"];
 
+const CLOSED: &str = r##"(deny mach-lookup
+  (global-name-prefix "")
+  (local-name-prefix "")
+  (xpc-service-name-prefix ""))
+(deny mach-register
+  (global-name-prefix "")
+  (local-name-prefix ""))
+(deny process-info*)
+(allow process-info*
+  (target self)
+  (target same-sandbox))
+(deny sysctl-read
+  (sysctl-name-prefix "kern.procargs")
+  (sysctl-name-prefix "kern.proc.")
+  (sysctl-name-regex #"^net\..*pcblist"))
+(deny iokit-get-properties
+  (iokit-property-regex #".*"))
+(deny syscall-unix
+  (syscall-number SYS_shmget SYS_shmsys SYS_semget SYS_semsys SYS_msgget SYS_msgsys))
+(deny network-outbound
+  (literal "/private/var/run/syslog"))
+"##;
+
+const SERVICES_KEEP: &[&str] = &[
+    "/opt/homebrew/var",
+    "/opt/homebrew/etc",
+    "/usr/local/var",
+    "/usr/local/etc",
+];
+
+const PROGRAMS_NEED: &[&str] = &[
+    "/opt/homebrew/etc/ca-certificates",
+    "/opt/homebrew/etc/gitconfig",
+    "/opt/homebrew/etc/openssl@",
+    "/usr/local/etc/ca-certificates",
+    "/usr/local/etc/gitconfig",
+    "/usr/local/etc/openssl@",
+];
+
 const SEARCH_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 #[derive(Debug, Clone)]
@@ -154,6 +193,7 @@ pub(crate) fn profile(
         "(version 1)\n(deny default)\n(import \"system.sb\")\n\
          (allow process-fork process-exec)\n(allow signal (target same-sandbox))\n",
     );
+    r.text.push_str(CLOSED);
     let trees = existing(SYSTEM_TREES);
     let files = existing(SYSTEM_FILES);
 
@@ -177,6 +217,18 @@ pub(crate) fn profile(
     metadata.dedup();
 
     r.rule("allow", "file-read*", "(subpath {})", &trees);
+    r.rule(
+        "deny",
+        "file-read-data file-read-xattr",
+        "(subpath {})",
+        &SERVICES_KEEP.iter().map(PathBuf::from).collect::<Vec<_>>(),
+    );
+    r.rule(
+        "allow",
+        "file-read*",
+        "(prefix {})",
+        &PROGRAMS_NEED.iter().map(PathBuf::from).collect::<Vec<_>>(),
+    );
     r.rule("allow", "file-read*", "(literal {})", &files);
     r.rule(
         "allow",
@@ -591,8 +643,9 @@ mod tests {
             &marks_in(&spec.dir),
             &NO_NET,
         );
-        assert!(!made.text.contains("allow default"), "{}", made.text);
-        assert!(!made.text.contains('/'), "{}", made.text);
+        let written = made.text.replace(CLOSED, "");
+        assert!(!written.contains("allow default"), "{written}");
+        assert!(!written.contains('/'), "{written}");
         name_of(&made, &odd);
     }
 
@@ -703,6 +756,31 @@ mod tests {
             "{}",
             made.text
         );
+    }
+
+    #[test]
+    fn what_homebrews_services_keep_is_not_read_but_its_certificates_are() {
+        let base = tempfile::tempdir().unwrap();
+        let spec = spec_in(base.path());
+        let layout = Layout::make(&spec).unwrap();
+        let made = profile(
+            &spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        );
+        let programs = rule_at(&made, Path::new("/usr"), "allow file-read*");
+        for kept in SERVICES_KEEP {
+            let denied = rule_at(&made, Path::new(kept), "deny file-read-data");
+            assert!(denied > programs, "{kept}");
+            for needed in PROGRAMS_NEED.iter().filter(|p| p.starts_with(kept)) {
+                assert!(
+                    rule_at(&made, Path::new(needed), "allow file-read*") > denied,
+                    "{needed}"
+                );
+            }
+        }
     }
 
     #[test]
