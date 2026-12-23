@@ -145,31 +145,62 @@ fn sandbox_runs_host_binary(sandbox: SandboxKind, host_is_linux: bool) -> bool {
     }
 }
 
+pub const LINUX_HELPERS: &str = "linux";
+
+const HOST_IS_LINUX: bool = cfg!(target_os = "linux");
+
+fn helper_beside(exe: &Path, name: &str, sandbox: SandboxKind, host_is_linux: bool) -> PathBuf {
+    if sandbox_runs_host_binary(sandbox, host_is_linux) {
+        exe.with_file_name(name)
+    } else {
+        exe.with_file_name(LINUX_HELPERS).join(name)
+    }
+}
+
+fn missing_helper(what: &str, path: &Path, sandbox: SandboxKind, host_is_linux: bool) -> String {
+    if sandbox_runs_host_binary(sandbox, host_is_linux) {
+        format!("{what} {} is missing", path.display())
+    } else {
+        format!(
+            "{what} {} is missing: a container needs the Linux build, which scripts/linux-helpers.sh makes",
+            path.display()
+        )
+    }
+}
+
 fn orchestrate_helper_with(
     config: &Config,
     host_is_linux: bool,
-    sibling: Option<PathBuf>,
-) -> Option<PathBuf> {
+    exe: Option<PathBuf>,
+) -> Result<PathBuf, String> {
     let found = match &config.orchestrate_helper {
         Some(path) => path.clone(),
-        None if sandbox_runs_host_binary(config.sandbox, host_is_linux) => sibling?,
-        None => return None,
+        None => {
+            let exe = exe.ok_or("the daemon's own path is unknown")?;
+            helper_beside(&exe, "x100-orchestrate", config.sandbox, host_is_linux)
+        }
     };
-    found.is_file().then_some(found)
-}
-
-pub fn orchestrate_helper(config: &Config) -> Option<PathBuf> {
-    let sibling = std::env::current_exe()
-        .ok()
-        .map(|exe| exe.with_file_name("x100-orchestrate"));
-    orchestrate_helper_with(config, cfg!(target_os = "linux"), sibling)
+    if found.is_file() {
+        Ok(found)
+    } else {
+        Err(missing_helper(
+            "the orchestration helper",
+            &found,
+            config.sandbox,
+            host_is_linux,
+        ))
+    }
 }
 
 pub fn install_orchestrate_helper(config: &Config) {
-    let helper = orchestrate_helper(config);
-    if helper.is_none() {
-        eprintln!("x100d: the orchestration helper is missing, so agents get none");
-    }
+    let helper = match orchestrate_helper_with(config, HOST_IS_LINUX, std::env::current_exe().ok())
+    {
+        Ok(found) => Some(found),
+        Err(why) => {
+            eprintln!("x100d: {why}, so agents get none");
+            None
+        }
+    };
     if let Err(e) = x100_skills::install_helper(&config.data_dir, helper.as_deref()) {
         eprintln!("x100d: the orchestration helper could not be installed: {e}");
     }
@@ -180,14 +211,20 @@ pub async fn backend(config: &Config) -> Result<Arc<dyn Backend>, String> {
     let _ = std::fs::remove_dir_all(&base);
     let helper = match &config.sandbox_helper {
         Some(h) => h.clone(),
-        None => std::env::current_exe()
-            .map_err(|e| format!("cannot find the sandbox's helper: {e}"))?
-            .with_file_name("x100d-sandbox"),
+        None => helper_beside(
+            &std::env::current_exe()
+                .map_err(|e| format!("cannot find the sandbox's helper: {e}"))?,
+            "x100d-sandbox",
+            config.sandbox,
+            HOST_IS_LINUX,
+        ),
     };
     if !helper.is_file() {
-        return Err(format!(
-            "the sandbox's helper {} is missing",
-            helper.display()
+        return Err(missing_helper(
+            "the sandbox's helper",
+            &helper,
+            config.sandbox,
+            HOST_IS_LINUX,
         ));
     }
     let backend: Arc<dyn Backend> = match config.sandbox {
@@ -687,39 +724,65 @@ mod slot_tests {
     }
 
     #[test]
-    fn non_linux_container_hosts_withhold_the_host_orchestrate_helper() {
-        use super::{Config, SandboxKind, orchestrate_helper_with};
+    fn non_linux_container_hosts_take_the_linux_helpers_beside_the_daemon() {
+        use super::{Config, LINUX_HELPERS, SandboxKind, helper_beside, orchestrate_helper_with};
 
         let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("x100d");
         let sibling = dir.path().join("x100-orchestrate");
         std::fs::write(&sibling, b"host binary").unwrap();
-        let linux_bin = dir.path().join("linux-orchestrate");
-        std::fs::write(&linux_bin, b"linux binary").unwrap();
+        let linux_dir = dir.path().join(LINUX_HELPERS);
+        let linux_sibling = linux_dir.join("x100-orchestrate");
+        let configured = dir.path().join("configured-orchestrate");
+        std::fs::write(&configured, b"configured binary").unwrap();
 
         for kind in [SandboxKind::Docker, SandboxKind::Podman] {
             let mut config = Config::new(dir.path());
             config.sandbox = kind;
+            let missing = orchestrate_helper_with(&config, false, Some(exe.clone())).unwrap_err();
+            assert!(
+                missing.contains(&linux_sibling.display().to_string()),
+                "{missing}"
+            );
+            assert!(missing.contains("scripts/linux-helpers.sh"), "{missing}");
+            std::fs::create_dir_all(&linux_dir).unwrap();
+            std::fs::write(&linux_sibling, b"linux binary").unwrap();
             assert_eq!(
-                orchestrate_helper_with(&config, false, Some(sibling.clone())),
-                None
+                orchestrate_helper_with(&config, false, Some(exe.clone())),
+                Ok(linux_sibling.clone())
+            );
+            std::fs::remove_dir_all(&linux_dir).unwrap();
+            assert_eq!(
+                orchestrate_helper_with(&config, true, Some(exe.clone())),
+                Ok(sibling.clone())
+            );
+            config.orchestrate_helper = Some(configured.clone());
+            assert_eq!(
+                orchestrate_helper_with(&config, false, Some(exe.clone())),
+                Ok(configured.clone())
             );
             assert_eq!(
-                orchestrate_helper_with(&config, true, Some(sibling.clone())),
-                Some(sibling.clone())
+                helper_beside(&exe, "x100d-sandbox", kind, false),
+                linux_dir.join("x100d-sandbox")
             );
-            config.orchestrate_helper = Some(linux_bin.clone());
             assert_eq!(
-                orchestrate_helper_with(&config, false, Some(sibling.clone())),
-                Some(linux_bin.clone())
+                helper_beside(&exe, "x100d-sandbox", kind, true),
+                dir.path().join("x100d-sandbox")
             );
         }
 
         let mut bwrap = Config::new(dir.path());
         bwrap.sandbox = SandboxKind::Bubblewrap;
         assert_eq!(
-            orchestrate_helper_with(&bwrap, true, Some(sibling.clone())),
-            Some(sibling)
+            orchestrate_helper_with(&bwrap, true, Some(exe.clone())),
+            Ok(sibling)
         );
+        assert_eq!(
+            helper_beside(&exe, "x100d-sandbox", SandboxKind::Bubblewrap, false),
+            dir.path().join("x100d-sandbox")
+        );
+        let missing = orchestrate_helper_with(&bwrap, true, None).unwrap_err();
+        assert!(!missing.contains("scripts/linux-helpers.sh"), "{missing}");
     }
 
     #[test]
