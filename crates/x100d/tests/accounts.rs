@@ -84,16 +84,25 @@ async fn accounts_of_every_kind_read_the_same_after_a_restart() {
     let after = client.state().daemon;
     assert_eq!(after.settings().accounts, before.settings().accounts);
     assert_eq!(after.harness(on_token), before.harness(on_token));
+}
 
-    client.disconnect_harness(on_token).await.unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_token_leaves_the_vault_with_its_account() {
+    let env = Env::new();
+    let _daemon = env.spawn();
+    let client = env.client().await;
+    any_host::on_any_host(&client).await;
+    let token = Secret::new(TOKEN);
+    let account = connect(&client, "Token", ConnectAuth::Token { token }).await;
+    let kept = client.with_state(|s| s.daemon.credentials().count());
+    assert_eq!(kept, 1);
+
+    client.disconnect_harness(account).await.unwrap();
     client
         .wait_for(WAIT, |s| {
-            let gone = s
-                .daemon
-                .credentials()
-                .all(|c| c.credential.reference != token);
-            (gone && s.daemon.settings().accounts.len() == 2).then_some(())
+            let left = s.daemon.credentials().count() + s.daemon.settings().accounts.len();
+            (left == 0).then_some(())
         })
         .await
-        .expect("a token leaves the vault with its account");
+        .expect("neither the account nor its token is kept");
 }
