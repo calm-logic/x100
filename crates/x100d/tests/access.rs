@@ -155,8 +155,8 @@ steps = [{ text = "noted" }]
 "#;
 
 struct Run {
-    env: Env,
     daemon: DaemonProc,
+    env: Env,
     client: Client,
     home: PathBuf,
 }
@@ -174,8 +174,8 @@ async fn start(env: Env, script: &str) -> Run {
     let daemon = spawn(&env, &home);
     let client = env.client().await;
     Run {
-        env,
         daemon,
+        env,
         client,
         home,
     }
@@ -539,11 +539,15 @@ async fn a_path_written_plainly_or_wanted_by_an_agent_is_seen_only_once_the_buil
     let said = run.until(a, project_lead, "MARK-denied").await;
     let said = &said[said.rfind("MARK-own-after").unwrap_or(0)..];
     assert!(said.contains("No such file or directory"), "{said}");
-    let printed = run.printed(a, project_lead).await;
-    assert!(
-        printed.contains("the builder denied a request for"),
-        "{printed}"
-    );
+    run.until(
+        a,
+        project_lead,
+        &format!(
+            "the builder denied a request for {} ({held})",
+            denied.display()
+        ),
+    )
+    .await;
     let granted: Vec<(PathBuf, Access)> = run
         .granted(a)
         .into_iter()
