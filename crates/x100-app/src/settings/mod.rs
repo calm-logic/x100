@@ -21,8 +21,10 @@ use crate::zoom::px;
 use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Task, div, prelude::*};
 use x100_client::Change;
 use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
+use x100_core::harness::Harness;
 use x100_core::id::{HarnessId, ProjectId};
 use x100_core::project::SettingChange;
+use x100_core::time::Timestamp;
 
 pub use access::{AccessPart, GrantLine};
 pub use credentials::{CredentialModel, Credentials};
@@ -61,6 +63,14 @@ pub struct SettingsModel {
     pub code_mode: bool,
 }
 
+fn on_token(daemon: &DaemonState, h: &Harness) -> Option<Timestamp> {
+    let token = h.credential.filter(|_| h.is_on_token())?;
+    let kept = daemon
+        .credentials()
+        .find(|c| c.credential.reference == token)?;
+    Some(kept.replaced.unwrap_or(kept.added))
+}
+
 impl SettingsModel {
     pub fn read(p: &ProjectState, daemon: &DaemonState) -> Option<SettingsModel> {
         let project = p.project()?;
@@ -78,6 +88,9 @@ impl SettingsModel {
             .map(|h| {
                 let auth_desc = if let Some(login) = &h.login {
                     format!("Local login: {}", login.0)
+                } else if let Some(added) = on_token(daemon, h) {
+                    let day = words::day(added, &words::local_zone());
+                    format!("Token added {day} (stored in vault)")
                 } else if h.credential.is_some() {
                     "API key (stored in vault)".to_owned()
                 } else {

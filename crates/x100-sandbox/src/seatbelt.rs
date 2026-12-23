@@ -357,7 +357,7 @@ fn prefix(profile: &Profile, gate: &Path, tmp: &Path, developer: Option<&Path>) 
     let shown = if developer.is_some() { 3 } else { 2 };
     let setup = format!(
         "[ -e \"$1\" ] || {{ echo 'x100: this sandbox has ended' >&2; exit 125; }}; \
-         export TMPDIR=\"$2\"{path}; shift {shown}; exec \"$@\""
+         export TMPDIR=\"$2\" CLAUDE_CODE_TMPDIR=\"$2\"{path}; shift {shown}; exec \"$@\""
     );
     a.extend([
         "/bin/sh".into(),
@@ -864,7 +864,11 @@ mod tests {
             let started = || {
                 let out = std::process::Command::new(&line[0])
                     .args(&line[1..])
-                    .args(["/bin/sh", "-c", "echo \"$TMPDIR $PATH\""])
+                    .args([
+                        "/bin/sh",
+                        "-c",
+                        "echo \"$TMPDIR $CLAUDE_CODE_TMPDIR $PATH\"",
+                    ])
                     .env_clear()
                     .env("PATH", "/bin")
                     .output()
@@ -875,8 +879,8 @@ mod tests {
                 )
             };
             let path = match developer {
-                Some(_) => "/own/tmp/ /developer/bin:/bin",
-                None => "/own/tmp/ /bin",
+                Some(_) => "/own/tmp/ /own/tmp/ /developer/bin:/bin",
+                None => "/own/tmp/ /own/tmp/ /bin",
             };
             assert_eq!(started(), (Some(0), path.to_owned()));
             std::fs::remove_file(&gate).unwrap();

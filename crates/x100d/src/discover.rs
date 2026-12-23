@@ -51,7 +51,13 @@ pub fn discover_with_refresh(
     sandbox: Option<&str>,
     refresh_models: bool,
 ) -> Result<Found, Error> {
-    let accounts = log.with_state(|d| d.settings().accounts.clone());
+    let (accounts, uncontained) = log.with_state(|d| {
+        (
+            d.settings().accounts.clone(),
+            d.settings().run_without_sandbox,
+        )
+    });
+    let in_keychain = cfg!(target_os = "macos") && !uncontained;
     let (candidates, mut passed_over, programs) = match &config.scripts_dir {
         Some(dir) => {
             let program = fake_program(config)?;
@@ -61,7 +67,7 @@ pub fn discover_with_refresh(
             let mut extra_passed = Vec::new();
             let empty_models = HashMap::new();
             for account in &accounts {
-                match build_account(config, account, &empty_models) {
+                match build_account(config, account, &empty_models, in_keychain) {
                     Ok(c) => out.push(c),
                     Err(p) => extra_passed.push(p),
                 }
@@ -75,12 +81,11 @@ pub fn discover_with_refresh(
             (out, extra_passed, shown)
         }
         None => {
-            let (candidates, passed_over) = real(config, &accounts, refresh_models);
+            let (candidates, passed_over) = real(config, &accounts, refresh_models, in_keychain);
             let shown = crate::contain::programs(&["claude", "codex", "agy", "node"], &[]);
             (candidates, passed_over, shown)
         }
     };
-    let uncontained = log.with_state(|d| d.settings().run_without_sandbox);
     let candidates = match sandbox {
         Some(why) if !uncontained => {
             passed_over.extend(candidates.iter().map(|c| PassedOver {
@@ -250,14 +255,28 @@ fn login(kind: HarnessKind, dir: Option<&Path>) -> Result<Login, PassedOver> {
     }
 }
 
+fn claude_login(dir: Option<&Path>, in_keychain: bool) -> Result<Login, PassedOver> {
+    if in_keychain {
+        return Err(PassedOver {
+            kind: HarnessKind::ClaudeCodeTerminal,
+            why: "on macOS an agent's sandbox cannot read Claude Code's login, which is in the \
+                  Keychain: run `claude setup-token` in a terminal, then connect Claude Code in \
+                  Settings with the token it prints"
+                .into(),
+        });
+    }
+    login(HarnessKind::ClaudeCodeTerminal, dir)
+}
+
 fn build_account(
     config: &Config,
     account: &HarnessAccount,
     discovered: &HashMap<HarnessProvider, Vec<x100_core::harness::ModelOffer>>,
+    in_keychain: bool,
 ) -> Result<Candidate, PassedOver> {
     let clock: Arc<dyn Clock> = Arc::clone(&config.clock);
-    let is_login = matches!(account.auth, HarnessAuth::Login(_));
-    let kind = account.provider.kind(is_login);
+    let in_terminal = !matches!(account.auth, HarnessAuth::ApiKey(_));
+    let kind = account.provider.kind(in_terminal);
     let bin = match account.provider {
         HarnessProvider::ClaudeCode => "claude",
         HarnessProvider::Codex => "codex",
@@ -276,6 +295,9 @@ fn build_account(
     let provider_models = discovered.get(&account.provider);
     match &account.auth {
         HarnessAuth::Login(dir) => {
+            if account.provider == HarnessProvider::ClaudeCode {
+                claude_login(Some(Path::new(&dir.0)), in_keychain)?;
+            }
             if !Path::new(&dir.0).is_dir() {
                 return Err(PassedOver {
                     kind,
@@ -359,6 +381,28 @@ fn build_account(
                 credential: Some(*cred),
             })
         }
+        HarnessAuth::Token(cred) => {
+            if account.provider != HarnessProvider::ClaudeCode {
+                return Err(PassedOver {
+                    kind,
+                    why: format!("{} does not run on a token", account.provider.name()),
+                });
+            }
+            let mut c = ClaudeTerminalConfig::new();
+            c.program = program;
+            c.base_url = config.claude_base_url.clone();
+            c.token = true;
+            if let Some(models) = provider_models {
+                c.models = models.clone();
+            }
+            Ok(Candidate {
+                id: Some(account.id),
+                harness: Arc::new(ClaudeTerminal::new(c, clock)),
+                login: None,
+                label: account.label.clone(),
+                credential: Some(*cred),
+            })
+        }
     }
 }
 
@@ -366,6 +410,7 @@ fn real(
     config: &Config,
     accounts: &[HarnessAccount],
     refresh_models: bool,
+    in_keychain: bool,
 ) -> (Vec<Candidate>, Vec<PassedOver>) {
     let clock: Arc<dyn Clock> = Arc::clone(&config.clock);
     let (mut out, mut passed_over) = (Vec::new(), Vec::new());
@@ -388,10 +433,10 @@ fn real(
     let codex_bin = on_path("codex").map(resolve_program);
     let agy_bin = on_path("agy");
 
-    let claude_login = login(
-        HarnessKind::ClaudeCodeTerminal,
-        config.claude_login.as_deref(),
-    );
+    let on_token = accounts
+        .iter()
+        .any(|a| matches!(a.auth, HarnessAuth::Token(_)));
+    let claude_login = claude_login(config.claude_login.as_deref(), in_keychain);
     let codex_login = login(HarnessKind::CodexTerminal, config.codex_login.as_deref());
     let agy_login = login(
         HarnessKind::AntigravityLogin,
@@ -443,6 +488,7 @@ fn real(
                     );
                 }
             }
+            Err(_) if on_token => {}
             Err(p) => passed_over.push(p),
         }
     }
@@ -497,7 +543,7 @@ fn real(
         }
     }
     for account in accounts {
-        match build_account(config, account, &discovered) {
+        match build_account(config, account, &discovered, in_keychain) {
             Ok(c) => out.push(c),
             Err(p) => passed_over.push(p),
         }
@@ -510,3 +556,43 @@ fn resolve_program(program: PathBuf) -> PathBuf {
 }
 
 use crate::contain::on_path;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_claude_login_in_the_keychain_is_passed_over_and_a_token_is_not() {
+        let data = tempfile::tempdir().unwrap();
+        let mut config = Config::new(data.path());
+        config.scripts_dir = Some(data.path().to_path_buf());
+        let account = |provider, auth| HarnessAccount {
+            id: HarnessId::from_u128(1),
+            provider,
+            label: None,
+            auth,
+        };
+        let build = |provider, auth, in_keychain| {
+            build_account(
+                &config,
+                &account(provider, auth),
+                &HashMap::new(),
+                in_keychain,
+            )
+        };
+        let claude = HarnessProvider::ClaudeCode;
+        let login = || HarnessAuth::Login(Login(data.path().display().to_string()));
+        let token = CredentialRef::from_u128(2);
+
+        let passed = build(claude, login(), true).err().unwrap();
+        assert_eq!(passed.kind, HarnessKind::ClaudeCodeTerminal);
+        assert!(passed.why.contains("claude setup-token"), "{}", passed.why);
+        assert!(build(claude, login(), false).is_ok());
+        assert!(build(HarnessProvider::Codex, login(), true).is_ok());
+
+        let on_token = build(claude, HarnessAuth::Token(token), true).ok().unwrap();
+        assert_eq!(on_token.harness.kind(), HarnessKind::ClaudeCodeTerminal);
+        assert_eq!((on_token.login, on_token.credential), (None, Some(token)));
+        assert!(build(HarnessProvider::Codex, HarnessAuth::Token(token), true).is_err());
+    }
+}

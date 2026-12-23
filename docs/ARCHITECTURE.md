@@ -693,7 +693,7 @@ it, which gives structured events as well as the terminal. The daemon keeps a te
 since the program asks its terminal questions and expects answers whether or not anyone is watching.
 `docs/HARNESSES.md` records how each program is driven.
 
-*On macOS a Claude terminal connection uses a token from the vault, not the local login: see
+*Claude Code in a terminal can also run on a token from the vault, and on macOS in a sandbox it must: see
 [Seatbelt on macOS](#seatbelt-on-macos), point 4 (decided, owner, 2026-12-20).*
 
 **decided (owner, 2026-11-12)** A harness on a local login reads its own login, and rewrites it when the token
@@ -3977,7 +3977,27 @@ Why not the local login:
 
 Without a token in the vault, the Claude harness on macOS is passed over, with that reason and what to run. Other
 harnesses that need a login get the same treatment when they come to macOS. Whether Claude Code accepts the proxy's
-token in place of its own, with no login of its own inside, is the first thing step 5 measures.
+token in place of its own, with no login of its own inside, was the first thing step 5 measured: it does.
+
+*Built (step 5, 2026-12-23), on Linux and macOS.*
+- *A token is a third way to connect Claude Code*, beside a login directory and an API key (`HarnessAuth::Token`, chosen
+  in Settings). The builder pastes what `claude setup-token` prints. x100 never runs that command. The token goes into the
+  vault with `api.anthropic.com` as its one host and no commands, and leaves with the account.
+- *The connection is the terminal one.* `CLAUDE_CODE_OAUTH_TOKEN` holds the credential's reference, which Claude Code
+  sends as it would a token, and the proxy swaps it in the header. So `api.anthropic.com` is opened by the proxy for
+  such a connection, not passed through as for a login, and no other host is passed through.
+- *Its `.claude` is a folder of the agent's own*, the one its sessions are kept in for an API key (`session_dir`). No
+  login folder is shown, and nothing of the Keychain is linked.
+- *On macOS a Claude login is passed over while agents run in a sandbox*, a login directory the builder connected
+  included, and the reason says what to run. With `run_without_sandbox` on, the login works, since nothing hides the
+  Keychain. On Linux the login stays the default, and a token keeps it out of reach of the agent's commands.
+- *A harness with no key of its own never takes an account's token* (`credential_for` in `x100-orch/src/spec.rs`).
+  Both name the same host, and the token would go out as an API key.
+- *Nothing refreshes a token.* When the provider refuses it, the harness is blocked as for a refused key, and the
+  builder is told to make a new one and replace it in Credentials. Settings shows the day the token was added.
+
+What an agent can still do with it: make requests to `api.anthropic.com` that carry the token, as with a login or a key.
+Whether the proxy should allow only the paths Claude Code uses is open, until a real token shows what it may do.
 
 **5. Mach services, Unix sockets and Apple events. built (step 4, 2026-12-21)** A port rule covers none of these.
 
@@ -4055,7 +4075,7 @@ The Apple event was tried only without a line to `launchd`, so no prompt could a
 
 *Found on the way, not part of this step:*
 - Claude Code stops at start because it wants `/tmp/claude-UID`. With `CLAUDE_CODE_TMPDIR` set to the sandbox's own
-  folder it starts. Step 5 sets it.
+  folder it starts. The launcher sets it beside `TMPDIR` (step 5).
 - A command inside cannot make a pseudo-terminal, as `script` does, or a named POSIX semaphore, as Python's
   `multiprocessing` does. Neither is allowed yet.
 

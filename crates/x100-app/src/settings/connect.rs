@@ -13,6 +13,7 @@ use crate::zoom::px;
 enum AuthKind {
     Login,
     ApiKey,
+    Token,
 }
 
 impl AuthKind {
@@ -20,6 +21,14 @@ impl AuthKind {
         match self {
             AuthKind::Login => "Local login",
             AuthKind::ApiKey => "API key",
+            AuthKind::Token => "Token",
+        }
+    }
+
+    fn offered(provider: HarnessProvider) -> &'static [AuthKind] {
+        match provider {
+            HarnessProvider::ClaudeCode => &[AuthKind::Login, AuthKind::ApiKey, AuthKind::Token],
+            _ => &[AuthKind::Login, AuthKind::ApiKey],
         }
     }
 }
@@ -30,7 +39,8 @@ pub(super) struct ConnectForm {
     label: Entity<TextInput>,
     login_dir: Option<PathBuf>,
     api_key: Entity<TextInput>,
-    _submit_key: Subscription,
+    token: Entity<TextInput>,
+    _submit: [Subscription; 2],
 }
 
 impl ConnectForm {
@@ -38,10 +48,13 @@ impl ConnectForm {
         let provider = HarnessProvider::ClaudeCode;
         let label = cx.new(|cx| TextInput::new("Optional, e.g. Work Max", false, cx));
         let api_key = cx.new(|cx| TextInput::new("API key", false, cx).masked());
-        let submit_key = cx.subscribe(&api_key, |this, _, event: &crate::input::InputEvent, cx| {
-            if *event == InputEvent::Submit {
-                this.submit_connect(cx);
-            }
+        let token = cx.new(|cx| TextInput::new("Token", false, cx).masked());
+        let submit = [&api_key, &token].map(|input| {
+            cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+                if *event == InputEvent::Submit {
+                    this.submit_connect(cx);
+                }
+            })
         });
         Self {
             provider,
@@ -49,7 +62,8 @@ impl ConnectForm {
             label,
             login_dir: None,
             api_key,
-            _submit_key: submit_key,
+            token,
+            _submit: submit,
         }
     }
 }
@@ -70,6 +84,9 @@ impl SettingsView {
         self.open_menu = None;
         if let Some(form) = &mut self.connecting {
             form.provider = provider;
+            if !AuthKind::offered(provider).contains(&form.auth) {
+                form.auth = AuthKind::Login;
+            }
         }
         cx.notify();
     }
@@ -145,6 +162,20 @@ impl SettingsView {
                     key: Secret::new(key),
                 }
             }
+            AuthKind::Token => {
+                let token = form.token.read(cx).text().trim().to_owned();
+                if token.is_empty() {
+                    self.outcomes.insert(
+                        Control::ConnectHarness,
+                        Outcome::Failed("Paste the token `claude setup-token` prints.".into()),
+                    );
+                    cx.notify();
+                    return;
+                }
+                ConnectAuth::Token {
+                    token: Secret::new(token),
+                }
+            }
         };
         let client = self.client(cx);
         self.outcomes
@@ -212,8 +243,9 @@ impl SettingsView {
                 this.open_menu = open.then_some(OpenMenu::ConnectAuth);
                 cx.notify();
             }),
-            [AuthKind::Login, AuthKind::ApiKey]
-                .into_iter()
+            AuthKind::offered(form.provider)
+                .iter()
+                .copied()
                 .enumerate()
                 .map(|(i, a)| {
                     ui::dropdown_option(
@@ -260,6 +292,15 @@ impl SettingsView {
                 )),
                 ui::input_box("connect-api-key".into(), Some(220.), form.api_key.clone()),
             ),
+            AuthKind::Token => ui::row(
+                "connect-token-help",
+                "Token",
+                Some(SharedString::from(
+                    "Run `claude setup-token` in a terminal and paste what it prints. Agents run on \
+                     your subscription and never see the token, which is stored in x100's vault.",
+                )),
+                ui::input_box("connect-token".into(), Some(220.), form.token.clone()),
+            ),
         };
         let rows = vec![
             ui::row(
@@ -275,7 +316,7 @@ impl SettingsView {
                 "connect-auth-help",
                 "Auth method",
                 Some(SharedString::from(
-                    "Use a local subscription login directory or an API key in the vault.",
+                    "Use a local subscription login directory, or an API key or a Claude Code token in the vault.",
                 )),
                 auth_menu,
             )

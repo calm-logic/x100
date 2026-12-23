@@ -24,8 +24,8 @@ use x100_core::time::Clock;
 use super::{TOOLS_SERVER, effort_flag, models};
 use crate::handle::ConnectionHandle;
 use crate::harness::{
-    CommandLine, ConnectionSpec, DEFAULT_INHERITED_ENV, Harness, Permissions, StartError,
-    check_offered, url_host,
+    ApiKey, CommandLine, ConnectionSpec, DEFAULT_INHERITED_ENV, Harness, LoginPlace, Permissions,
+    StartError, check_offered, url_host,
 };
 use crate::supervisor::{self, Launch};
 use crate::terminal::{Size, pty};
@@ -60,6 +60,8 @@ const LOGIN_HOSTS: &[&str] = &[
     "claude.ai",
 ];
 
+const TOKEN_ENV: &str = "CLAUDE_CODE_OAUTH_TOKEN";
+
 const CODE_MODE_ENV: (&str, &str) = ("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE", "1");
 
 const CODE_MODE_CONSENT: &[&str] = &[
@@ -73,6 +75,7 @@ const PERMISSION_WAIT_SECS: u64 = 24 * 60 * 60;
 pub struct ClaudeTerminalConfig {
     pub program: PathBuf,
     pub base_url: Option<String>,
+    pub token: bool,
     pub inherit_env: Vec<String>,
     pub max_retries: u32,
     pub models: Vec<ModelOffer>,
@@ -90,6 +93,7 @@ impl ClaudeTerminalConfig {
         Self {
             program: PathBuf::from("claude"),
             base_url: None,
+            token: false,
             inherit_env: DEFAULT_INHERITED_ENV
                 .iter()
                 .map(|s| (*s).to_owned())
@@ -109,6 +113,21 @@ pub struct ClaudeTerminal {
 impl ClaudeTerminal {
     pub fn new(config: ClaudeTerminalConfig, clock: Arc<dyn Clock>) -> Self {
         Self { config, clock }
+    }
+
+    fn login_place(&self, spec: &ConnectionSpec) -> Result<LoginPlace, StartError> {
+        if !self.config.token {
+            return spec.login.clone().ok_or(StartError::NoLogin);
+        }
+        if !spec.env.iter().any(|(k, _)| k == TOKEN_ENV) {
+            return Err(StartError::NoLogin);
+        }
+        let own = spec
+            .session_dir
+            .clone()
+            .unwrap_or_else(|| spec.state.join("claude-config"));
+        std::fs::create_dir_all(&own).map_err(StartError::Prepare)?;
+        Ok(LoginPlace::same(own))
     }
 
     async fn version(
@@ -292,13 +311,30 @@ impl Harness for ClaudeTerminal {
     }
 
     fn login_hosts(&self) -> Vec<String> {
+        if self.config.token {
+            return Vec::new();
+        }
         let mut hosts: Vec<String> = LOGIN_HOSTS.iter().map(|h| (*h).to_owned()).collect();
         hosts.extend(self.config.base_url.as_deref().and_then(url_host));
         hosts
     }
 
     fn login_files(&self) -> &'static [&'static str] {
-        LOGIN_FILES
+        if self.config.token { &[] } else { LOGIN_FILES }
+    }
+
+    fn api_key(&self) -> Option<ApiKey> {
+        if !self.config.token {
+            return None;
+        }
+        let host = match &self.config.base_url {
+            Some(url) => url_host(url)?,
+            None => super::API_HOST.to_owned(),
+        };
+        Some(ApiKey {
+            env: TOKEN_ENV.into(),
+            host,
+        })
     }
 
     fn telemetry(&self) -> &'static [(&'static str, &'static str, &'static str)] {
@@ -307,7 +343,7 @@ impl Harness for ClaudeTerminal {
 
     async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
-        let login = spec.login.clone().ok_or(StartError::NoLogin)?;
+        let login = self.login_place(&spec)?;
         let offer = self
             .config
             .models

@@ -5,6 +5,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Claude Code runs on a token its agents never hold (2026-12-23, #57 step 5).** A third kind of account beside a login
+  directory and an API key: the builder pastes what `claude setup-token` prints, and the proxy puts it in the agent's
+  requests in place of a reference. In a sandbox on macOS it is the only way to run Claude Code on a subscription, since
+  the login is in the Keychain. A new stored shape, `HarnessAuth::Token`, with the stored-log fixture `accounts`. Checked
+  by `x100d/tests/claude_token.rs`, which runs the installed Claude Code through the daemon's proxy: the provider sees
+  the token, a command the agent runs finds neither it nor the reference in its environment, no file in the test's folder holds the token, and after a 401
+  a replaced token is used. Not checked: a real token, how its usage limits show, and Claude Code in the Seatbelt
+  sandbox through the daemon, which cannot choose that sandbox yet.
 - **Claude connections compact within a long turn (2026-12-20).** `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is 200,000 for both
   Claude harnesses (`x100-harness` `AUTOCOMPACT_WINDOW`), so a turn compacts near 150k tokens on models with a larger
   window too. Checked by `claude_in_a_terminal_compacts_within_a_long_turn`, which runs the installed Claude Code

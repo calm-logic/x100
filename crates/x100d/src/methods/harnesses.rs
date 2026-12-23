@@ -9,6 +9,7 @@ use x100_core::party::Actor;
 use x100_core::settings::{DaemonSetting, DaemonSettings};
 use x100_proto::{
     ConnectAuth, ConnectHarness, DisconnectHarness, Done, ErrorCode, HarnessConnected, RpcError,
+    Secret,
 };
 use x100_store::DaemonLog;
 use x100_vault::{SecretValue, Vault};
@@ -57,7 +58,6 @@ pub async fn connect(hub: &Hub, p: ConnectHarness) -> Result<HarnessConnected, R
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
     let id = x100_orch::new_id(&*hub.clock, HarnessId::new);
-    let (vault, log, clock) = (hub.vault.clone(), hub.log.clone(), hub.clock.clone());
     match p.auth {
         ConnectAuth::Login { dir } => {
             let trimmed = dir.trim();
@@ -85,6 +85,7 @@ pub async fn connect(hub: &Hub, p: ConnectHarness) -> Result<HarnessConnected, R
                 label,
                 auth: HarnessAuth::Login(login.clone()),
             };
+            let log = hub.log.clone();
             blocking(move || {
                 let mut accounts = log.with_state(|d| d.settings().accounts.clone());
                 let dup = accounts.iter().any(|a| {
@@ -108,53 +109,102 @@ pub async fn connect(hub: &Hub, p: ConnectHarness) -> Result<HarnessConnected, R
             .await?;
         }
         ConnectAuth::ApiKey { key } => {
-            let cred_name = match &label {
-                Some(l) => format!("{} ({l}) key", p.provider.name()),
-                None => format!("{} API key", p.provider.name()),
-            };
-            let credential = Credential {
-                reference: x100_orch::new_id(&*clock, CredentialRef::new),
-                name: cred_name,
-                scope: CredentialScope {
-                    hosts: BTreeSet::from([p.provider.api_host().to_owned()]),
-                    commands: BTreeSet::new(),
-                    projects: Projects::All,
-                },
-                vault: x100_core::credential::VaultScope::Global,
-            };
-            let reference = credential.reference;
-            let value = SecretValue::from(key.expose());
-            let account = HarnessAccount {
+            keep(
+                hub,
                 id,
-                provider: p.provider,
+                p.provider,
                 label,
-                auth: HarnessAuth::ApiKey(reference),
-            };
-            blocking(move || {
-                let mut accounts = log.with_state(|d| d.settings().accounts.clone());
-                vault.add(credential.clone(), value).map_err(vault_error)?;
-                let undo = |e: x100_store::Error| {
-                    let _ = vault.remove(reference);
-                    store_error(&e)
-                };
-                log.append(Actor::Builder, DaemonEvent::CredentialAdded(credential))
-                    .map_err(undo)?;
-                accounts.push(account);
-                if let Err(e) = log.append(
-                    Actor::Builder,
-                    DaemonEvent::SettingChanged(DaemonSetting::HarnessAccounts(accounts)),
-                ) {
-                    forget(&vault, &log, reference);
-                    return Err(store_error(&e));
-                }
-                Ok(())
-            })
+                key,
+                "API key",
+                HarnessAuth::ApiKey,
+            )
+            .await?;
+        }
+        ConnectAuth::Token { token } => {
+            if p.provider != HarnessProvider::ClaudeCode {
+                return Err(RpcError::new(
+                    ErrorCode::Rejected,
+                    format!(
+                        "{} does not run on a token: use a login directory or an API key",
+                        p.provider.name()
+                    ),
+                ));
+            }
+            let whole: String = token.expose().split_whitespace().collect();
+            if whole.is_empty() {
+                return Err(RpcError::new(
+                    ErrorCode::Rejected,
+                    "give the token that `claude setup-token` prints",
+                ));
+            }
+            keep(
+                hub,
+                id,
+                p.provider,
+                label,
+                Secret::new(whole),
+                "token",
+                HarnessAuth::Token,
+            )
             .await?;
         }
     }
     daemon::rediscover(hub).await?;
     hub.orch.reconsider();
     Ok(HarnessConnected { harness: id })
+}
+
+async fn keep(
+    hub: &Hub,
+    id: HarnessId,
+    provider: HarnessProvider,
+    label: Option<String>,
+    secret: Secret,
+    what: &str,
+    auth: fn(CredentialRef) -> HarnessAuth,
+) -> Result<(), RpcError> {
+    let (vault, log) = (hub.vault.clone(), hub.log.clone());
+    let credential = Credential {
+        reference: x100_orch::new_id(&*hub.clock, CredentialRef::new),
+        name: match &label {
+            Some(l) => format!("{} ({l}) {what}", provider.name()),
+            None => format!("{} {what}", provider.name()),
+        },
+        scope: CredentialScope {
+            hosts: BTreeSet::from([provider.api_host().to_owned()]),
+            commands: BTreeSet::new(),
+            projects: Projects::All,
+        },
+        vault: x100_core::credential::VaultScope::Global,
+    };
+    let reference = credential.reference;
+    let value = SecretValue::from(secret.expose());
+    let account = HarnessAccount {
+        id,
+        provider,
+        label,
+        auth: auth(reference),
+    };
+    blocking(move || {
+        let mut accounts = log.with_state(|d| d.settings().accounts.clone());
+        vault.add(credential.clone(), value).map_err(vault_error)?;
+        let undo = |e: x100_store::Error| {
+            let _ = vault.remove(reference);
+            store_error(&e)
+        };
+        log.append(Actor::Builder, DaemonEvent::CredentialAdded(credential))
+            .map_err(undo)?;
+        accounts.push(account);
+        if let Err(e) = log.append(
+            Actor::Builder,
+            DaemonEvent::SettingChanged(DaemonSetting::HarnessAccounts(accounts)),
+        ) {
+            forget(&vault, &log, reference);
+            return Err(store_error(&e));
+        }
+        Ok(())
+    })
+    .await
 }
 
 pub async fn disconnect(hub: &Hub, p: DisconnectHarness) -> Result<Done, RpcError> {
@@ -173,7 +223,7 @@ pub async fn disconnect(hub: &Hub, p: DisconnectHarness) -> Result<Done, RpcErro
             DaemonEvent::SettingChanged(DaemonSetting::HarnessAccounts(accounts)),
         )
         .map_err(|e| store_error(&e))?;
-        if let HarnessAuth::ApiKey(cred) = removed.auth {
+        if let Some(cred) = removed.auth.credential() {
             forget(&vault, &log, cred);
         }
         Ok(())
@@ -214,7 +264,7 @@ pub(crate) fn without(
     let kept: Vec<_> = settings
         .accounts
         .iter()
-        .filter(|a| !matches!(a.auth, HarnessAuth::ApiKey(c) if c == credential))
+        .filter(|a| a.auth.credential() != Some(credential))
         .cloned()
         .collect();
     (kept.len() < before).then_some(DaemonSetting::HarnessAccounts(kept))

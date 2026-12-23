@@ -66,6 +66,16 @@ impl HarnessProvider {
 pub enum HarnessAuth {
     Login(Login),
     ApiKey(CredentialRef),
+    Token(CredentialRef),
+}
+
+impl HarnessAuth {
+    pub fn credential(&self) -> Option<CredentialRef> {
+        match self {
+            HarnessAuth::Login(_) => None,
+            HarnessAuth::ApiKey(c) | HarnessAuth::Token(c) => Some(*c),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -195,6 +205,10 @@ pub struct Harness {
 impl Harness {
     pub fn is_codex_login(&self) -> bool {
         self.kind == HarnessKind::CodexTerminal && self.login.is_some() && self.credential.is_none()
+    }
+
+    pub fn is_on_token(&self) -> bool {
+        self.kind == HarnessKind::ClaudeCodeTerminal && self.credential.is_some()
     }
 
     pub fn is_configured(&self) -> bool {

@@ -1,0 +1,99 @@
+mod common;
+
+use common::*;
+use x100_client::Client;
+use x100_core::harness::{HarnessAuth, HarnessProvider};
+use x100_core::id::HarnessId;
+use x100_proto::{ConnectAuth, ErrorCode, Secret};
+
+const KEY: &str = "x100-dummy-provider-key-7c1d";
+const TOKEN: &str = "x100-dummy-setup-token-5b2e";
+
+async fn connect(client: &Client, label: &str, auth: ConnectAuth) -> HarnessId {
+    client
+        .connect_harness(HarnessProvider::ClaudeCode, Some(label.into()), auth)
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn accounts_of_every_kind_read_the_same_after_a_restart() {
+    let env = Env::new();
+    let mut daemon = env.spawn();
+    let client = env.client().await;
+    any_host::on_any_host(&client).await;
+    let login = env.dir.path().join("claude-work");
+    std::fs::create_dir(&login).unwrap();
+    let dir = login.display().to_string();
+    let on_login = connect(&client, "Login", ConnectAuth::Login { dir }).await;
+    let key = Secret::new(KEY);
+    let on_key = connect(&client, "Key", ConnectAuth::ApiKey { key }).await;
+    let token = Secret::new(format!("{}\n  {}\n", &TOKEN[..9], &TOKEN[9..]));
+    let on_token = connect(&client, "Token", ConnectAuth::Token { token }).await;
+
+    let other = client
+        .connect_harness(
+            HarnessProvider::Codex,
+            None,
+            ConnectAuth::Token {
+                token: Secret::new(TOKEN),
+            },
+        )
+        .await;
+    assert!(
+        matches!(&other, Err(x100_client::ClientError::Rpc(e)) if e.code == ErrorCode::Rejected),
+        "{other:?}"
+    );
+
+    let before = client.state().daemon;
+    let kinds: Vec<_> = before
+        .settings()
+        .accounts
+        .iter()
+        .map(|a| (a.id, a.auth.clone()))
+        .collect();
+    let bound = |id| before.harness(id).unwrap().credential;
+    let (key, token) = (bound(on_key).unwrap(), bound(on_token).unwrap());
+    assert_eq!(bound(on_login), None);
+    assert_eq!(
+        kinds[1..],
+        [
+            (on_key, HarnessAuth::ApiKey(key)),
+            (on_token, HarnessAuth::Token(token)),
+        ]
+    );
+    assert!(matches!(&kinds[0], (id, HarnessAuth::Login(_)) if *id == on_login));
+    let harness = before.harness(on_token).unwrap();
+    assert!(harness.is_on_token() && harness.login.is_none());
+    let kept = before
+        .credentials()
+        .find(|c| c.credential.reference == token)
+        .unwrap();
+    assert_eq!(
+        kept.credential.scope.hosts,
+        ["api.anthropic.com".to_owned()].into()
+    );
+    assert!(kept.credential.scope.commands.is_empty());
+    let shown = format!("{before:?}");
+    assert!(!shown.contains(KEY) && !shown.contains(TOKEN));
+
+    drop(client);
+    daemon.terminate();
+    let _daemon = env.spawn();
+    let client = env.client().await;
+    let after = client.state().daemon;
+    assert_eq!(after.settings().accounts, before.settings().accounts);
+    assert_eq!(after.harness(on_token), before.harness(on_token));
+
+    client.disconnect_harness(on_token).await.unwrap();
+    client
+        .wait_for(WAIT, |s| {
+            let gone = s
+                .daemon
+                .credentials()
+                .all(|c| c.credential.reference != token);
+            (gone && s.daemon.settings().accounts.len() == 2).then_some(())
+        })
+        .await
+        .expect("a token leaves the vault with its account");
+}
