@@ -79,6 +79,7 @@ pub enum SettingChange {
     ReflectEvery(ReflectEvery),
     Effort(EffortRange),
     MergeReview(Option<bool>),
+    AgentsReview(crate::review::AgentsReview),
     Check(Option<CheckCommand>),
     Sandbox(SandboxSetup),
     AfterMerge(Option<AfterMerge>),

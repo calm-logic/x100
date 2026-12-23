@@ -21,6 +21,13 @@ fn review(page: &mut Page, s: &x100_core::project::Settings) {
         ]),
         Target::Setting(Setting::MergeReview),
     );
+    page.row(
+        spans(vec![
+            span(cell("  Agents review", 32), Default::default()),
+            span(words::agents_review(s.review.agents), BOLD),
+        ]),
+        Target::Setting(Setting::AgentsReview),
+    );
     let check = match &s.review.check {
         Some(c) => format!(
             "{} (stopped after {}{})",

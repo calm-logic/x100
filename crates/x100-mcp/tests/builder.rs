@@ -824,6 +824,26 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     let settings = call(&mcp, "settings", json!({ "project": project })).await;
     assert!(settings.contains("Fernleaf · folder"), "{settings}");
     assert!(!settings.contains("The team waits"), "{settings}");
+    assert!(
+        settings.contains("Agents review: Every part  change {\"agents_review\": \"every_part\"}"),
+        "{settings}"
+    );
+    let finished = call(
+        &mcp,
+        "change_setting",
+        json!({ "change": { "agents_review": "finished_work" } }),
+    )
+    .await;
+    assert!(
+        finished.contains("Agents review: The finished work"),
+        "{finished}"
+    );
+    call(
+        &mcp,
+        "change_setting",
+        json!({ "change": { "agents_review": "every_part" } }),
+    )
+    .await;
     call(
         &mcp,
         "change_setting",

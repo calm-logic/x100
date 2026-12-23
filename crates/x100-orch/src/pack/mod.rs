@@ -201,10 +201,11 @@ fn calls_section(calls: &[history::Call], max: usize) -> String {
     }
 }
 
-pub(crate) fn workflow(purpose: RunPurpose, lead: bool, specs: bool) -> String {
+pub(crate) fn workflow(state: &ProjectState, purpose: RunPurpose, lead: bool) -> String {
+    let specs = state.specs_on();
     match purpose {
         RunPurpose::Review => guide::review_guide(specs),
-        RunPurpose::Work | RunPurpose::Lead => guide::guide(lead, specs),
+        RunPurpose::Work | RunPurpose::Lead => guide::guide(lead, specs, state.agents_review()),
     }
 }
 
@@ -626,14 +627,14 @@ fn reviews(state: &ProjectState, agent: AgentId) -> String {
     let looked = !state.owes_a_look(agent, t.task.id);
     format!(
         "{opening}\n\n{}{}\n",
-        guide::final_review(looked, t.last_note.is_some()),
+        guide::final_review(looked, t.last_note.is_some(), state.agents_review()),
         builders_words(state, t)
     )
 }
 
 pub(crate) fn second_half(state: &ProjectState, task: TaskId) -> Option<String> {
     let t = state.task(task)?;
-    Some(guide::use_it(t.last_note.is_some()))
+    Some(guide::use_it(t.last_note.is_some(), state.agents_review()))
 }
 
 fn builders_words(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> String {

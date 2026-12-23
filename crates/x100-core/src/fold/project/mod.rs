@@ -354,6 +354,7 @@ impl ProjectState {
             P::SettingChanged(
                 SettingChange::Effort(_)
                 | SettingChange::MergeReview(_)
+                | SettingChange::AgentsReview(_)
                 | SettingChange::Check(_)
                 | SettingChange::Sandbox(_)
                 | SettingChange::AfterMerge(_)
@@ -741,6 +742,7 @@ impl ProjectState {
             SettingChange::ReflectEvery(every) => settings.reflection.every = *every,
             SettingChange::Effort(range) => settings.effort = *range,
             SettingChange::MergeReview(review) => settings.review.merges = *review,
+            SettingChange::AgentsReview(agents) => settings.review.agents = *agents,
             SettingChange::Check(check) => settings.review.check = check.clone(),
             SettingChange::Sandbox(setup) => settings.sandbox = setup.clone(),
             SettingChange::AfterMerge(command) => {

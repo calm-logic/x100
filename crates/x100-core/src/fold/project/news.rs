@@ -386,6 +386,7 @@ impl ProjectState {
                 InboxItem::Task { task }
                 | InboxItem::Report { task }
                 | InboxItem::Reviewed { task, .. }
+                | InboxItem::Landed { task }
                 | InboxItem::Raised { task }
                 | InboxItem::LookAgain { task, .. }
                 | InboxItem::Stopped { task }
