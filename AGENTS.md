@@ -40,11 +40,16 @@ cargo fmt --check
 
 `scripts/check.sh` runs all four in a sandbox, where `scripts/test.sh nested` leaves out the tests named in
 `scripts/host-only.filter`. Those need the machine itself, and `scripts/test.sh host` runs exactly them. An agent
-inside x100 runs the tests of the crates it changed, as `cargo build --workspace` and then
-`scripts/test.sh nested -p <crate>`, in the foreground, and leaves the whole run to the project's check. x100 runs that check on every merge and lands
+inside x100 runs `scripts/time-stage.sh build cargo build --workspace` and then
+`scripts/time-stage.sh nested-test scripts/test.sh nested -p <crate>` for each crate it changed, in the
+foreground. When a shorter target path is needed, export the same `CARGO_TARGET_DIR` before both commands.
+The agent leaves the whole run to the project's check. x100 runs that check on every merge and lands
 nothing that fails it, so neither a worker nor a reviewer runs `scripts/check.sh` or asks for it. Some
 tests start the workspace's other programs, which the build makes. In a sandbox with a long folder path the script
 builds in `$HOME/target`, where the tests' socket paths fit.
+
+The `x100 timing` lines give wall seconds for each invoked stage, including time waiting for Cargo.
+The lines are in the command output and the merge check's attached log.
 
 Install the pinned runner with `cargo install cargo-nextest --locked --version 0.9.152`.
 `scripts/test.sh` runs `cargo test --workspace --doc` and then

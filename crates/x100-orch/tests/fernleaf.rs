@@ -15,6 +15,7 @@ use x100_core::party::Party;
 use x100_core::run::{EndReason, LeaseEvent, LeaseState, RetireReason};
 use x100_core::spec::SpecLink;
 use x100_core::task::{Opening, Outcome, Phase, TaskState};
+use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
 
 const SCRIPT: &str = include_str!("scripts/fernleaf.toml");
@@ -51,12 +52,9 @@ async fn run() -> World {
         .expect("the answer is sent");
     w.settle().await;
 
-    w.clock_to(START + HOUR).await;
-    w.settle().await;
-    w.clock_to(START + 2 * HOUR).await;
-    w.settle().await;
-    w.clock_to(START + 2 * HOUR + DAY).await;
-    w.settle().await;
+    advance_clock(&w, START + HOUR).await;
+    advance_clock(&w, START + 2 * HOUR).await;
+    advance_clock(&w, START + 2 * HOUR + DAY).await;
     let smoke = w
         .state()
         .jobs()
@@ -69,6 +67,18 @@ async fn run() -> World {
         .expect("the builder cancels it");
     w.settle().await;
     w
+}
+
+async fn advance_clock(w: &World, at: Timestamp) {
+    tokio::time::timeout(WAIT, async {
+        while w.orch.turns_in_flight().await != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the project loop applies the turn-end notices before the clock advances");
+    w.clock_to(at).await;
+    w.settle().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
