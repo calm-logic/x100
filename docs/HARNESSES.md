@@ -298,7 +298,10 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   a subscriber. 2.1.332's writer, read from its code, falls back to writing the file in place when the rename
   fails with `EBUSY`, `EXDEV`, `EPERM` or `EEXIST`, so the file bound alone over a mount point still takes a
   refresh. It locks `.oauth_refresh.lock` inside the config directory and `<config directory>.lock` beside it,
-  each a directory it makes and removes.
+  each a directory it makes and removes. Claude Code finds the Keychain through its home folder. A connection has a home
+  of its own, so on macOS that home links to the `Library/Keychains` beside the login folder, and without the link it
+  says it is not logged in (measured with 2.1.353). That serves a connection run without a sandbox. A sandboxed one cannot
+  use the Keychain (#57).
 - **Terminal.** Alternate screen, mouse and focus reporting, bracketed paste. It queries the terminal (device
   attributes, version, keyboard) and expects answers.
 - **Claude Code's title request (2.1.337).** After a session's first prompt Claude Code asks the model for a
