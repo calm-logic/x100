@@ -669,7 +669,19 @@ impl World {
     }
 
     pub async fn settle(&self) {
-        self.until("everything settles", quiet).await;
+        let started = std::time::Instant::now();
+        loop {
+            self.until("everything settles", quiet).await;
+            if self.orch.turns_in_flight().await == 0 && self.store.log.with_state(quiet) {
+                return;
+            }
+            assert!(
+                started.elapsed() <= WAIT,
+                "timed out waiting until turn notices settle\n{}",
+                self.summary()
+            );
+            tokio::task::yield_now().await;
+        }
     }
 
     pub async fn leases_done(&self) {

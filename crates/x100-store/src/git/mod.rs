@@ -7,11 +7,13 @@ mod review;
 mod snapshot;
 mod stage;
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, RunId};
@@ -24,6 +26,32 @@ pub use branch::MergeOutcome;
 pub use private::{Layout, Private, Synced};
 pub use review::{CredentialFiles, DiffPage, Landed, Prepared};
 pub use snapshot::{Change, ChangeKind, Diff, Undone};
+
+pub(super) type PathLocks = Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>;
+
+static WORKTREE_LOCKS: LazyLock<PathLocks> = LazyLock::new(Default::default);
+
+pub(super) fn path_lock(locks: &PathLocks, path: &Path) -> Arc<Mutex<()>> {
+    let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let mut map = locks.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(map.entry(key).or_default())
+}
+
+fn common_git_dir(project: &Path) -> PathBuf {
+    let dot_git = project.join(".git");
+    let admin = match fs::read_to_string(&dot_git) {
+        Ok(text) => match text.trim().strip_prefix("gitdir:") {
+            Some(raw) => project.join(raw.trim()),
+            None => return project.to_path_buf(),
+        },
+        Err(_) if dot_git.is_dir() => dot_git,
+        Err(_) => return project.to_path_buf(),
+    };
+    match fs::read_to_string(admin.join("commondir")) {
+        Ok(rel) => admin.join(rel.trim()),
+        Err(_) => admin,
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Git {
@@ -60,6 +88,12 @@ impl Git {
         Self {
             project: project.into(),
         }
+    }
+
+    pub(super) fn locking_worktrees<T>(&self, f: impl FnOnce() -> T) -> T {
+        let lock = path_lock(&WORKTREE_LOCKS, &common_git_dir(&self.project));
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        f()
     }
 
     pub fn project_dir(&self) -> &Path {

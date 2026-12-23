@@ -1475,9 +1475,12 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
     .await;
     let project = id_in(&created, "Created project", "prj_");
     wait_for(&mcp, "inbox", "The project lead asks: Blue or green?").await;
-    call(&mcp, "pause", json!({ "project": project })).await;
-    let listed = call(&mcp, "projects", json!({})).await;
-    assert!(listed.contains("paused"), "{listed}");
+    for (tool, paused) in [("pause", true), ("resume", false), ("pause", true)] {
+        call(&mcp, tool, json!({ "project": project })).await;
+        let listed = call(&mcp, "projects", json!({})).await;
+        assert!(listed.contains(&project), "{listed}");
+        assert_eq!(listed.contains(" · paused · "), paused, "{listed}");
+    }
 
     daemon.stop();
     for tool in ["projects", "inbox"] {
@@ -1521,10 +1524,10 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
     let mut options = Options::new(daemon.socket(), "test");
     options.startup_timeout = WAIT;
     let other = Client::connect(options).await.expect("the daemon is back");
+    let id = project.parse().unwrap();
+    assert!(other.project(id).unwrap().is_paused());
     other
-        .request(x100_proto::ResumeProject {
-            project: project.parse().unwrap(),
-        })
+        .request(x100_proto::ResumeProject { project: id })
         .await
         .expect("resumed");
     let deadline = Instant::now() + WAIT;
