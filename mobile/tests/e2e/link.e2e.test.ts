@@ -34,7 +34,7 @@ function sessionFor(endpoint: Endpoint, device: TestDevice): { session: LinkSess
   let snapshot: LinkSnapshot | null = null;
   const session = new LinkSession(endpoint, {
     connect: (target) => connect(target, { dial: nodeTlsDialer, random }),
-    sign: async (challenge) => device.sign(challenge),
+    sign: async (message) => device.sign(message),
     publicKey: device.publicKey,
     now: Date.now,
     later: (run, ms) => {

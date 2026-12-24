@@ -707,7 +707,7 @@ mod installer {
                 &self.install.bin,
                 &self.env.data,
                 &state,
-                3,
+                10,
             ))
             .await
         }
@@ -1034,6 +1034,81 @@ mod installer {
         assert!(world.installed() == old);
         assert!(running(world.daemon.pid()));
         world.still_whole().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_daemon_that_is_starting_gets_longer_than_one_that_hangs() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.py");
+        let check = r#"
+import importlib.util, pathlib, socket, sys, types
+
+spec = importlib.util.spec_from_file_location("install", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+root = pathlib.Path(sys.argv[2])
+(root / "before").mkdir()
+(root / "before/arguments.json").write_text("[]")
+
+daemon = mod.Daemon(root)
+daemon.holder = lambda: 7
+assert daemon.starting(), "no socket yet"
+with socket.socket(socket.AF_UNIX) as listener:
+    listener.bind(str(daemon.socket))
+    listener.listen()
+    assert not daemon.starting(), "it listens"
+assert daemon.starting(), "the socket is an ended daemon's"
+daemon.holder = lambda: None
+assert not daemon.starting(), "no daemon holds the data"
+
+opts = types.SimpleNamespace(
+    programs=root, data=root, state=root, windows=False, wait=10_000, silence=90, host_tests=False
+)
+
+def waits(starts_for, answers_at, earlier=(0, 0)):
+    now = [1000.0]
+    mod.time.monotonic = lambda: now[0]
+    mod.time.sleep = lambda seconds: now.__setitem__(0, now[0] + seconds)
+    since = lambda: now[0] - 1000.0
+    earlier_answers = lambda: earlier[0] <= since() < earlier[1]
+    inst = mod.Installer(opts)
+    inst.daemon = types.SimpleNamespace(
+        pid=lambda: 7,
+        holder=lambda: 7,
+        runs=lambda program: since() >= answers_at,
+        answers=lambda: set() if since() >= answers_at or earlier_answers() else None,
+        starting=lambda: since() < starts_for and not earlier_answers(),
+    )
+    try:
+        inst._until_it_runs(root / "before")
+        return None
+    except mod.Refused as refused:
+        return round(since()), str(refused)
+
+assert waits(400, 400) is None
+assert waits(400, 480) is None
+assert waits(0, 80) is None
+assert waits(630, 630, earlier=(10, 610)) is None, "the earlier daemon was starting too"
+hung, said = waits(0, 5000)
+assert 90 <= hung <= 92 and "answered" in said, (hung, said)
+hung, said = waits(400, 5000)
+assert 490 <= hung <= 492 and "answered" in said, (hung, said)
+hung, said = waits(5000, 5000)
+assert 450 <= hung <= 452 and "still starting" in said, (hung, said)
+"#;
+        let output = tokio::process::Command::new("python3")
+            .args(["-c", check])
+            .arg(script)
+            .arg(dir.path())
+            .output()
+            .await
+            .expect("python3 runs");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -306,7 +306,7 @@ describe('gateway client: notifications, sizes and close', () => {
     assert.deepEqual(client.status, { state: 'auth_failed', reason: 'refused by gateway' });
   });
 
-  it('signs the gateway challenge and stays connected when the proof is accepted', async () => {
+  it('signs the pinned certificate with the challenge and stays connected when the proof is accepted', async () => {
     const gateway = new FakeGateway();
     const proofs: unknown[] = [];
     gateway.onRequest = (request) => {
@@ -318,8 +318,14 @@ describe('gateway client: notifications, sizes and close', () => {
       respond(gateway, request.id, {});
     };
     const client = await open(gateway);
-    await client.signIn(Uint8Array.of(1, 2, 3), async (challenge) => Uint8Array.from(challenge).reverse());
-    assert.deepEqual(proofs, [{ key: 'AQID', signature: 'ZWduZWxsYWhj' }]);
+    const signed: Uint8Array[] = [];
+    await client.signIn(Uint8Array.of(1, 2, 3), async (message) => {
+      signed.push(message);
+      return Uint8Array.of(9);
+    });
+    const certificate = [0xab, ...Array<number>(30).fill(0xcd), 0xef];
+    assert.deepEqual(signed, [Uint8Array.of(...encoder.encode('x100 gateway sign-in\n'), ...certificate, ...encoder.encode('challenge'))]);
+    assert.deepEqual(proofs, [{ key: 'AQID', signature: 'CQ==' }]);
     assert.deepEqual(client.status, { state: 'connected' });
   });
 });

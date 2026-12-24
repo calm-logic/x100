@@ -4,6 +4,7 @@ mod contain;
 mod defaults;
 mod discover;
 mod error;
+mod gateway;
 mod hub;
 mod inherited;
 mod methods;
@@ -275,14 +276,14 @@ impl Daemon {
         hub.keep(tokio::spawn(recheck_sandbox(Arc::clone(&hub))));
         hub.keep(tokio::spawn(upgrade::watch(Arc::clone(&hub))));
 
+        if let Some(from) = config.upgraded_from.clone() {
+            upgrade::started(&hub, from).await;
+        }
         let socket = config.socket_path();
         let _ = std::fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket)?;
         let pid_file = config.data_dir.join("x100d.pid");
         std::fs::write(&pid_file, std::process::id().to_string())?;
-        if let Some(from) = config.upgraded_from.clone() {
-            upgrade::started(&hub, from).await;
-        }
         Ok(Daemon {
             hub,
             tools,
@@ -314,6 +315,7 @@ impl Daemon {
     }
 
     pub async fn run(self) -> Ended {
+        gateway::apply(&self.hub).await;
         let mut conns = JoinSet::new();
         let mut stop = self.stop.subscribe();
         loop {
@@ -330,10 +332,10 @@ impl Daemon {
             }
         }
         drop(self.listener);
-        let _ = tokio::time::timeout(Duration::from_secs(3), async {
+        let local = tokio::time::timeout(Duration::from_secs(3), async {
             while conns.join_next().await.is_some() {}
-        })
-        .await;
+        });
+        let _ = tokio::join!(local, gateway::stop(&self.hub));
         conns.abort_all();
         self.hub.orch.shutdown().await;
         self.tools.stop().await;

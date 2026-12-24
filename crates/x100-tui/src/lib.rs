@@ -10,6 +10,7 @@ pub mod daemon_settings;
 pub mod draft;
 mod draw;
 pub mod files;
+mod gateway;
 pub mod input;
 pub mod integrations;
 mod keys;

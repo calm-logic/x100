@@ -2,6 +2,7 @@ import { base64 } from '@scure/base';
 import type { Endpoint, GatewayClient, Status } from '../../src/gateway/client';
 import { GatewayError } from '../../src/gateway/errors';
 import { REFUSED_CODE, type Project } from '../../src/gateway/protocol';
+import { signInMessage } from '../../src/gateway/signIn';
 import { FIXTURE_PROJECTS } from '../standin-gateway/fixtures';
 import { previewParam } from './query';
 
@@ -22,6 +23,7 @@ class PreviewClient implements GatewayClient {
   private readonly listeners = new Set<(status: Status) => void>();
 
   constructor(
+    private readonly fingerprint256: string,
     private readonly exchange: Exchange,
     private readonly closeTransport: () => void,
   ) {}
@@ -45,10 +47,10 @@ class PreviewClient implements GatewayClient {
     return this.exchange(method, params);
   }
 
-  async signIn(publicKey: Uint8Array, sign: (challenge: Uint8Array) => Promise<Uint8Array>): Promise<void> {
+  async signIn(publicKey: Uint8Array, sign: (message: Uint8Array) => Promise<Uint8Array>): Promise<void> {
     const key = base64.encode(publicKey);
     const issued = (await this.call('auth.challenge', { key })) as { challenge: string };
-    const signature = await sign(base64.decode(issued.challenge));
+    const signature = await sign(signInMessage(this.fingerprint256, base64.decode(issued.challenge)));
     try {
       await this.call('auth.prove', { key, signature: base64.encode(signature) });
     } catch (error) {
@@ -111,8 +113,8 @@ function previewProjects(variant: string): Project[] {
 const FLAP_DROP_MS = 2000;
 let flapConnects = 0;
 
-function simulated(net: string, variant: string): PreviewClient {
-  const client: PreviewClient = new PreviewClient(async (method) => {
+function simulated(fingerprint256: string, net: string, variant: string): PreviewClient {
+  const client: PreviewClient = new PreviewClient(fingerprint256, async (method) => {
     await delay(STEP_MS);
     if (method === 'pair.redeem' && net === 'refused') {
       throw refusal();
@@ -159,7 +161,7 @@ function liveConnect(endpoint: Endpoint): Promise<GatewayClient> {
         pending.set(id, { resolve: done, reject: fail });
         socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
       });
-    const client = new PreviewClient(exchange, () => socket.close());
+    const client = new PreviewClient(endpoint.fingerprint256, exchange, () => socket.close());
     socket.onerror = () => reject(new GatewayError('transport', 'connection failed'));
     socket.onopen = () => resolve(client);
     socket.onclose = () => {
@@ -200,5 +202,5 @@ export async function connectGateway(endpoint: Endpoint): Promise<GatewayClient>
     }
     flapConnects++;
   }
-  return simulated(net, previewParam('list', 'fixture'));
+  return simulated(endpoint.fingerprint256, net, previewParam('list', 'fixture'));
 }

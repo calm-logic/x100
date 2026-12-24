@@ -415,6 +415,7 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
             "connect or disconnect an integration with integrations.connect_homebox, \
              .connect_github, .connect_gitlab or .disconnect",
         ),
+        DaemonSetting::Gateway(_) => Some("the gateway is set with gateway.set"),
         DaemonSetting::HarnessAccounts(_) => {
             Some("connect or disconnect a provider account with harnesses.connect or .disconnect")
         }

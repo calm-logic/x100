@@ -8,6 +8,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **A daemon that could make no sandbox tries again (2026-12-24, issue 158).** The check ran once, at start. When it
   failed on a busy machine, the daemon had no agents until it was restarted, and a rescan kept the old answer. Now a
   rescan checks again, and the daemon does by itself. Checked by `x100d/tests/sandbox_recheck.rs` in bubblewrap.
+- **The installer waits longer for a daemon that is starting (2026-12-24, issue 144).** On a busy machine a good build was
+  put back, because the time its daemon took to start counted as silence. Starting now has its own limit, five times as
+  long. The daemon also opens its socket only once it can answer. Checked by `x100d/tests/upgrade.rs`, whose installer
+  tests also allow 10 seconds of silence instead of 3, since one write to a busy disk can take longer than that.
 - **New projects have agents review the finished work (2026-12-24, issue 132).** The daemon stores that choice with a
   project when it makes one, so a project from before keeps what it had. Checked by `x100d/tests/agents_review.rs`,
   which no longer sets it, and by the settings tests of the app, the terminal interface and the MCP server.
@@ -47,6 +51,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
   launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+- **A gateway for paired phones (2026-12-23).** The daemon serves JSON-RPC over WebSocket and TLS to phones with a
+  paired P-256 key, off until `x100 gateway on` (see ARCHITECTURE, "Gateway"). `x100 gateway`, `x100 pair` and
+  `x100 devices` manage it. Checked by `x100d/tests/gateway.rs`, `x100-tui/tests/gateway.rs` and the stored-log
+  fixture `gateway`. The mobile app's own `GatewayClient`, through its Node dialer, paired with a real `x100d`,
+  signed in, listed projects and was refused after revocation, on loopback under Linux. After a sign-in
+  was tied to the gateway's certificate it paired, signed in and listed projects again, and a signature of the bare
+  challenge was refused. The app is in `mobile/`. Not checked: a physical phone, a LAN or VPN address, WSL2 port
+  forwarding, and macOS.
 - **Claude Code runs on a token its agents never hold (2026-12-23, #57 step 5).** A third kind of account beside a login
   directory and an API key: the builder pastes what `claude setup-token` prints, and the proxy puts it in the agent's
   requests in place of a reference. In a sandbox on macOS it is the only way to run Claude Code on a subscription, since

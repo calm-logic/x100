@@ -160,6 +160,7 @@ pub struct Hub {
     checking_sandbox: tokio::sync::Mutex<()>,
     connections: AtomicUsize,
     stop: watch::Sender<bool>,
+    pub(crate) gateway: crate::gateway::Gateway,
     exe: Option<ExeIdentity>,
     upgrading: OnceLock<PathBuf>,
 }
@@ -200,6 +201,7 @@ impl Hub {
             checking_sandbox: tokio::sync::Mutex::new(()),
             connections: AtomicUsize::new(0),
             stop,
+            gateway: crate::gateway::Gateway::default(),
             exe: ExeIdentity::current(),
             upgrading: OnceLock::new(),
         }
@@ -219,6 +221,10 @@ impl Hub {
     pub(crate) fn track_connection(self: &Arc<Self>) -> ConnGuard {
         self.connections.fetch_add(1, Ordering::SeqCst);
         ConnGuard(Arc::clone(self))
+    }
+
+    pub(crate) fn stopping(&self) -> watch::Receiver<bool> {
+        self.stop.subscribe()
     }
 
     pub(crate) fn request_stop(&self) {

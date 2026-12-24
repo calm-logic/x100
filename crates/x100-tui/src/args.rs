@@ -1,7 +1,8 @@
+use std::num::NonZeroU16;
 use std::path::PathBuf;
 
 use x100_core::control::StopTarget;
-use x100_core::id::{ActionId, ProjectId};
+use x100_core::id::{ActionId, DeviceId, ProjectId};
 use x100_core::message::ChatTarget;
 
 use crate::machines::{Address, EnvironmentsCmd, MachinesCmd};
@@ -34,6 +35,15 @@ commands:
                                    --housekeeping includes routine bookkeeping
   actions [--project ID]           list the actions waiting for you
   integrations                     what is connected: homebox, address, primary domain; github, account
+  gateway [status]                 whether paired phones can connect: state, address, port,
+                                   advertised host, phones connected, certificate fingerprint
+  gateway on --address IPV4 [--port PORT] [--advertise HOST]
+                                   listen for phones on one address of this machine, port 8443
+                                   unless set before. HOST is what phones are told to dial
+  gateway off                      stop listening and end every phone's connection
+  pair                             show a QR code and address that pair one phone, for 2 minutes
+  devices                          list paired phones: id, name, paired at, connected
+  devices revoke ID                unpair a phone and end its connection
   approve ID [--project ID]        approve a held action
   deny ID [--project ID]           deny a held action
   release-window login DIR|harness ID WINDOW
@@ -147,6 +157,10 @@ pub enum Command {
         project: Option<ProjectId>,
     },
     Integrations,
+    Gateway(GatewayCmd),
+    Pair,
+    Devices,
+    RevokeDevice(DeviceId),
     ReleaseWindow {
         account: x100_core::capacity::Account,
         window: String,
@@ -195,6 +209,17 @@ pub enum Command {
         what: SkillsCmd,
         json: bool,
     },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum GatewayCmd {
+    Status,
+    On {
+        address: String,
+        port: Option<NonZeroU16>,
+        advertise: Option<String>,
+    },
+    Off,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -302,7 +327,9 @@ struct Flags {
     base: Option<x100_core::git::CommitId>,
     filter: x100_core::task_search::TaskFilter,
     user: Option<x100_core::machine::SshUser>,
-    port: Option<std::num::NonZeroU16>,
+    port: Option<NonZeroU16>,
+    address: Option<String>,
+    advertise: Option<String>,
     fingerprint: Option<String>,
     floor: Option<x100_core::action::Risk>,
     machine: Option<String>,
@@ -342,6 +369,8 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
         filter: Default::default(),
         user: None,
         port: None,
+        address: None,
+        advertise: None,
         fingerprint: None,
         floor: None,
         machine: None,
@@ -427,6 +456,8 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
                 let v = value("a port")?;
                 f.port = Some(v.parse().map_err(|_| format!("{v} is not a port"))?);
             }
+            "--address" => f.address = Some(value("an IPv4 address")?),
+            "--advertise" => f.advertise = Some(value("a host name or address")?),
             "--fingerprint" => f.fingerprint = Some(value("a fingerprint, as SHA256:...")?),
             "--floor" => f.floor = Some(named!(value("low, medium or high")?)?),
             "--machine" => f.machine = Some(value("a machine's name")?),
@@ -488,6 +519,20 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
 
 fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
+}
+
+fn gateway(f: Flags) -> Result<GatewayCmd, String> {
+    let words: Vec<&str> = f.positional.iter().map(String::as_str).collect();
+    Ok(match words.as_slice() {
+        [] | ["status"] => GatewayCmd::Status,
+        ["off"] => GatewayCmd::Off,
+        ["on"] => GatewayCmd::On {
+            address: f.address.ok_or("gateway on needs --address IPV4")?,
+            port: f.port,
+            advertise: f.advertise,
+        },
+        _ => return Err("gateway takes status, on or off".into()),
+    })
 }
 
 fn machines(f: Flags) -> Result<MachinesCmd, String> {
@@ -630,6 +675,18 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
             no_more(&f)?;
             Command::Integrations
         }
+        "gateway" => Command::Gateway(gateway(f)?),
+        "pair" => {
+            no_more(&f)?;
+            Command::Pair
+        }
+        "devices" => match f.positional.as_slice() {
+            [] => Command::Devices,
+            [verb, id] if verb == "revoke" => {
+                Command::RevokeDevice(id.parse().map_err(|e| format!("{id}: {e}"))?)
+            }
+            _ => return Err("devices takes nothing, or revoke and one device id".into()),
+        },
         "release-window" => {
             let [kind, id, window] = f.positional.as_slice() else {
                 return Err("release-window takes login DIR or harness ID, then the window".into());
@@ -1063,6 +1120,66 @@ mod tests {
                 .contains("minutes must be 00")
         );
         assert!(p(&["tasks", "later"]).unwrap_err().contains("not later"));
+    }
+
+    #[test]
+    fn the_gateway_and_its_phones_are_managed() {
+        let command = |args: &[&str]| {
+            parse(args.iter().map(|a| a.to_string())).map(|parsed| parsed.command.unwrap())
+        };
+        assert_eq!(
+            command(&["gateway"]),
+            Ok(Command::Gateway(GatewayCmd::Status))
+        );
+        assert_eq!(
+            command(&["gateway", "status"]),
+            Ok(Command::Gateway(GatewayCmd::Status))
+        );
+        assert_eq!(
+            command(&["gateway", "off"]),
+            Ok(Command::Gateway(GatewayCmd::Off))
+        );
+        assert_eq!(
+            command(&["gateway", "on", "--address", "192.168.1.5"]),
+            Ok(Command::Gateway(GatewayCmd::On {
+                address: "192.168.1.5".into(),
+                port: None,
+                advertise: None,
+            }))
+        );
+        assert_eq!(
+            command(&[
+                "gateway",
+                "on",
+                "--address",
+                "127.0.0.1",
+                "--port",
+                "65535",
+                "--advertise",
+                "box.local",
+            ]),
+            Ok(Command::Gateway(GatewayCmd::On {
+                address: "127.0.0.1".into(),
+                port: NonZeroU16::new(65535),
+                advertise: Some("box.local".into()),
+            }))
+        );
+        for port in ["0", "65536", "http"] {
+            let on = ["gateway", "on", "--address", "127.0.0.1", "--port", port];
+            assert!(command(&on).is_err(), "{port}");
+        }
+        assert!(command(&["gateway", "on"]).is_err());
+        assert!(command(&["gateway", "restart"]).is_err());
+        assert_eq!(command(&["pair"]), Ok(Command::Pair));
+        assert!(command(&["pair", "phone"]).is_err());
+        assert_eq!(command(&["devices"]), Ok(Command::Devices));
+        let device = DeviceId::from_u128(7);
+        assert_eq!(
+            command(&["devices", "revoke", &device.to_string()]),
+            Ok(Command::RevokeDevice(device))
+        );
+        assert!(command(&["devices", "revoke"]).is_err());
+        assert!(command(&["devices", "revoke", "tsk_1"]).is_err());
     }
 
     #[test]

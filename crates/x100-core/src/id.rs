@@ -96,6 +96,7 @@ ids! {
     BranchId => "brn";
     EnvironmentId => "env";
     EvidenceId => "evi";
+    DeviceId => "dev";
 }
 
 impl CodebaseId {
