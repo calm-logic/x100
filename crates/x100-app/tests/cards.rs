@@ -1482,12 +1482,17 @@ fn an_acknowledged_login_alert_keeps_its_occurrence_when_the_project_switches_co
 
 #[test]
 fn the_project_and_chat_spinners_appear_only_during_work_and_vanish_while_warm() {
+    let mut run = Run::scripted(SCRIPT);
+    let gate = run.daemon.dir.path().join("scripts/release");
     let script = SCRIPT.replace(
         "steps = [{ text = \"Noted.\" }]",
-        "steps = [{ sleep_ms = 2500 }, { text = \"Noted.\" }]",
+        &format!(
+            "steps = [{{ run = \"i=0; while [ ! -e '{}' ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done\" }}, {{ text = \"Noted.\" }}]",
+            gate.display()
+        ),
     );
     assert_ne!(script, SCRIPT);
-    let mut run = Run::scripted(&script);
+    run.daemon.replace_script("fake.toml", &script);
     let client = run.client();
     let project = run
         .rt
@@ -1511,6 +1516,7 @@ fn the_project_and_chat_spinners_appear_only_during_work_and_vanish_while_warm()
         bounds(vcx, "project-status-Working-Orchard").is_some()
             && bounds(vcx, "lead-status-Working").is_some()
     });
+    std::fs::write(&gate, "").unwrap();
     pump_until(&mut vcx, "both spinners disappear after the turn", |vcx| {
         bounds(vcx, "project-Orchard").is_some()
             && bounds(vcx, "project-orb-Orchard").is_none()
