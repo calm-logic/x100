@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Ending a Seatbelt sandbox touches only its own processes (2026-12-24, #57).** With the sandbox's folder removed in
+  the middle of an ending, programs of the Mac itself were taken for members and paused. The ending now fails instead,
+  and resumes what it paused and did not end. Checked by the unit tests in `x100-sandbox/src/marks.rs`, and by 300
+  endings with the canary removed at different moments, none of which paused anything.
 - **On macOS the daemon can be told to run agents in Seatbelt (2026-12-24, #57).** `--sandbox seatbelt` or
   `X100_SANDBOX=seatbelt` chooses it. It is not the default, and most of what an agent needs from a real daemon does not
   work in it yet: skill folders and the orchestration folder are shown from another place, which Seatbelt can't do. At
