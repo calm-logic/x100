@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **On macOS the daemon can be told to run agents in Seatbelt (2026-12-24, #57).** `--sandbox seatbelt` or
+  `X100_SANDBOX=seatbelt` chooses it. It is not the default, and most of what an agent needs from a real daemon does not
+  work in it yet: skill folders and the orchestration folder are shown from another place, which Seatbelt can't do. At
+  start the daemon ends what a crashed one left running, checked by `x100d/tests/seatbelt_leftovers.rs`.
 - **Agents no longer get the files `x100d` was started with (2026-12-24, issue 141).** A file left open by whatever
   started the daemon was open in every agent too, sandboxed or not. The daemon now marks them at start to close in what
   it starts. Checked by `x100d/tests/inherited_files.rs` on Linux in bubblewrap and on macOS without a sandbox, where the
