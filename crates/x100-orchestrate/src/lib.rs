@@ -10,5 +10,5 @@ mod state;
 mod validate;
 mod yaml;
 
-pub use cli::{DEFAULT_DIR, Failure, run};
+pub use cli::{DEFAULT_DIR, DIR_ENV, Failure, run};
 pub use state::{PLAN_FILE, STATE_FILE, has_outstanding};

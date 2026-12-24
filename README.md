@@ -116,13 +116,15 @@ nothing is classified: reads the rules miss go through and writes are held (see 
 ### Skills and reflection
 
 x100 ships one machine-wide skills library with per-project overrides, stored in git repositories under the daemon's
-data directory, plus read-only skill assets mounted into every sandbox at `/x100/skills/<skill>`. Built-in skills
-(`executive-summary`, `build-and-verify`, `design`, `brand-kit`, `brand-voice`, `orchestrate-plan` and `orchestrate`)
-seed on startup and refresh when shipped text changes unless the builder edited them. The two orchestration skills
-come with a small helper program at `/x100/skills/orchestrate/orchestrate-helper` that checks a plan graph and keeps
-its claims and state outside the checkout. On request, or on outcome signals, the project lead reflects: it
-reads the log across leads and workers, improves project skills, writes new ones, and proposes changes to the team.
-Reflection commits project skill edits directly.
+data directory, plus read-only skill assets mounted into every sandbox at `/x100/skills/<skill>`. On macOS, where
+Seatbelt has no mounts, the assets are shown read-only at their real path under the data directory instead, and the
+agent is told that path. Built-in skills (`executive-summary`, `build-and-verify`, `design`, `brand-kit`,
+`brand-voice`, `orchestrate-plan` and `orchestrate`) seed on startup and refresh when shipped text changes unless the
+builder edited them. The two orchestration skills come with a small helper program at
+`/x100/skills/orchestrate/orchestrate-helper`, or beside the other assets at their real path on macOS, that checks a
+plan graph and keeps its claims and state outside the checkout. On request, or on outcome signals, the project lead
+reflects: it reads the log across leads and workers, improves project skills, writes new ones, and proposes changes to
+the team. Reflection commits project skill edits directly.
 
 <p align="center"><img src="docs/media/evolve.gif" alt="The project lead's own page in the x100.dev demo: what it remembers from the project, then its skills" width="860"></p>
 <p align="center"><sub>From the interactive demo at <a href="https://x100.dev">x100.dev</a>.</sub></p>

@@ -15,8 +15,8 @@ use crate::expose::Ways;
 use crate::marks::Marks;
 use crate::ports::{AGENT_PORTS, DAEMON_PORTS, Ports};
 use crate::{
-    Access, Backend, CommandLine, Enter, Error, Layout, Mount, ProcessId, Sandbox, SandboxSpec,
-    Source, io, mounts, watcher,
+    Access, Backend, CommandLine, Enter, Error, Layout, Mount, Placing, ProcessId, Sandbox,
+    SandboxSpec, Source, io, mounts, watcher,
 };
 
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -441,8 +441,8 @@ fn prefix(profile: &Profile, gate: &Path, tmp: &Path, developer: Option<&Path>) 
 
 #[async_trait]
 impl Backend for Seatbelt {
-    fn git_in_place(&self) -> bool {
-        true
+    fn placing(&self) -> Placing {
+        Placing::InPlace
     }
 
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error> {

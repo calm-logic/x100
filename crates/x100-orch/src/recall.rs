@@ -5,6 +5,7 @@ use x100_core::id::AgentId;
 use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::task::TaskEvent;
+use x100_sandbox::Placing;
 use x100_skills::{Skills, format_loaded};
 use x100_store::ProjectStore;
 
@@ -23,10 +24,11 @@ const PAGE: usize = 200;
 pub(crate) fn run(
     store: &ProjectStore,
     data_dir: &Path,
+    placing: Placing,
     agent: AgentId,
     plan: &RecallPlan,
 ) -> Result<Done, String> {
-    let skills = Skills::for_project(data_dir, &store.dir);
+    let skills = placing.skills(Skills::for_project(data_dir, &store.dir));
     let fail = |e: x100_skills::Error| e.to_string();
     match plan {
         RecallPlan::Activity { task } => Ok(Done {

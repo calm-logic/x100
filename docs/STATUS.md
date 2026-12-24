@@ -5,6 +5,18 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Seatbelt shows the paths agents need where they are (2026-12-24, #57).** `Backend::placing` says whether a path
+  from elsewhere is bound (bubblewrap, containers) or shown in place (`Seatbelt`), and every caller asks it. On
+  Seatbelt, skill assets and the helper are shown read-only at their real folders, this run's orchestration folder
+  read-write at its real path, and Git's private store takes the in-place layout. `load_skill` and the skill list print
+  the real asset path, and the helper reads its folder from `X100_ORCHESTRATION`. No rule was added to the profile. No
+  Claude login file is shown on macOS, and the daemon tests that need one say so and are skipped there. Another
+  harness's login is still bound, so Seatbelt refuses its sandbox with an error that names the login. Checked on macOS
+  by `x100-sandbox/tests/skill_assets.rs` and `x100-orchestrate/tests/sandbox.rs` in Seatbelt, which also show that
+  another run's folder, another project's and the folders around the assets cannot be read, nor their
+  metadata. The tests fail when `Seatbelt` answers `Placing::Bound`, and when the ancestors' metadata rule takes a
+  whole subpath. With `X100_SANDBOX=seatbelt`, 41 of the 62 x100d tests that run in a sandbox pass. Not checked:
+  Linux.
 - **Ending a Seatbelt sandbox touches only its own processes (2026-12-24, #57).** With the sandbox's folder removed in
   the middle of an ending, programs of the Mac itself were taken for members and paused. The ending now fails instead,
   and resumes what it paused and did not end. Checked by the unit tests in `x100-sandbox/src/marks.rs`, and by 300

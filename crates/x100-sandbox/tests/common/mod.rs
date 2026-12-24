@@ -57,7 +57,9 @@ macro_rules! on_seatbelt {
 #[path = "available.rs"]
 mod available;
 #[allow(unused_imports)]
-pub use available::{bubblewrap_works, containers_work, installed, missing, unusable};
+pub use available::{
+    bubblewrap_works, containers_work, installed, missing, seatbelt_works, unusable,
+};
 
 #[cfg(target_os = "macos")]
 pub fn seatbelt() -> x100_sandbox::Seatbelt {

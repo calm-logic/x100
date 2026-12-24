@@ -396,7 +396,12 @@ pub(super) fn execute(
         }
     }
     if let Some(recall) = &plan.recall {
-        match crate::recall::run(&ctx.store, &ctx.data_dir, agent, recall) {
+        let placing = using
+            .sandboxes
+            .as_ref()
+            .map(|s| s.placing())
+            .unwrap_or_default();
+        match crate::recall::run(&ctx.store, &ctx.data_dir, placing, agent, recall) {
             Ok(done) => {
                 reply_override = Some(done.reply);
                 carried_events = done.events;
