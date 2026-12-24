@@ -1393,19 +1393,21 @@ async fn every_question_the_lead_asks_waits_until_the_builder_answers_it() {
         mut server,
         mcp,
     } = session(THREE).await;
-    call(
+    let created = call(
         &mcp,
         "new_project",
         json!({ "kind":"new", "name":"Fernleaf", "message": "Ask me three things" }),
     )
     .await;
-    wait_for(
+    let since = after(&created);
+    wait_for_since(
         &mcp,
         "inbox",
         "The project lead asks: Restart on current main?",
+        Some(since),
     )
     .await;
-    wait_for(&mcp, "chat", "Shall I add a footer too?").await;
+    wait_for_since(&mcp, "chat", "Shall I add a footer too?", Some(since)).await;
     let questions = |inbox: &str| -> Vec<String> {
         mcp_waiting(inbox)
             .into_iter()
@@ -1474,7 +1476,13 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
     )
     .await;
     let project = id_in(&created, "Created project", "prj_");
-    wait_for(&mcp, "inbox", "The project lead asks: Blue or green?").await;
+    wait_for_since(
+        &mcp,
+        "inbox",
+        "The project lead asks: Blue or green?",
+        Some(after(&created)),
+    )
+    .await;
     for (tool, paused) in [("pause", true), ("resume", false), ("pause", true)] {
         call(&mcp, tool, json!({ "project": project })).await;
         let listed = call(&mcp, "projects", json!({})).await;
@@ -1865,7 +1873,13 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
     );
     let project: x100_core::id::ProjectId =
         id_in(&created, "Created project", "prj_").parse().unwrap();
-    let inbox = wait_for(&mcp, "inbox", "Restart on current main?").await;
+    let inbox = wait_for_since(
+        &mcp,
+        "inbox",
+        "Restart on current main?",
+        Some(after(&created)),
+    )
+    .await;
     assert!(
         inbox.contains("1. Ready (Recommended)") && inbox.contains("2. Later"),
         "{inbox}"
