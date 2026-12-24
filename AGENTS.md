@@ -23,6 +23,7 @@ with the code.
 | Path | What |
 |---|---|
 | `crates/` | The Cargo workspace, one crate per area. `README.md` lists them. |
+| `mobile/` | The phone app (Expo, TypeScript), with its own `package.json`, tests and checks. |
 | `docs/` | The design. It is the source of truth and changes in the same change as the code. |
 | `bench/` | The benchmark's tasks, each a brief, a starting state, a hidden suite and an operator script. `docs/BENCHMARK.md` says how they are run. |
 | `spikes/` | Experiments that answered one question. Read their reports; do not build on their code. |
@@ -47,6 +48,12 @@ The agent leaves the whole run to the project's check. x100 runs that check on e
 nothing that fails it, so neither a worker nor a reviewer runs `scripts/check.sh` or asks for it. Some
 tests start the workspace's other programs, which the build makes. In a sandbox with a long folder path the script
 builds in `$HOME/target`, where the tests' socket paths fit.
+
+A change under `mobile/` is checked with `npm ci`, `npm run typecheck` and `npm test`, run in `mobile/` with
+Node 24. `scripts/check-scope.sh` compares the checkout with `origin/main`, or with `MERGE_BASE`, and
+`scripts/check.sh` and CI run what it names: a change only under `mobile/` runs no cargo step. x100's merge
+check runs on a copy with no git history, so there `scripts/check.sh` runs the Rust checks and says that it did
+not run the mobile ones; CI runs them on the pull request.
 
 The `x100 timing` lines give wall seconds for each invoked stage, including time waiting for Cargo.
 The lines are in the command output and the merge check's attached log.

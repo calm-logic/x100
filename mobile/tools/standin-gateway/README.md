@@ -3,7 +3,7 @@
 A stand-in for the daemon's gateway, for building and testing the app side of the phone link.
 By default it serves fake projects only. It is not the daemon and it is not the real pairing flow.
 
-Start it from the repository root (Node 24):
+Start it from `mobile/` (Node 24):
 
     npm run standin -- --host 127.0.0.1 --port 8443
 

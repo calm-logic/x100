@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The phone app moved in as `mobile/` (2026-12-23, #43).** The app's repository came in by a real merge with its
+  history, after a scan of every object in it found no credential. `scripts/check-scope.sh` says which checks a change
+  needs: one only under `mobile/` runs the app's install, type check and tests and no cargo step. Checked by
+  `scripts/check-scope-test.sh`, which CI runs. Not checked: the new CI jobs on GitHub, a run on a phone from the new
+  folder, and macOS. x100's own merge check has no git history, so it runs the Rust checks and not the app's.
 - **A browser for agents on macOS (2026-12-23, #57 step 6).** The headless Chromium runs in a second Seatbelt sandbox
   beside the agent's, where only its own program may run, and Playwright is used as it is. Checked by
   `x100-sandbox/tests/seatbelt_browser.rs`: fourteen uses of Playwright 1.64.1 and its own test runner with four browsers at once, a program and a library of the agent's that
