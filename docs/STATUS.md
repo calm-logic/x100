@@ -12,12 +12,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   A failing slot test kills the process groups it started. Checked on macOS by the seven x100d `contain::slot_tests`,
   each of the four that take a lock or wait for memory failing when its part of the fix is taken out. Not checked
   here: Linux, and the shim inside a Seatbelt sandbox through the daemon.
-- **A browser for agents on macOS (2026-12-23, #57 step 6).** The headless Chromium runs in a second Seatbelt sandbox
-  beside the agent's, where only its own program may run, and Playwright is used as it is. Checked by
-  `x100-sandbox/tests/seatbelt_browser.rs`: fourteen uses of Playwright 1.64.1 and its own test runner with four browsers at once, a program and a library of the agent's that
-  are refused, a file of the agent's home that a page can't read, and the end of the browser with its stand-in and with the
-  sandbox. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set `PLAYWRIGHT_BROWSERS_PATH`
-  to `Sandbox::browsers` when it can, and other browsers.
+- **A browser for agents on macOS (2026-12-23, #57 step 6).** The headless Chromium runs in the agent's own Seatbelt
+  sandbox, and Playwright is used as it is. A small library of x100's (`x100-seatbelt/ports/ports.c`), loaded into the
+  browser, passes Chromium's rendezvous port from parent to child without `launchd`; it replaced a second sandbox with
+  its own line to `launchd`. Checked by `x100-sandbox/tests/seatbelt_browser.rs`: fourteen uses of Playwright 1.64.1 and
+  its own test runner with four browsers at once, the end of the browser with its stand-in and with the sandbox, no
+  reach to `launchd` from a sandbox with a browser, and no reach to another sandbox's rendezvous port. The seatbelt unit
+  test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
+  launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
+  `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
 - **Claude Code runs on a token its agents never hold (2026-12-23, #57 step 5).** A third kind of account beside a login
   directory and an API key: the builder pastes what `claude setup-token` prints, and the proxy puts it in the agent's
   requests in place of a reference. In a sandbox on macOS it is the only way to run Claude Code on a subscription, since
