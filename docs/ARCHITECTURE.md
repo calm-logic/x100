@@ -3939,10 +3939,19 @@ Limits that are real differences from Linux, for the builder to know:
 - Bind on the daemon's ports, bind on every loopback port, or no outbound to the agent's ports: the first of the two
   above fails.
 
+*The addresses agents are given (2026-12-24, #57).* Each address the daemon hands an agent is the one that works
+where the agent runs:
+- `Expose::expose` returns the address to use. In a sandbox it is `Mapping::inside`, and with none it is the address
+  given. Claude's hook settings name it.
+- The proxy's variables are built with `Route::url_at` from the route's `Mapping::inside`, for connections and for
+  processes. A check has no route.
+- The tool server's address in the MCP settings is `Sandbox::endpoint` of the daemon's address.
+- `start_process`'s reply, its `PortExposed` event and a preview name `Started::port`. The server listens on `PORT`,
+  which a preview without a sandbox also gets, and the guide and the tool's description say so.
+- On Linux each of these is the address and port as before. The contract test `addresses_inside_are_the_hosts_own`
+  shows it for bubblewrap and containers.
+
 *Not yet,* for when the orchestrator can choose `Seatbelt`:
-- The proxy's route in the environment, the tool address in the MCP settings and the harness's `Expose` give the
-  host's address. They must give `Mapping::inside` and `Sandbox::endpoint`.
-- `start_process`'s reply must name `Started::port`.
 - The two port counts become daemon settings.
 - The guide must name the agent's ports and the limits above.
 
@@ -4115,6 +4124,11 @@ lead to the crash reporter, in the same place. So a crash inside leaves no repor
   could not use what it had made, and nobody inside could remove it, while the machine has room for 32 pieces of
   memory. The six system calls are now denied.
 - *Another process's task.* `task_for_pid`, `task_name_for_pid` and `ptrace` on a process outside are refused.
+- *Priority.* `(allow system-sched (target self))` lets a program lower its own priority and put itself in the
+  background, so `nice` and `taskpolicy -b` work and the cargo shim can run builds. *Measured:* without it both failed
+  with `setpriority(): Operation not permitted`, and `taskpolicy` exited 70. Raising the priority again is refused by
+  the kernel, as outside. Still refused: a command's own child by its number, a process outside, its process group,
+  and all of the user's processes. *Measured:* a bare `(allow system-sched)` let a command lower a process outside.
 - *Setuid programs* such as `crontab`, `at`, `su`, `sudo` and `ps` do not start.
 
 *Files, after the PC's review.*
@@ -4156,6 +4170,7 @@ the same thing works outside. Each rule was removed in turn, and one test failed
 
 - Each of the rules for connections, device properties, System V calls, the exception ports, the daemon's terminal, and
   Homebrew's folders: the test named for it.
+- The priority rule, removed or widened to a bare `(allow system-sched)`: the priority test.
 
 The file names, the tasks, the drivers and the setuid programs were refused already. Their tests keep it so.
 
@@ -4266,7 +4281,11 @@ application's settings. Point 5 tests each of them, in step 4. Until then the ba
 and no daemon code, setting or development switch chooses it (the PC's condition on #75).
 
 The profile lets a command write to `/dev/tty`, its controlling terminal. Since step 4 that is only ever a terminal
-the daemon made for it (point 5). When terminals are wired to `Seatbelt`, a test of the daemon should show it there too.
+the daemon made for it (point 5). It also lets a command change the modes of a terminal (`file-ioctl`, 2026-12-24).
+Without that Claude Code draws its screen and can't take a key at a time, so its connection never starts. The rule names
+every terminal, since the one of a connection isn't known when its sandbox is made. It helps only with a terminal that
+is open already: opening another one is refused, for reading and for writing, and a test holds that.
+`x100d --test claude_token` runs Claude Code in it through a real daemon.
 
 ### What a sandbox shows of a login
 
@@ -4672,10 +4691,14 @@ the agent's lock and the builder's wrapper still meet on Linux and on macOS alik
 the memory floor (not on a machine with less memory than that in all). It reads free memory from `/proc/meminfo`
 where there is one, else from `x100d-sandbox memory`, which prints the total and the free memory as
 `x100_sandbox::memory::memory` reads them, the same function the daemon's room uses. Then it runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
-on macOS (not tried there); without them it runs cargo as it is. While every slot is held it says so
+on macOS; without them it runs cargo as it is. In a Seatbelt sandbox the profile allows
+`(allow system-sched (target self))`, so a program may lower its own priority and `nice` and `taskpolicy -b` run
+cargo. Raising it again, its child by pid, an outside process, a process group and the user's processes stay
+refused ([Seatbelt on macOS](#seatbelt-on-macos), point 5). While every slot is held it says so
 and tries again every two seconds. The held slot goes down as `X100_BUILD_SLOT`, so a cargo started under it
 takes no second one. Anything else goes straight through, and so does `cargo run`, which would hold a slot as
-long as the server it runs. `flock` needs only a read-only open, so an agent can take a slot but not remove,
+long as the server it runs. `flock` needs only a read-only open, and so does the helper's `lock`, which opens an existing
+file read-only and makes it only when it is missing, so an agent can take a slot but not remove,
 replace or add one. Every compile counts, not only a whole workspace's: a build of `x100d` alone compiles nearly
 all of it. A sandbox made before `build_slots_dir` changed shows x100's own folder and keeps taking those slots
 until it is made again; the daemon's restart makes every sandbox again.

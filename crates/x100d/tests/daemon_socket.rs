@@ -252,7 +252,7 @@ steps = [
 when = {{ input_contains = "PREVIEW\n" }}
 repeat = true
 steps = [
-  {{ call = {{ start_process = {{ name = "dev", command = "python3 -m http.server {port} --bind 127.0.0.1 & {inside}; wait", port = {port} }} }} }},
+  {{ call = {{ start_process = {{ name = "dev", command = "python3 -m http.server $PORT --bind 127.0.0.1 & {inside}; wait", port = {port} }} }} }},
   {{ text = "previewing" }},
 ]
 

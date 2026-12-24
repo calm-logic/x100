@@ -63,7 +63,8 @@ pub(crate) fn carry_out_process(
                 let url = exposed.url();
                 reply["address"] = url.clone().into();
                 reply["note"] = format!(
-                    "The builder reaches port {} of your sandbox at {url}, which is now the \
+                    "The builder reaches port {} of your sandbox, the one in the process's \
+                     PORT variable, at {url}, which is now the \
                      project's preview, until this process ends. Give them that address: \
                      localhost in your sandbox is not reachable from their machine.",
                     exposed.port

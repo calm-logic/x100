@@ -8,7 +8,7 @@ use x100_core::id::{AgentId, HarnessId, ProjectId, TaskId};
 use x100_core::process::{Exposed, ProcessName};
 use x100_core::run::Lease;
 use x100_core::settings::DaemonSettings;
-use x100_harness::{CommandLine, CommandWrapper, Expose, LoginPlace};
+use x100_harness::{CommandLine, CommandWrapper, Expose, LoginPlace, ToolEndpoint};
 use x100_sandbox::toolchain::Node;
 use x100_sandbox::{
     Access, Backend, Exit, Mapping, Mount, Placing, ProcessId, Sandbox, SandboxSpec, Toolchain,
@@ -40,8 +40,24 @@ pub(crate) struct Placed {
     pub login: Option<LoginPlace>,
     pub toolchain: Option<String>,
     pub ended: Vec<ProcessName>,
+    tools_at: Option<(SocketAddr, SocketAddr)>,
     _way: Option<Way>,
     _exposed: Arc<Mutex<Vec<Mapping>>>,
+}
+
+impl Placed {
+    pub fn tools(&self, tools: ToolEndpoint) -> ToolEndpoint {
+        let Some((outer, inside)) = self.tools_at else {
+            return tools;
+        };
+        let Some(rest) = tools.url.strip_prefix(&format!("http://{outer}")) else {
+            return tools;
+        };
+        ToolEndpoint {
+            url: format!("http://{inside}{rest}"),
+            ..tools
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,10 +273,11 @@ fn expose(sandbox: &Sandbox) -> (Expose, Arc<Mutex<Vec<Mapping>>>) {
                 .forward(addr)
                 .await
                 .map_err(std::io::Error::other)?;
+            let inside = mapped.inside();
             if let Some(held) = holder.upgrade() {
                 held.lock().expect("mappings lock").push(mapped);
             }
-            Ok(())
+            Ok(inside)
         }
     });
     (expose, held)
@@ -532,6 +549,7 @@ impl Sandboxes {
                 login: login.map(|l| LoginPlace::same(l.dir)),
                 toolchain: None,
                 ended: Vec::new(),
+                tools_at: None,
                 _way: way,
                 _exposed: Arc::default(),
             });
@@ -572,6 +590,7 @@ impl Sandboxes {
             login: agent_box.login_place.clone(),
             toolchain: self.toolchain_in(settings, sandbox).note(),
             ended,
+            tools_at: tools.and_then(|t| sandbox.endpoint(t).map(|inside| (t, inside))),
             _way: way,
             _exposed: exposed,
         })
@@ -698,7 +717,8 @@ impl Sandboxes {
             ),
             None => None,
         };
-        let env = x100_vault::sandbox_env(&route.url(), cert, NO_PROXY);
+        let at = inside.as_ref().map_or(route.addr(), Mapping::inside);
+        let env = x100_vault::sandbox_env(&route.url_at(at), cert, NO_PROXY);
         Ok((
             Some(Way {
                 _route: route,
@@ -764,7 +784,8 @@ impl Sandboxes {
         Ok(StartedProcess {
             log,
             id: started.id,
-            exposed: port
+            exposed: started
+                .port
                 .zip(started.exposed)
                 .map(|(port, address)| Exposed { port, address }),
             exit: started.exit,
@@ -922,6 +943,8 @@ impl Sandboxes {
             std::fs::create_dir_all(&log_dir)
                 .map_err(|e| format!("making {}: {e}", log_dir.display()))?;
             let log = log_dir.join(format!("{}.log", short(project)));
+            env.retain(|(k, _)| k != "PORT");
+            env.push(("PORT".into(), port.to_string()));
             let mut cmd = tokio::process::Command::new("/bin/sh");
             cmd.args([
                 "-c",
@@ -1032,7 +1055,7 @@ impl Sandboxes {
                 return Err(format!("the preview could not start: {e}"));
             }
         };
-        let Some(address) = started.exposed else {
+        let (Some(port), Some(address)) = (started.port, started.exposed) else {
             let _ = sandbox.destroy().await;
             let _ = self.registry.forget_named(&key(&name));
             return Err("the preview's port could not be exposed".into());
@@ -1704,6 +1727,56 @@ pub(crate) fn remove_orchestration_if_settled(dir: &Path) -> bool {
             );
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tools_tests {
+    use std::net::SocketAddr;
+
+    use x100_harness::{CommandWrapper, Expose, ToolEndpoint};
+
+    use super::Placed;
+
+    fn placed(tools_at: Option<(SocketAddr, SocketAddr)>) -> Placed {
+        Placed {
+            wrap: CommandWrapper::identity(),
+            expose: Expose::nothing(),
+            state: "/state".into(),
+            tmp: None,
+            env: Vec::new(),
+            contained: tools_at.is_some(),
+            login: None,
+            toolchain: None,
+            ended: Vec::new(),
+            tools_at,
+            _way: None,
+            _exposed: Default::default(),
+        }
+    }
+
+    fn endpoint(url: &str) -> ToolEndpoint {
+        ToolEndpoint {
+            url: url.into(),
+            token: "t".into(),
+        }
+    }
+
+    #[test]
+    fn the_tools_are_named_at_the_address_that_works_where_the_agent_runs() {
+        let outer: SocketAddr = "127.0.0.1:4000".parse().unwrap();
+        let inside: SocketAddr = "127.0.0.1:20001".parse().unwrap();
+        let url = "http://127.0.0.1:4000/runs/r/1/mcp";
+        assert_eq!(placed(None).tools(endpoint(url)).url, url);
+        assert_eq!(placed(Some((outer, outer))).tools(endpoint(url)).url, url);
+        assert_eq!(
+            placed(Some((outer, inside))).tools(endpoint(url)).url,
+            "http://127.0.0.1:20001/runs/r/1/mcp"
+        );
+        assert_eq!(
+            placed(Some((outer, inside))).tools(endpoint(url)).token,
+            "t"
+        );
     }
 }
 
