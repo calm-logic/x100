@@ -310,6 +310,7 @@ async fn open(
         .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
         .await
         .expect("the client follows the new project");
+    common::review_every_part(&client, project).await;
     Run {
         env,
         daemon,
