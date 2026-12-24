@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::io::ErrorKind;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -198,6 +199,34 @@ pub(crate) fn ancestors<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec
     out
 }
 
+fn covers(m: &Mount, at: &Path, path: &Path) -> bool {
+    match m.source {
+        Source::Prefix => path
+            .as_os_str()
+            .as_bytes()
+            .starts_with(at.as_os_str().as_bytes()),
+        _ => path.starts_with(at),
+    }
+}
+
+fn holding_kept(shown: &[(Mount, PathBuf)]) -> Vec<PathBuf> {
+    let writable = |path: &Path| {
+        shown.iter().any(|(m, at)| {
+            m.access == Access::ReadWrite && m.source != Source::Nothing && covers(m, at, path)
+        })
+    };
+    let kept = shown.iter().filter(|(m, _)| {
+        m.source == Source::Nothing || (m.access == Access::ReadOnly && m.source != Source::Prefix)
+    });
+    let mut out: Vec<PathBuf> = kept
+        .flat_map(|(_, at)| at.ancestors().skip(1).take_while(|a| writable(a)))
+        .map(Path::to_path_buf)
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 pub(crate) fn existing(paths: &[&str]) -> Vec<PathBuf> {
     paths
         .iter()
@@ -274,6 +303,7 @@ pub(crate) fn profile(
         &[real(&spec.dir.join("processes"))],
     );
     r.rule("allow", "file-read*", "(literal {})", &[real(helper)]);
+    let unmovable = holding_kept(&shown);
     for (m, at) in shown {
         let at = [at];
         if m.source == Source::Prefix {
@@ -307,6 +337,7 @@ pub(crate) fn profile(
             }
         }
     }
+    r.rule("deny", "file-write-unlink", "(literal {})", &unmovable);
     r.rule(
         "deny",
         "file-read* file-write*",
@@ -740,6 +771,64 @@ mod tests {
         assert!(rule_at(&made, &marker, "deny file-write*") > work);
         let store_denied = rule_at(&made, &store, "deny file-write*");
         assert!(rule_at(&made, &heads, "allow file-read* file-write*") > store_denied);
+    }
+
+    #[test]
+    fn a_writable_folder_around_a_kept_path_cannot_be_moved_or_removed() {
+        let base = tempfile::tempdir().unwrap();
+        let mut spec = spec_in(base.path());
+        let marker = spec.worktree.join(".git");
+        std::fs::write(&marker, "gitdir: elsewhere\n").unwrap();
+        let store = base.path().join("store");
+        let (objects, refs, logs) = (
+            store.join("objects"),
+            store.join("refs"),
+            store.join("logs"),
+        );
+        let settled = refs.join("x100/settled");
+        for d in [&objects, &settled, &logs] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        spec.paths = vec![
+            Mount::read_only(&store),
+            Mount::named(&objects, Access::ReadWrite),
+            Mount::named(objects.join("info"), Access::ReadOnly),
+            Mount::named(&refs, Access::ReadWrite),
+            Mount::named(&settled, Access::ReadOnly),
+            Mount::named(&logs, Access::ReadWrite),
+            Mount::read_only(&marker),
+        ];
+        let layout = Layout::make(&spec).unwrap();
+        let made = profile(
+            &spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        );
+        let unlink = "deny file-write-unlink";
+        let between = refs.join("x100");
+        for (holder, mount) in [
+            (&objects, &objects),
+            (&refs, &refs),
+            (&between, &refs),
+            (&spec.worktree, &spec.worktree),
+        ] {
+            let allowed = rule_at(&made, mount, "allow file-read* file-write*");
+            assert!(
+                rule_at(&made, holder, unlink) > allowed,
+                "{}",
+                holder.display()
+            );
+        }
+        for free in [&store, &logs, &layout.home, &settled] {
+            let named = rules_naming(&made, free);
+            assert!(
+                !named.iter().any(|r| r.starts_with(unlink)),
+                "{}",
+                free.display()
+            );
+        }
     }
 
     #[test]

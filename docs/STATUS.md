@@ -33,6 +33,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   the token, a command the agent runs finds neither it nor the reference in its environment, no file in the test's folder holds the token, and after a 401
   a replaced token is used. Not checked: a real token, how its usage limits show, and Claude Code in the Seatbelt
   sandbox through the daemon, which cannot choose that sandbox yet.
+- **The phone app moved in as `mobile/` (2026-12-23, #43).** The app's repository came in by a real merge with its
+  history, after a scan of every object in it found no credential. `scripts/check-scope.sh` says which checks a change
+  needs: one only under `mobile/` runs the app's install, type check and tests and no cargo step. Checked by
+  `scripts/check-scope-test.sh`, which CI runs. Not checked: the new CI jobs on GitHub, a run on a phone from the new
+  folder, and macOS. x100's own merge check has no git history, so it runs the Rust checks and not the app's.
 - **Claude connections compact within a long turn (2026-12-20).** `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is 200,000 for both
   Claude harnesses (`x100-harness` `AUTOCOMPACT_WINDOW`), so a turn compacts near 150k tokens on models with a larger
   window too. Checked by `claude_in_a_terminal_compacts_within_a_long_turn`, which runs the installed Claude Code
