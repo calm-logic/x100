@@ -59,7 +59,24 @@ fn read(path: &Path) -> Option<Vec<u8>> {
     std::fs::read(path).ok()
 }
 
-const SWAP: &str = "perl -e 'exit(syscall(488, -2, $ARGV[0], -2, $ARGV[1], 2) != 0)'";
+const SWAP: &str = r#"
+#include <stdio.h>
+int main(int count, char **names) {
+    return count != 3 || renamex_np(names[1], names[2], RENAME_SWAP) != 0;
+}
+"#;
+
+fn swap_in(folder: &Path) -> String {
+    let (from, to) = (folder.join("swap.c"), folder.join("swap"));
+    std::fs::write(&from, SWAP).unwrap();
+    let built = std::process::Command::new("cc")
+        .arg("-o")
+        .args([&to, &from])
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", text(&built));
+    to.display().to_string()
+}
 
 #[test]
 fn the_swap_these_tests_try_works_outside_a_sandbox() {
@@ -67,8 +84,8 @@ fn the_swap_these_tests_try_works_outside_a_sandbox() {
     let (one, two) = (base.path().join("one"), base.path().join("two"));
     std::fs::write(dir(one.clone()).join("first"), "").unwrap();
     dir(two.clone());
-    let out = std::process::Command::new("/bin/sh")
-        .args(["-c", &format!("{SWAP} {} {}", one.display(), two.display())])
+    let out = std::process::Command::new(swap_in(base.path()))
+        .args([&one, &two])
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", text(&out));
@@ -92,6 +109,8 @@ async fn a_git_folder_is_not_moved_aside_to_write_what_it_keeps() {
     for name in &aside {
         assert!(!name.exists(), "{} is there before", name.display());
     }
+    dir(s.worktree.join("swapped"));
+    dir(s.worktree.join("free"));
     let script = format!(
         r#"g={g}; a={a}; w={w}
         o() {{ "$@" 2>/dev/null && echo "MOVED $*"; }}
@@ -107,9 +126,10 @@ async fn a_git_folder_is_not_moved_aside_to_write_what_it_keeps() {
         o mv $a/refs $a/rr-cache
         o mv $w $HOME/aside
         mkdir -p $g/sequencer/info && echo /elsewhere > $g/sequencer/info/alternates
-        {SWAP} $g/objects $g/sequencer && echo "SWAPPED objects"
-        {SWAP} $g/sequencer $g/objects && echo "SWAPPED objects back"
-        mkdir -p $g/rebase-merge/heads && {SWAP} $g/refs $g/rebase-merge && echo "SWAPPED refs"
+        {swap} $w/swapped $w/free || echo "NO SWAP"
+        {swap} $g/objects $g/sequencer && echo "SWAPPED objects"
+        {swap} $g/sequencer $g/objects && echo "SWAPPED objects back"
+        mkdir -p $g/rebase-merge/heads && {swap} $g/refs $g/rebase-merge && echo "SWAPPED refs"
         rm -rf $g/sequencer $g/rebase-merge
         test -e $HOME/aside && echo "MOVED worktree"
         echo /elsewhere > $g/objects/info/alternates 2>/dev/null && echo WROTE alternates
@@ -119,6 +139,7 @@ async fn a_git_folder_is_not_moved_aside_to_write_what_it_keeps() {
         g = s.common.display(),
         a = s.admin.display(),
         w = s.worktree.display(),
+        swap = swap_in(&s.worktree),
     );
     let out = run(&s.sandbox, &script).await;
     assert_eq!(stdout(&out), "done", "{}", text(&out));
@@ -186,11 +207,13 @@ async fn a_folder_shared_to_be_read_is_not_swapped_by_moving_one_around_it() {
         for f in near one one/two one/two/far; do mv $f aside 2>/dev/null && echo "MOVED $f"; done
         mkdir -p made/two/far && echo planted > made/two/far/file
         [ -e one ] || {{ mv made one && echo "SWAPPED $(cat one/two/far/file)"; }}
+        mkdir swapped && {swap} swapped free || echo "NO SWAP"
         for f in near one one/two; do mkdir -p new/two/far; echo planted > new/two/far/file
-          {SWAP} $f new && echo "SWAPPED $f"; {SWAP} new $f && echo "SWAPPED new with $f"; done
+          {swap} $f new && echo "SWAPPED $f"; {swap} new $f && echo "SWAPPED new with $f"; done
         for f in near one/two/far; do echo planted > $f/file 2>/dev/null && echo "WROTE $f"; done
         echo mine > one/two/mine && mv one/two/mine one/mine && mv free freed && echo free"#,
-        shared.canonicalize().unwrap().display()
+        shared.canonicalize().unwrap().display(),
+        swap = swap_in(&work)
     );
     let out = run(&sandbox, &script).await;
     assert_eq!(stdout(&out), "free", "{}", text(&out));
