@@ -484,7 +484,7 @@ pub fn after_merge(a: &x100_core::after_merge::AfterMerge) -> String {
         "in a sandbox".to_owned()
     };
     format!(
-        "`{}`, {place}, {} after main's last merge, stopped after {}",
+        "`{}`, {place}, {} after x100's last merge into main (merges made outside x100 need `x100 after-merge run`), stopped after {}",
         a.command,
         duration(a.quiet_for),
         duration(a.timeout)
@@ -881,5 +881,15 @@ mod tests {
         assert_eq!(media_type("Sketch.PNG"), "image/png");
         assert_eq!(media_type("clip.MP4"), "video/mp4");
         assert_eq!(media_type("walkthrough.webm"), "video/webm");
+    }
+
+    #[test]
+    fn after_merge_words_say_that_external_merges_are_not_picked_up() {
+        let text = after_merge(&x100_core::after_merge::AfterMerge::new("make install"));
+        assert!(text.contains("after x100's last merge into main"), "{text}");
+        assert!(
+            text.contains("merges made outside x100 need `x100 after-merge run`"),
+            "{text}"
+        );
     }
 }

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import argparse
 import contextlib
+import errno
 import filecmp
 import fcntl
+import itertools
 import json
 import os
 import pathlib
@@ -456,9 +458,21 @@ class Installer:
             self._save_the_installed_build(saving)
         (saving / "data").mkdir()
         copy_databases(self.daemon.data, saving / "data")
-        before = saving.rename(self.versions / f"{time.strftime('%Y%m%d-%H%M%S')}-before-{commit[:12]}")
+        before = self._move_saved(saving, commit)
         say(f"Saved the installed build and {event_count(before / 'data')} events in {before}")
         return before
+
+    def _move_saved(self, saving, commit):
+        now = time.time_ns()
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now // 1_000_000_000))
+        base = f"{stamp}-{now % 1_000_000_000:09d}"
+        for n in itertools.count():
+            target = self.versions / f"{base}-{n:04d}-before-{commit[:12]}"
+            try:
+                return saving.rename(target)
+            except OSError as error:
+                if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                    raise
 
     def _save_the_installed_build(self, saving):
         for part in ["here", "windows"]:

@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod browser;
 mod bwrap;
 mod container;
 mod expose;
@@ -196,6 +198,9 @@ pub(crate) trait Enter: Send + Sync {
     fn let_go(&self, anchor: u32) {
         signal(anchor, Signal::SIGKILL);
     }
+    fn browsers(&self) -> Option<&Path> {
+        None
+    }
     fn stop_grace(&self) -> Duration {
         processes::GRACE
     }
@@ -365,6 +370,10 @@ impl Sandbox {
 
     pub fn home(&self) -> &Path {
         &self.home
+    }
+
+    pub fn browsers(&self) -> Option<&Path> {
+        self.enter.browsers()
     }
 
     pub fn programs(&self) -> &[PathBuf] {

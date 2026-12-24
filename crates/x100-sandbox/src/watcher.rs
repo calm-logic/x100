@@ -11,7 +11,8 @@ use nix::errno::Errno;
 use nix::fcntl::OFlag;
 use nix::sys::event::{EventFilter, EventFlag, FilterFlag, KEvent, Kqueue};
 
-use crate::helper::{fail, parse};
+use crate::browser;
+use crate::helper::{Parsed, fail, parse};
 use crate::marks::Marks;
 use crate::seatbelt::SANDBOX_EXEC;
 use crate::{Error, io};
@@ -22,7 +23,19 @@ const LINGERS: Duration = Duration::from_secs(60);
 
 pub(crate) fn main(args: &[String]) -> Option<ExitCode> {
     match args.first().map(String::as_str)? {
-        "confine" => Some(confine(&args[1..])),
+        "confine" => Some(match parse(&args[1..]) {
+            Some(p) => confine(&p, p.command.clone(), Line::Dropped),
+            None => fail("confine: bad arguments"),
+        }),
+        "browse" => Some(browser::browse(&args[1..])),
+        "browsers" => Some(match parse(&args[1..]) {
+            Some(p) => match p.one("socket") {
+                Some(socket) => browser::serve(socket, &args[1..]),
+                None => fail("browsers: missing an option"),
+            },
+            None => fail("browsers: bad arguments"),
+        }),
+        "become-browser" => Some(become_browser(&args[1..])),
         "watch" => Some(match args.get(1) {
             Some(dir) => watch(Marks::at(PathBuf::from(dir))),
             None => fail("usage: watch DIR"),
@@ -33,10 +46,25 @@ pub(crate) fn main(args: &[String]) -> Option<ExitCode> {
     }
 }
 
-fn confine(args: &[String]) -> ExitCode {
+fn become_browser(args: &[String]) -> ExitCode {
     let Some(p) = parse(args) else {
-        return fail("confine: bad arguments");
+        return fail("become-browser: bad arguments");
     };
+    let (program, args) = match browser::take_pipes() {
+        Ok(taken) => taken,
+        Err(why) => return fail(&why),
+    };
+    let command = [p.command.clone(), vec![program], args].concat();
+    confine(&p, command, Line::Kept)
+}
+
+#[derive(PartialEq, Eq)]
+enum Line {
+    Kept,
+    Dropped,
+}
+
+fn confine(p: &Parsed, command: Vec<String>, launchd: Line) -> ExitCode {
     let (Some(marks), Some(profile)) = (p.one("marks"), p.one("profile")) else {
         return fail("confine: missing an option");
     };
@@ -48,7 +76,9 @@ fn confine(args: &[String]) -> ExitCode {
         Ok(mark) => mark,
         Err(e) => return fail(&e.to_string()),
     };
-    if let Err(e) = x100_seatbelt::leave_system_ports() {
+    if launchd == Line::Dropped
+        && let Err(e) = x100_seatbelt::leave_system_ports()
+    {
         return fail(&format!("letting go of the system's ports: {e}"));
     }
     if !std::io::stdin().is_terminal()
@@ -61,7 +91,7 @@ fn confine(args: &[String]) -> ExitCode {
     let failed = std::process::Command::new(SANDBOX_EXEC)
         .args(["-f", profile, "-D"])
         .arg(named)
-        .args(&p.command)
+        .args(command)
         .exec();
     fail(&format!("starting {SANDBOX_EXEC}: {failed}"))
 }
@@ -86,7 +116,7 @@ fn reading(fd: &impl AsRawFd) -> KEvent {
     )
 }
 
-fn exiting(pid: i32) -> KEvent {
+pub(crate) fn exiting(pid: i32) -> KEvent {
     KEvent::new(
         pid.cast_unsigned() as usize,
         EventFilter::EVFILT_PROC,
