@@ -39,7 +39,7 @@ x100 is free and open source.
 |---|---|
 | Desktop app | MVP |
 | Terminal interface (TUI) | MVP |
-| Mobile app | V2 |
+| Mobile app | V2. The daemon's side is built; the app is not yet part of this repository |
 
 Every client is a view onto the same daemon, so each shows the same projects, chat and tabs.
 
@@ -1330,6 +1330,10 @@ say whether its teams climb better than a lone agent or a team that never change
   - A command with a name runs in the background for up to a day. Pausing or stopping the work, withdrawing the grant or
     stopping the daemon ends the commands on the machine.
   - A changed host key stops everything there until the builder confirms the new one.
+- **proposed (2026-12-23)** A phone pairs with the daemon by scanning a QR code from `x100 pair`, once the builder
+  has turned the gateway on with `x100 gateway on`. It then follows projects, chats, decides held actions and
+  stops work, over an encrypted connection to an address the builder chose. It cannot change settings or read
+  credentials. `x100 devices` lists phones and revokes one.
 - **later** The same project, in step, on more than one device. A message typed on a phone appears on the
   laptop at once.
 - **later (owner, 2026-12-15)** Several machines: each runs its own projects, they are linked once with a pairing code,

@@ -5,6 +5,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A gateway for paired phones (2026-12-23).** The daemon serves JSON-RPC over WebSocket and TLS to phones with a
+  paired P-256 key, off until `x100 gateway on` (see ARCHITECTURE, "Gateway"). `x100 gateway`, `x100 pair` and
+  `x100 devices` manage it. Checked by `x100d/tests/gateway.rs`, `x100-tui/tests/gateway.rs` and the stored-log
+  fixture `gateway`. The mobile app's own `GatewayClient`, through its Node dialer, paired with a real `x100d`,
+  signed in, listed projects and was refused after revocation, on loopback under Linux. The app itself is in a
+  separate repository. Not checked: a physical phone, a LAN or VPN address, WSL2 port forwarding, and macOS.
 - **A browser for agents on macOS (2026-12-23, #57 step 6).** The headless Chromium runs in a second Seatbelt sandbox
   beside the agent's, where only its own program may run, and Playwright is used as it is. Checked by
   `x100-sandbox/tests/seatbelt_browser.rs`: fourteen uses of Playwright 1.64.1 and its own test runner with four browsers at once, a program and a library of the agent's that
