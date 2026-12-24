@@ -6,6 +6,7 @@ mod discover;
 mod error;
 mod gateway;
 mod hub;
+mod inherited;
 mod methods;
 mod relay;
 mod terminal;
@@ -32,6 +33,7 @@ pub use config::{
     SCRIPTS_ENV, SSH_PROGRAMS_ENV, SandboxKind, default_data_dir,
 };
 pub use error::Error;
+pub use inherited::keep_open_files_from_children;
 pub use relay::relay;
 pub use terminal::left_behind;
 pub use upgrade::restart_command;

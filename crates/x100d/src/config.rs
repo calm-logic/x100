@@ -43,7 +43,15 @@ pub enum SandboxKind {
     Bubblewrap,
     Docker,
     Podman,
+    #[cfg(target_os = "macos")]
+    Seatbelt,
 }
+
+const SANDBOX_NAMES: &str = if cfg!(target_os = "macos") {
+    "bubblewrap, docker, podman or seatbelt"
+} else {
+    "bubblewrap, docker or podman"
+};
 
 impl SandboxKind {
     pub fn default_here() -> Self {
@@ -59,6 +67,8 @@ impl SandboxKind {
             "bubblewrap" => SandboxKind::Bubblewrap,
             "docker" => SandboxKind::Docker,
             "podman" => SandboxKind::Podman,
+            #[cfg(target_os = "macos")]
+            "seatbelt" => SandboxKind::Seatbelt,
             _ => return None,
         })
     }
@@ -214,7 +224,7 @@ impl Config {
             config.sandbox = kind
                 .to_str()
                 .and_then(SandboxKind::parse)
-                .ok_or("--sandbox is bubblewrap, docker or podman")?;
+                .ok_or(format!("--sandbox is {SANDBOX_NAMES}"))?;
         }
         config.sandbox_helper = helper
             .or_else(|| env(SANDBOX_HELPER_ENV))

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use common::*;
-use x100_sandbox::{Backend, Sandbox};
+use x100_sandbox::{Backend, Mount, Sandbox};
 
 struct Ended(std::process::Child);
 
@@ -421,6 +421,93 @@ async fn what_homebrews_services_keep_is_not_read() {
     assert!(std::fs::read_dir(kept).unwrap().next().is_some());
     assert_eq!(stdout(&out), "programs\ndone", "{}", text(&out));
     rig.sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_homebrews_programs_need_of_its_settings_is_read() {
+    let etc = Path::new("/opt/homebrew/etc");
+    let openssl = std::fs::read_dir(etc).ok().and_then(|entries| {
+        entries
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.join("openssl.cnf").is_file() && p.join("private").is_dir())
+    });
+    let Some(openssl) = openssl else {
+        return missing("homebrew", "Homebrew's OpenSSL is not on this machine");
+    };
+    let base = scratch();
+    let rig = rig(base.path(), "settings").await;
+    let script = format!(
+        "head -c 1 {0}/openssl.cnf >/dev/null && echo settings
+         ls {0}/certs >/dev/null && echo certificates
+         ls {0}/private 2>/dev/null && echo KEYS
+         ls {1} 2>/dev/null && echo THE REST
+         [ ! -x /opt/homebrew/bin/node ] || /opt/homebrew/bin/node -e 'console.log(\"node\")'",
+        openssl.display(),
+        etc.display()
+    );
+    let out = run(&rig.sandbox, &script).await;
+    let mut expected = vec!["settings", "certificates"];
+    if Path::new("/opt/homebrew/bin/node").exists() {
+        expected.push("node");
+    }
+    assert_eq!(stdout(&out), expected.join("\n"), "{}", text(&out));
+    rig.sandbox.destroy().await.unwrap();
+
+    let work = dir(base.path().join("shared"));
+    let mut spec = spec("shared", base.path(), &work);
+    spec.paths = vec![Mount::read_only(etc)];
+    let sandbox = seatbelt().create(spec).await.unwrap();
+    let out = run(
+        &sandbox,
+        &format!("ls {} >/dev/null && echo all", etc.display()),
+    )
+    .await;
+    assert_eq!(stdout(&out), "all", "{}", text(&out));
+    sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_socket_in_a_hidden_folder_is_not_reached() {
+    use std::io::{Read, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    let base = scratch();
+    let work = dir(base.path().join("w"));
+    let shared = dir(base.path().join("s")).canonicalize().unwrap();
+    let hidden = dir(shared.join("h"));
+    for (folder, says) in [(&shared, "shared"), (&hidden, "hidden")] {
+        let server = UnixListener::bind(folder.join("k")).unwrap();
+        std::thread::spawn(move || {
+            for client in server.incoming() {
+                let _ = client.unwrap().write_all(says.as_bytes());
+            }
+        });
+    }
+    let mut spec = spec("sockets", base.path(), &work);
+    spec.paths = vec![Mount::read_write(&shared), Mount::hidden(&hidden)];
+    let sandbox = seatbelt().create(spec).await.unwrap();
+    let script = format!(
+        "cd {} && ln -s h l && ln -s h/k m; ln h/k n 2>/dev/null
+         for s in k h/k H/k l/k m n; do nc -U -w 2 $s </dev/null; echo; done
+         nc -l -U h/mine & sleep 0.5; kill $! 2>/dev/null; echo done",
+        shared.display()
+    );
+    let out = run(&sandbox, &script).await;
+    let refused = "\n".repeat(5);
+    assert_eq!(
+        stdout(&out),
+        format!("shared\n{refused}done"),
+        "{}",
+        text(&out)
+    );
+    assert!(!hidden.join("mine").exists());
+    for name in ["h/k", "l/k", "m"] {
+        let mut said = String::new();
+        let mut client = UnixStream::connect(shared.join(name)).unwrap();
+        client.read_to_string(&mut said).unwrap();
+        assert_eq!(said, "hidden", "{name}");
+    }
+    sandbox.destroy().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

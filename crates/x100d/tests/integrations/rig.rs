@@ -258,6 +258,7 @@ pub struct Project {
 
 pub async fn project(r: &Rig, name: &str) -> Project {
     let id = create_project(&r.client, &r.env, name).await;
+    crate::common::review_every_part(&r.client, id).await;
     r.client
         .request(ChangeProjectSetting {
             project: id,

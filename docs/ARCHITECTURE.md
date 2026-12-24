@@ -1605,8 +1605,9 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   task does not change what it says. **proposed (K5d)** A merge that fails sends the task back to its author with no
   `Reviewed`, and the next report opens a new Review run.
 - **What agents review.** **decided (owner, 2026-12-22, #94)** `Settings::review.agents` (`AgentsReview`, set with
-  `SettingChange::AgentsReview`, MCP `{"agents_review": "finished_work"}`) is `EveryPart` unless the builder chose
-  `FinishedWork`; settings stored before it read as `EveryPart`. With `FinishedWork`:
+  `SettingChange::AgentsReview`, MCP `{"agents_review": "finished_work"}`) is `FinishedWork` in
+  a new project (**decided (owner, 2026-12-24, #132)**, `x100d/src/defaults.rs`), stored with the project when it is
+  made. Settings stored without a choice read as `EveryPart`, so a project from before keeps it. With `FinishedWork`:
   - A completed report on a task whose top task is the builder's (`ProjectState::lands_without_a_review_of_its_own`) is
     accepted by the daemon in the commit that records it, as the lead's own report on a builder's task is, and lands
     through the project's check and the builder's review before merge as any accepted work does. The delegator gets
@@ -3546,6 +3547,11 @@ passed over with the reason and no connection starts. The daemon setting `run_wi
 marked unsafe in Settings and asked for before it turns on, lets connections run uncontained as the builder.
 Sandboxes end with the daemon.
 
+**As built (2026-12-24, #141).** A file that is open in a process is open in what it starts, whatever a sandbox shows
+of the disk. So `x100d`'s first step at start is to mark every file it was started with, other than its standard input,
+output and error, to close in the programs it starts (`inherited.rs`). It closes none of them itself. If it cannot,
+it does not start. `x100d --test inherited_files` starts a daemon with files open and has an agent try them.
+
 **As built (2026-11-28).** No sandbox shows the daemon's socket or its data directory, so nothing run inside can
 speak the daemon's protocol: the builder's own tools are kept from agents by the tool catalogue, and this is the
 other half. A sandbox's own directory is under the data directory's `sb`, and the proxy's public certificate
@@ -3684,6 +3690,8 @@ profile took about 16 ms in the first trial.
 - Listening on, and connecting to, a Unix socket in those writable paths, which the contract's
   `host_reaches_a_socket_inside` needs. Point 5 still decides every other Unix socket.
 - Denying every hidden path, after all of that.
+- Denying `file-write-unlink` on a writable folder that holds a read-only or hidden path, and on each folder between
+  them, after the allows, so that it cannot be renamed or removed. See the write list below.
 
 A path shown from another place (`Source::Host`) is refused with an error that says Seatbelt cannot move a path, and so
 are the network and the host's addresses until step 2. So the orchestration folder, skill assets and a login file,
@@ -3743,9 +3751,22 @@ The rest wait for their step:
   - Never `config`, `config.worktree`, `commondir`, `gitdir`, `hooks/`, `info/` or `objects/info/alternates`, and no
     new name.
   - The worktree's `.git` is read-only, so it cannot be rewritten, removed or renamed (the PC's point 2).
+  - A writable folder that holds a read-only path, such as `objects` around `objects/info` and `refs` around
+    `refs/remotes` and `refs/x100`, cannot be renamed or removed, in both the common and the admin directory. Rules
+    match names, not files, and Seatbelt allows a rename by the rules of both names. So `objects` renamed to
+    `sequencer` left `objects/info` behind its deny, `sequencer/info/alternates` could be written, and renaming it
+    back made the daemon's Git read objects from any path the agent named (security review B, 2026-12-23). The profile
+    denies `file-write-unlink` on the folder's own name and on each folder between it and the read-only path. The
+    worktree holds the read-only `.git` and could be renamed into the writable home the same way, so the same rule
+    covers it. Writing, renaming and removing inside such a folder still works, such as a new pack and a ref's lock.
+    The rule comes from what is shown, whatever it is. So a folder a project shares to be read, inside one it shares to
+    be written, can't be swapped for another by moving the folders between them. On Linux each path of the Git store is
+    a mount of its own, and the PC saw every such rename answer `EBUSY`, in bubblewrap and in Docker (2026-12-24).
   - The repository's objects are read-only, and nothing else of the repository's Git directory is shown.
-- *How rules combine.* Measured: the last matching rule wins. So the profile emits one rule per path, from the
-  shallowest to the deepest, as a later, deeper mount wins on Linux. A path that does not exist yet resolves through
+- *How rules combine.* Measured: among rules for the same operation the last matching one wins. So the profile emits
+  one rule per path, from the shallowest to the deepest, as a later, deeper mount wins on Linux. A rule that names one
+  operation, such as `file-read-data`, beats a rule for the whole family, `file-read*`, wherever the two stand and
+  whichever of them denies (2026-12-24). So what a later rule must be able to undo is written with `*`. A path that does not exist yet resolves through
   its nearest existing parent. `Mount::named` and `Mount::prefix` express "this name may be written". Only `Seatbelt`
   takes them, and bubblewrap and containers refuse them.
 - *Also built:*
@@ -3779,6 +3800,11 @@ The rest wait for their step:
     `config.worktree`, a rewritten `.git`, and a nested repository with its own filter and fsmonitor (the case of
     GHSA-2wv2-5rrf-58wv). Then it runs the builder's plain `git status`, `git add` and `git checkout -b`, and a
     daemon commit, outside, and nothing runs.
+- `tests/seatbelt_renames.rs` renames `objects` and `refs` of both directories, and the worktree, to writable
+  names and plants `alternates`, `refs/remotes` and `refs/x100` by that route. Each rename is refused and nothing is
+  planted. Its second test commits, makes and deletes nested branches and tags, repacks, packs refs, expires reflogs
+  and renames inside the worktree and the home, and the daemon then takes the branch. Without the `file-write-unlink`
+  rule the first test fails: the `alternates` route and every rename succeed.
 - *Shown failing with a rule removed:*
   - With the private common directory writable, both new tests and `everyday_git_that_writes_refs_works_inside`
     fail.
@@ -3972,8 +3998,21 @@ removed in turn:
   service can be reached (point 5).
 - If both the daemon and the watcher are killed, the agent's processes run until a daemon ends the leftovers.
 
-*Not yet, for when the daemon can choose `Seatbelt`:* its start must call `end_leftovers` on the sandboxes' folder
-before it removes that folder.
+*A mark that is gone (2026-12-24).* macOS answers "refused" for a path that does not exist. So once the canary is
+removed, every sandboxed program that may read files looks like a member. This paused 18 of a Mac's own services, the
+keychain's among them, when a sandbox's folder was removed while its watcher was ending it. So each look at the
+processes ends by checking that the canary and the sandbox's mark are still the same files. If not, the ending fails and
+says so, before anything is signalled. Whatever was paused and not ended is resumed when the ending returns.
+*Measured:* it answers the same for an ended process, for one that has become another program since, and for a name it
+can't resolve, so a refusal alone proves nothing. The canary is asked about first and the mark last: a "may read" for the
+mark then shows that the process was still the one asked about. A paused process is found again by the identity that it
+keeps when it becomes another program.
+
+*Daemon start:* on macOS the daemon's start calls `end_leftovers` on the sandboxes' folder before it removes that
+folder, whichever sandbox it now uses: the folder is the only record of what a crashed daemon left running. If the
+ending fails, the daemon says so, makes no sandbox and starts no agent in one. `tests/seatbelt_leftovers.rs` starts a
+daemon on its own folder with a sandbox left by a dead watcher, once in `Seatbelt` and once in another sandbox, and
+sees its member ended.
 
 **4. Logins. decided (owner, 2026-12-20)** On macOS a Claude terminal connection does not use the builder's local
 login. The builder makes a long-lived token once with `claude setup-token`, x100 keeps it in the vault, and the proxy
@@ -4049,8 +4088,9 @@ lead to the crash reporter, in the same place. So a crash inside leaves no repor
   refused as the plain name is, for reading, writing and looking. A test holds it.
 - *What Homebrew's services keep.* The profile shows `/opt/homebrew`, and `/usr/local` through `/usr`. Databases and
   other services keep their data in `var` there and their configuration in `etc`, as files of the builder's. Reading
-  both is denied, but for the certificates, OpenSSL's folder and Git's configuration in `etc`. A program that needs
-  more of `etc` cannot read it.
+  both is denied, but for the certificates, OpenSSL's folder without its `private`, and Git's configuration in `etc`.
+  Homebrew's Node does not start without OpenSSL's settings. A program that needs more of `etc` cannot read it, unless
+  the builder shares it with the project.
 
 *The daemon's terminal.* A daemon started from a terminal passes that terminal on to what it starts, and the profile
 allows `/dev/tty`. So the launcher lets go of its terminal unless its own input is one, as it is for a connection that
