@@ -355,3 +355,27 @@ async fn upgrade(stream: TcpStream, tls: TlsAcceptor) -> Result<Socket, String> 
         .await
         .map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blocked_address_is_not_admitted_and_another_is() {
+        let gateway = Gateway::default();
+        let now = Timestamp::from_millis(1000);
+        let stranger = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2));
+        for _ in 0..5 {
+            assert!(gateway.admit(stranger, now).is_some());
+            gateway.throttle().failed(stranger, now);
+        }
+        assert!(gateway.admit(stranger, now).is_none());
+        assert!(
+            gateway
+                .admit(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 3)), now)
+                .is_some()
+        );
+        let later = now + Duration::from_secs(60);
+        assert!(gateway.admit(stranger, later).is_some());
+    }
+}

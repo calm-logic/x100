@@ -3778,4 +3778,4 @@ A phone's `events.subscribe` shows it the projects and nothing else of the daemo
 
 The daemon pings a phone every 30 seconds and closes a connection it has heard nothing from for 45.
 
-Five failed attempts from one address within a minute make the gateway drop that address's connections for a minute, doubling with each further burst up to 15 minutes. A phone does not count against the daemon being idle.
+Five failed attempts from one address within a minute make the gateway drop that address's connections for a minute, doubling with each further burst up to 15 minutes. A loopback address is never dropped, because a forwarder on the daemon's machine brings every connection from it. A phone does not count against the daemon being idle.

@@ -5915,7 +5915,8 @@ protocol's side of it is in the [Gateway section of PROTOCOL.md](../crates/x100-
   every method, so a new one does not compile until it is classed). `events.subscribe` shows a phone the project
   list and each project's log, and nothing else of the daemon.
 - **Limits.** 64 KiB in and 8 MiB out per message, 16 connections that have not signed in and 64 in all, 10
-  seconds to sign in, and an address that fails five times in a minute is dropped for a while. The daemon pings
+  seconds to sign in, and an address that fails five times in a minute is dropped for a while. A loopback address
+  is not, since a forwarder on this machine brings every phone and every stranger from it. The daemon pings
   every 30 seconds and closes a connection it has heard nothing from for 45.
 - **No build match.** A phone's `hello` checks the protocol version only, since the app is built apart from the
   daemon.

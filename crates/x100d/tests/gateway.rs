@@ -366,18 +366,16 @@ async fn turning_the_gateway_off_ends_every_session() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn repeated_failures_drop_the_address_without_refusing_the_phone() {
+async fn failures_through_a_forwarder_on_this_machine_do_not_lock_the_phone_out() {
     let d = Daemon::start().await;
     d.enable().await;
     let offer = d.offer().await;
     let phone = Phone::new();
     d.pair(&phone).await;
-    for _ in 0..5 {
+    for _ in 0..12 {
         let mut link = Link::open(&offer).await;
         assert_eq!(link.sign_in(&Phone::new()).await, code(ErrorCode::NotFound));
     }
-    assert!(tls(&offer).await.is_err(), "a blocked address is dropped");
-    d.clock.advance(Duration::from_secs(61));
     Link::signed_in(&offer, &phone).await;
 }
 

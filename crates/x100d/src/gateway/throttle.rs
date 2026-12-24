@@ -43,6 +43,9 @@ impl Throttle {
     }
 
     pub(crate) fn failed(&mut self, host: IpAddr, now: Timestamp) {
+        if host.is_loopback() {
+            return;
+        }
         self.hosts.retain(|_, r| !r.forgotten(now));
         let record = self.hosts.entry(host).or_default();
         record.failures.retain(|at| *at + WINDOW > now);
@@ -69,7 +72,7 @@ mod tests {
 
     use super::*;
 
-    const HOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    const HOST: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2));
 
     fn at(secs: u64) -> Timestamp {
         Timestamp::from_millis(secs * 1000)
@@ -95,6 +98,16 @@ mod tests {
         fail(&mut t, 64);
         assert!(t.blocked(HOST, at(68 + 119)));
         assert!(!t.blocked(HOST, at(68 + 120)));
+    }
+
+    #[test]
+    fn a_forwarder_on_this_machine_is_never_blocked() {
+        let forwarder = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let mut t = Throttle::default();
+        for second in 0..50 {
+            t.failed(forwarder, at(second));
+            assert!(!t.blocked(forwarder, at(second)));
+        }
     }
 
     #[test]
