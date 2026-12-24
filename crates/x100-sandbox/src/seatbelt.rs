@@ -91,6 +91,8 @@ const PROGRAMS_NEED: &[&str] = &[
     "/usr/local/etc/openssl@",
 ];
 
+const OPENSSL_KEYS: &str = "^/(opt/homebrew|usr/local)/etc/openssl@[^/]*/private(/|$)";
+
 pub(crate) const SEARCH_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 #[derive(Debug, Clone)]
@@ -276,18 +278,16 @@ pub(crate) fn profile(
     metadata.dedup();
 
     r.rule("allow", "file-read*", "(subpath {})", &trees);
-    r.rule(
-        "deny",
-        "file-read-data file-read-xattr",
-        "(subpath {})",
-        &SERVICES_KEEP.iter().map(PathBuf::from).collect::<Vec<_>>(),
-    );
+    let kept: Vec<PathBuf> = SERVICES_KEEP.iter().map(PathBuf::from).collect();
+    r.rule("deny", "file-read*", "(subpath {})", &kept);
+    r.rule("allow", "file-read-metadata", "(subpath {})", &kept);
     r.rule(
         "allow",
         "file-read*",
         "(prefix {})",
         &PROGRAMS_NEED.iter().map(PathBuf::from).collect::<Vec<_>>(),
     );
+    r.rule("deny", "file-read*", "(regex {})", &[OPENSSL_KEYS.into()]);
     r.rule("allow", "file-read*", "(literal {})", &files);
     r.rule(
         "allow",
@@ -896,7 +896,7 @@ mod tests {
         );
         let programs = rule_at(&made, Path::new("/usr"), "allow file-read*");
         for kept in SERVICES_KEEP {
-            let denied = rule_at(&made, Path::new(kept), "deny file-read-data");
+            let denied = rule_at(&made, Path::new(kept), "deny file-read*");
             assert!(denied > programs, "{kept}");
             for needed in PROGRAMS_NEED.iter().filter(|p| p.starts_with(kept)) {
                 assert!(

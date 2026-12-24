@@ -1041,10 +1041,9 @@ async fn next_connection_finds_files_and_a_served_port(backend: &dyn Backend) {
 }
 
 async fn next_connection(backend: &dyn Backend, expose: Option<u16>) {
-    let Some(node) = program_paths("node") else {
+    let Some((node, node_bin)) = node() else {
         panic!("node is not installed on this machine");
     };
-    let node_bin = node[0].join("bin");
     let base = scratch();
     let work = dir(base.path().join("work"));
     let mut spec = spec("handoff", base.path(), &work);
@@ -1622,13 +1621,12 @@ async fn terminal_reaches_inside(backend: &dyn Backend) {
 }
 
 async fn host_reaches_a_socket_inside(backend: &dyn Backend) {
-    let Some(node) = program_paths("node") else {
+    let Some((node, node_bin)) = node() else {
         panic!("node is not installed on this machine");
     };
     let base = scratch();
     let work = dir(base.path().join("work"));
     let mut spec = spec("socket", base.path(), &work);
-    let node_bin = node[0].join("bin");
     spec.programs = node;
     let sandbox = backend.create(spec).await.unwrap();
     let mut env = base_env(&sandbox);
@@ -1748,10 +1746,9 @@ async fn node_sandbox(
     base: &std::path::Path,
     test: &str,
 ) -> (x100_sandbox::Sandbox, Vec<(String, String)>) {
-    let Some(node) = program_paths("node") else {
+    let Some((node, node_bin)) = node() else {
         panic!("node is not installed on this machine");
     };
-    let node_bin = node[0].join("bin");
     let work = dir(base.join(test));
     let mut spec = spec(test, base, &work);
     spec.programs = node;

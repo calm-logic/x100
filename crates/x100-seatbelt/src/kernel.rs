@@ -115,7 +115,14 @@ pub(crate) fn name(pid: i32) -> Option<String> {
     Some(String::from_utf8_lossy(&name).into_owned())
 }
 
-pub(crate) fn denied(pid: i32, version: i32, read: Option<&CString>) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    Allowed,
+    Refused,
+    Unknown,
+}
+
+pub(crate) fn verdict(pid: i32, version: i32, read: Option<&CString>) -> Verdict {
     let token = token(pid, version);
     let verdict = match read {
         Some(path) => unsafe {
@@ -130,7 +137,11 @@ pub(crate) fn denied(pid: i32, version: i32, read: Option<&CString>) -> bool {
             sandbox_check_by_audit_token(token, std::ptr::null(), SANDBOX_CHECK_NO_REPORT)
         },
     };
-    verdict != 0
+    match verdict {
+        0 => Verdict::Allowed,
+        1 => Verdict::Refused,
+        _ => Verdict::Unknown,
+    }
 }
 
 pub(crate) fn signal(pid: i32, version: i32, signal: i32) -> io::Result<()> {
