@@ -67,6 +67,9 @@ pub fn harness_account(daemon: &DaemonState, h: &x100_core::harness::Harness) ->
         }
         return base.to_owned();
     }
+    if h.is_on_token() {
+        return format!("{base} \u{b7} token");
+    }
     if h.credential.is_some() {
         return format!("{base} \u{b7} API key");
     }
@@ -444,6 +447,11 @@ pub fn when(at: Timestamp, now: Timestamp, zone: &jiff::tz::TimeZone) -> String 
         shown.year(),
         clock(&shown)
     )
+}
+
+pub fn day(at: Timestamp, zone: &jiff::tz::TimeZone) -> String {
+    let at = zoned(at, zone);
+    at.strftime("%b %-d, %Y").to_string()
 }
 
 pub fn when_full(at: Timestamp, zone: &jiff::tz::TimeZone) -> String {

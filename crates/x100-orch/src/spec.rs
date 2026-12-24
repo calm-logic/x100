@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use x100_core::credential::Projects;
-use x100_core::id::{AgentId, HarnessId};
+use x100_core::fold::DaemonState;
+use x100_core::id::{AgentId, CredentialRef, HarnessId, ProjectId};
 use x100_core::run::{Lease, RunPurpose};
 use x100_harness::{ConnectionSpec, Harness, Permissions, SpawnHook, StallPolicy};
 use x100_router::Choice;
@@ -235,25 +236,32 @@ pub(crate) fn api_key(
     harness: &dyn Harness,
 ) -> Option<(String, String)> {
     let key = harness.api_key()?;
-    shared.daemon.with_state(|d| {
-        if let Some(bound) = d.harness(harness_id).and_then(|h| h.credential) {
-            return Some((key.env.clone(), bound.to_string()));
-        }
-        d.credentials()
-            .map(|r| &r.credential)
-            .find(|c| {
-                let project = match &c.scope.projects {
-                    Projects::All => true,
-                    Projects::Only(p) => p.contains(&ctx.id),
-                };
-                project
-                    && c.scope
-                        .hosts
-                        .iter()
-                        .any(|h| h.eq_ignore_ascii_case(&key.host))
-            })
-            .map(|c| (key.env.clone(), c.reference.to_string()))
-    })
+    let found = shared
+        .daemon
+        .with_state(|d| credential_for(d, ctx.id, harness_id, &key.host))?;
+    Some((key.env, found.to_string()))
+}
+
+fn credential_for(
+    d: &DaemonState,
+    project: ProjectId,
+    harness: HarnessId,
+    host: &str,
+) -> Option<CredentialRef> {
+    if let Some(bound) = d.harness(harness).and_then(|h| h.credential) {
+        return Some(bound);
+    }
+    d.credentials()
+        .map(|r| &r.credential)
+        .filter(|c| !d.settings().is_an_accounts_token(c.reference))
+        .find(|c| {
+            let in_project = match &c.scope.projects {
+                Projects::All => true,
+                Projects::Only(p) => p.contains(&project),
+            };
+            in_project && c.scope.hosts.iter().any(|h| h.eq_ignore_ascii_case(host))
+        })
+        .map(|c| c.reference)
 }
 
 pub(crate) fn login(
@@ -271,6 +279,56 @@ pub(crate) fn login(
         dir,
         files: harness.login_files(),
     })
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::*;
+    use x100_core::credential::{Credential, CredentialScope, VaultScope};
+    use x100_core::event::{DaemonEvent, Envelope, Seq};
+    use x100_core::harness::{HarnessAccount, HarnessAuth, HarnessProvider};
+    use x100_core::party::Actor;
+    use x100_core::settings::DaemonSetting;
+    use x100_core::time::Timestamp;
+
+    #[test]
+    fn a_harness_with_no_key_of_its_own_never_takes_an_accounts_token() {
+        let host = HarnessProvider::ClaudeCode.api_host();
+        let (token, key) = (CredentialRef::from_u128(1), CredentialRef::from_u128(2));
+        let (project, harness) = (ProjectId::from_u128(3), HarnessId::from_u128(4));
+        let added = |reference| {
+            DaemonEvent::CredentialAdded(Credential {
+                reference,
+                name: "of Claude Code".into(),
+                scope: CredentialScope {
+                    hosts: [host.to_owned()].into(),
+                    commands: Default::default(),
+                    projects: Projects::All,
+                },
+                vault: VaultScope::Global,
+            })
+        };
+        let accounts =
+            DaemonEvent::SettingChanged(DaemonSetting::HarnessAccounts(vec![HarnessAccount {
+                id: HarnessId::from_u128(5),
+                provider: HarnessProvider::ClaudeCode,
+                label: None,
+                auth: HarnessAuth::Token(token),
+            }]));
+        let mut state = DaemonState::default();
+        let mut found = Vec::new();
+        for (n, event) in (1..).zip([added(token), accounts, added(key)]) {
+            let row = Envelope {
+                seq: Seq(n),
+                at: Timestamp::from_millis(n),
+                by: Actor::Builder,
+                event,
+            };
+            state.apply(&row).unwrap();
+            found.push(credential_for(&state, project, harness, host));
+        }
+        assert_eq!(found, [Some(token), None, Some(key)]);
+    }
 }
 
 #[cfg(test)]

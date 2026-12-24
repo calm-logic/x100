@@ -8,6 +8,7 @@ use x100_core::capacity::Account;
 use x100_core::harness::HarnessKind;
 
 const KEY: &str = "sk-ant-app-test-not-a-real-key-99b1";
+const TOKEN: &str = "x100-app-test-not-a-real-token-41c7";
 
 #[test]
 fn connecting_multiple_distinct_provider_accounts_shows_one_row_per_account() {
@@ -91,10 +92,28 @@ fn connecting_multiple_distinct_provider_accounts_shows_one_row_per_account() {
         })
     });
 
+    click(&mut vcx, "harness-add-open");
+    click(&mut vcx, "connect-auth");
+    click(&mut vcx, "connect-auth-2");
+    click(&mut vcx, "connect-token");
+    vcx.simulate_input(TOKEN);
+    click(&mut vcx, "connect-submit");
+    pump_until(&mut vcx, "the token account appears once", |vcx| {
+        vcx.read(|cx| {
+            settings.read(cx).shown().is_some_and(|m| {
+                let on_token = |h: &&x100_app::settings::HarnessChoice| {
+                    h.label == "Claude Code \u{b7} token" && h.detail.starts_with("Token added ")
+                };
+                m.harnesses.iter().filter(on_token).count() == 1
+            })
+        })
+    });
+
     let shown = vcx.read(|cx| settings.read(cx).shown().cloned().unwrap());
-    assert_eq!(shown.harnesses.len(), before + 3);
+    assert_eq!(shown.harnesses.len(), before + 4);
     let daemon = client.state().daemon;
-    assert!(!format!("{daemon:?}").contains(KEY));
+    let folded = format!("{daemon:?}");
+    assert!(!folded.contains(KEY) && !folded.contains(TOKEN));
     let work_id = shown
         .harnesses
         .iter()

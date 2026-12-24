@@ -33,6 +33,10 @@ struct Setup {
 }
 
 async fn setup() -> Option<Setup> {
+    setup_on(false).await
+}
+
+async fn setup_on(token: bool) -> Option<Setup> {
     let program = installed("claude")?;
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("work");
@@ -56,6 +60,7 @@ async fn setup() -> Option<Setup> {
     let mut config = ClaudeTerminalConfig::new();
     config.program = program;
     config.base_url = Some(provider.url());
+    config.token = token;
     config.inherit_env = vec!["PATH".into()];
     let clock = FakeClock::new(Timestamp::from_millis(1));
     Some(Setup {
@@ -290,6 +295,92 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
     .await;
     assert_eq!(s.provider.unused(), 0);
     s.assert_nothing_left_the_machine();
+}
+
+#[tokio::test]
+async fn claude_in_a_terminal_runs_on_a_token_with_no_login_and_resumes() {
+    let Some(s) = setup_on(true).await else {
+        return;
+    };
+    let reference = "x100-reference-in-place-of-the-token";
+    let sessions = s.work.with_file_name("sessions");
+    let on_token = |n: u128| {
+        let mut spec = s.spec(n);
+        spec.login = None;
+        spec.session_dir = Some(sessions.clone());
+        spec.env
+            .push(("CLAUDE_CODE_OAUTH_TOKEN".into(), reference.into()));
+        spec
+    };
+    let before = files_under(&s.login);
+
+    s.provider.reply(Reply::Text("Done one.".into()));
+    let mut w = s.start(on_token(1)).await;
+    let session = w.handle.info().session.clone().unwrap();
+    w.handle.turn("FIRST-TURN-MARKER").await.unwrap();
+    let first = w.until_end().await;
+    assert!(
+        plain(&first).contains(&ConnectionOutput::Text("Done one.".into())),
+        "{first:#?}"
+    );
+    w.handle.stop().await;
+    while w.next().await.is_some() {}
+
+    s.provider.reply(Reply::Text("Done two.".into()));
+    let mut spec = on_token(2);
+    spec.resume = Some(session);
+    let mut w = s.start(spec).await;
+    w.handle.turn("SECOND-TURN-MARKER").await.unwrap();
+    let second = w.until_end().await;
+    assert!(
+        plain(&second).contains(&ConnectionOutput::Text("Done two.".into())),
+        "{second:#?}"
+    );
+    w.handle.stop().await;
+
+    let requests = s.provider.requests();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert_eq!(
+            request.header("authorization"),
+            Some(format!("Bearer {reference}").as_str())
+        );
+        assert_eq!(request.header("x-api-key"), None);
+    }
+    assert!(
+        requests[1].body.to_string().contains("FIRST-TURN-MARKER"),
+        "the second connection resumed the first one's session"
+    );
+    assert_eq!(files_under(&s.login), before, "the login is not used");
+    assert!(!sessions.join(".credentials.json").exists());
+    s.assert_nothing_left_the_machine();
+}
+
+#[tokio::test]
+async fn a_terminal_on_a_token_does_not_start_without_one() {
+    let mut config = ClaudeTerminalConfig::new();
+    config.token = true;
+    let clock = FakeClock::new(Timestamp::from_millis(1));
+    let harness = ClaudeTerminal::new(config, Arc::new(clock));
+    assert!(
+        harness.login_hosts().is_empty(),
+        "no host is passed through"
+    );
+    assert!(harness.login_files().is_empty());
+    let key = harness.api_key().unwrap();
+    assert_eq!(
+        (key.env.as_str(), key.host.as_str()),
+        ("CLAUDE_CODE_OAUTH_TOKEN", "api.anthropic.com")
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let refused = harness
+        .start(spec(1, dir.path(), MODEL, Effort::Low))
+        .await
+        .err();
+    assert!(
+        matches!(refused, Some(x100_harness::StartError::NoLogin)),
+        "{refused:?}"
+    );
 }
 
 #[tokio::test]

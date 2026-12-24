@@ -59,7 +59,10 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   `claude-opus-4-6` as too long, and took 361,000 to `claude-opus-5-5`.
 - **Login.** `ANTHROPIC_API_KEY` (sent as `X-Api-Key`), `ANTHROPIC_AUTH_TOKEN` (Bearer),
   `CLAUDE_CODE_OAUTH_TOKEN` (a subscription token from `claude setup-token`), or the stored login. `--bare`
-  reads only the API key. Anthropic's terms do not let third-party products offer claude.ai login without
+  reads only the API key. With a made-up value in `CLAUDE_CODE_OAUTH_TOKEN` and no stored login, 2.1.353 sends it as
+  `Authorization: Bearer` to `api.anthropic.com`, asks for no other host, and on a 401 fails without trying to
+  refresh (2026-12-21, against a stand-in for the API). It leaves the variable out of the environment of the commands
+  it runs (2026-12-23). So a vault reference can stand there. Anthropic's terms do not let third-party products offer claude.ai login without
   approval.
 - **Proxy.** Honours `HTTPS_PROXY` and takes extra authorities from `NODE_EXTRA_CA_CERTS`. `ANTHROPIC_BASE_URL`
   moves the base URL. Main host `api.anthropic.com`. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` cuts the

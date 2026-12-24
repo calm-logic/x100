@@ -34,7 +34,7 @@ fn allowed(daemon: &DaemonState, scripted: bool) -> BTreeSet<HarnessId> {
         .machines()
         .flat_map(|m| m.harnesses.iter())
         .filter_map(|id| daemon.harness(*id))
-        .filter(|h| scripted || h.login.is_some())
+        .filter(|h| scripted || h.login.is_some() || h.is_on_token())
         .map(|h| h.id)
         .collect()
 }

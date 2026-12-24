@@ -1,0 +1,187 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {
+      "ref_01MAJGKF54JBXH4AH04JDQBX05": {
+        "hosts": [
+          "api.anthropic.com"
+        ],
+        "name": "Claude Code (Key) API key",
+        "replaced": false
+      },
+      "ref_01MAJGKF5F9Q7A81WV3DQM9E1A": {
+        "hosts": [
+          "api.anthropic.com"
+        ],
+        "name": "Claude Code (Token) token",
+        "replaced": false
+      }
+    },
+    "events": 24,
+    "harnesses": {
+      "hns_01MAJGKF4VHWQYF1QTZKJ4WY2T": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      },
+      "hns_01MAJGKF4ZPS0QESX12DX6DW02": {
+        "kind": "claude_code_terminal",
+        "models": [
+          "claude-fable-5-2",
+          "claude-opus-5-5",
+          "claude-sonnet-5-5",
+          "claude-haiku-5-5"
+        ],
+        "tiers": [
+          "top",
+          "top",
+          "mid",
+          "small"
+        ]
+      },
+      "hns_01MAJGKF544AW1AMWX377PCPZR": {
+        "kind": "claude_code",
+        "models": [
+          "claude-fable-5-2",
+          "claude-opus-5-5",
+          "claude-sonnet-5-5",
+          "claude-haiku-5-5"
+        ],
+        "tiers": [
+          "top",
+          "top",
+          "mid",
+          "small"
+        ]
+      },
+      "hns_01MAJGKF5F2XY4TSRA7MKNBPX8": {
+        "kind": "claude_code_terminal",
+        "models": [
+          "claude-fable-5-2",
+          "claude-opus-5-5",
+          "claude-sonnet-5-5",
+          "claude-haiku-5-5"
+        ],
+        "tiers": [
+          "top",
+          "top",
+          "mid",
+          "small"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01MAJGKDXFGS71DNRD19BFED77": {
+        "cap": 16,
+        "harnesses": 4,
+        "name": "local"
+      }
+    },
+    "projects": [],
+    "settings": {
+      "accounts": [
+        {
+          "auth": {
+            "login": "/work/test/claude-work"
+          },
+          "id": "hns_01MAJGKF4ZPS0QESX12DX6DW02",
+          "label": "Login",
+          "provider": "claude_code"
+        },
+        {
+          "auth": {
+            "api_key": "ref_01MAJGKF54JBXH4AH04JDQBX05"
+          },
+          "id": "hns_01MAJGKF544AW1AMWX377PCPZR",
+          "label": "Key",
+          "provider": "claude_code"
+        },
+        {
+          "auth": {
+            "token": "ref_01MAJGKF5F9Q7A81WV3DQM9E1A"
+          },
+          "id": "hns_01MAJGKF5F2XY4TSRA7MKNBPX8",
+          "label": "Token",
+          "provider": "claude_code"
+        }
+      ],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 0,
+      "github": null,
+      "gitlab": false,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "lead_and_delegators_below": 97,
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 0,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": true,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_connection_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_connections_per_login": 4,
+      "turns_without_progress": 3,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {}
+}
