@@ -123,6 +123,14 @@ impl DaemonState {
         Ok(state)
     }
 
+    pub fn projects_only(&self) -> Self {
+        Self {
+            seq: self.seq,
+            projects: self.projects.clone(),
+            ..Self::default()
+        }
+    }
+
     pub fn apply(&mut self, e: &Envelope<DaemonEvent>) -> Result<Changes<DaemonPart>, FoldError> {
         let expected = expected_after(self.seq);
         if e.seq != expected {

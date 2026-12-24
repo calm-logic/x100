@@ -10,6 +10,7 @@ use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
+use tokio::time::{Instant, Interval, MissedTickBehavior};
 use tokio_tungstenite::tungstenite;
 use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -145,13 +146,20 @@ enum Reader {
         read: BufReader<OwnedReadHalf>,
         max: usize,
     },
-    Frames(SplitStream<Socket>),
+    Frames {
+        frames: SplitStream<Socket>,
+        silent_at_most: Duration,
+    },
 }
 
 #[allow(clippy::large_enum_variant)]
 enum Writer {
     Lines(OwnedWriteHalf),
-    Frames(SplitSink<Socket, Frame>),
+    Frames {
+        sink: SplitSink<Socket, Frame>,
+        ping_every: Duration,
+        send_within: Duration,
+    },
 }
 
 enum Inbound {
@@ -199,8 +207,18 @@ pub(crate) async fn serve_phone(
         device: None,
         challenge: None,
     });
-    let reader = Reader::Frames(read);
-    run(hub, peer, reader, Writer::Frames(write), killed, shutdown).await;
+    let ping_every = hub.config.phone_ping_every;
+    let silent_at_most = ping_every + hub.config.phone_pong_within;
+    let reader = Reader::Frames {
+        frames: read,
+        silent_at_most,
+    };
+    let writer = Writer::Frames {
+        sink: write,
+        ping_every,
+        send_within: silent_at_most,
+    };
+    run(hub, peer, reader, writer, killed, shutdown).await;
 }
 
 async fn run(
@@ -318,8 +336,14 @@ impl Reader {
                     Ok(Line::Eof) | Err(_) => Inbound::End,
                 }
             }
-            Reader::Frames(frames) => loop {
-                return match frames.next().await {
+            Reader::Frames {
+                frames,
+                silent_at_most,
+            } => loop {
+                let Ok(frame) = tokio::time::timeout(*silent_at_most, frames.next()).await else {
+                    return Inbound::End;
+                };
+                return match frame {
                     Some(Ok(Frame::Text(text))) => Inbound::Message(text.as_bytes().to_vec()),
                     Some(Ok(Frame::Binary(_))) => Inbound::Binary,
                     Some(Ok(Frame::Ping(_) | Frame::Pong(_) | Frame::Frame(_))) => continue,
@@ -333,7 +357,7 @@ impl Reader {
     fn max(&self) -> usize {
         match self {
             Reader::Lines { max, .. } => *max,
-            Reader::Frames(_) => PHONE_MAX_INBOUND,
+            Reader::Frames { .. } => PHONE_MAX_INBOUND,
         }
     }
 }
@@ -346,7 +370,9 @@ impl Writer {
                 line.push('\n');
                 write.write_all(line.as_bytes()).await.map_err(drop)
             }
-            Writer::Frames(sink) => {
+            Writer::Frames {
+                sink, send_within, ..
+            } => {
                 let mut text = message.to_line();
                 if text.len() > PHONE_MAX_OUTBOUND {
                     let Message::Response(response) = message else {
@@ -359,13 +385,39 @@ impl Writer {
                     );
                     text = Message::Response(Response::err(response.id, error)).to_line();
                 }
-                sink.send(Frame::text(text)).await.map_err(drop)
+                tokio::time::timeout(*send_within, sink.send(Frame::text(text)))
+                    .await
+                    .map_err(drop)?
+                    .map_err(drop)
             }
         }
     }
 
+    fn pings(&self) -> Option<Interval> {
+        let Writer::Frames { ping_every, .. } = self else {
+            return None;
+        };
+        let mut pings = tokio::time::interval_at(Instant::now() + *ping_every, *ping_every);
+        pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        Some(pings)
+    }
+
+    async fn ping(&mut self) -> Result<(), ()> {
+        let Writer::Frames {
+            sink, send_within, ..
+        } = self
+        else {
+            return Ok(());
+        };
+        let ping = sink.send(Frame::Ping(Default::default()));
+        tokio::time::timeout(*send_within, ping)
+            .await
+            .map_err(drop)?
+            .map_err(drop)
+    }
+
     async fn close(&mut self, code: CloseCode) {
-        if let Writer::Frames(sink) = self {
+        if let Writer::Frames { sink, .. } = self {
             let _ = sink.send(close_frame(code)).await;
         }
     }
@@ -375,7 +427,7 @@ impl Writer {
             Writer::Lines(mut write) => {
                 let _ = write.shutdown().await;
             }
-            Writer::Frames(mut sink) => {
+            Writer::Frames { mut sink, .. } => {
                 let _ = sink.close().await;
             }
         }
@@ -389,13 +441,35 @@ fn close_frame(code: CloseCode) -> Frame {
     }))
 }
 
+async fn tick(pings: &mut Option<Interval>) {
+    match pings {
+        Some(pings) => {
+            pings.tick().await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
 async fn write_loop(mut write: Writer, mut queue: mpsc::Receiver<Queued>, active: Active) {
-    while let Some(Queued {
-        message,
-        _permit,
-        gates,
-    }) = queue.recv().await
-    {
+    let mut pings = write.pings();
+    loop {
+        let queued = tokio::select! {
+            queued = queue.recv() => queued,
+            () = tick(&mut pings) => {
+                if write.ping().await.is_err() {
+                    return;
+                }
+                continue;
+            }
+        };
+        let Some(Queued {
+            message,
+            _permit,
+            gates,
+        }) = queued
+        else {
+            break;
+        };
         let message = match message {
             Outgoing::Message(message) => message,
             Outgoing::Close(code) => {
@@ -705,7 +779,11 @@ impl Conn {
         }
         let hub = Arc::clone(&self.hub);
         let mut registered = blocking(move || hub.register(p.resume)).await?;
-        let snapshot = registered.snapshot.take();
+        let phone = matches!(self.peer, Peer::Phone(_));
+        let mut snapshot = registered.snapshot.take();
+        if let Some(snapshot) = snapshot.as_mut().filter(|_| phone) {
+            snapshot.daemon = snapshot.daemon.projects_only();
+        }
         let (id, gate) = self.new_subscription();
         self.events = Some(id);
         let task = tokio::spawn(follow_logs(
@@ -714,6 +792,7 @@ impl Conn {
             gate,
             self.out.clone(),
             Arc::clone(&self.active),
+            phone,
         ));
         self.subs.insert(id, task);
         Ok(serde_json::to_value(Subscribed {
@@ -772,11 +851,11 @@ impl Conn {
                     .into_iter()
                     .chain(rows.iter().map(|row| row.position))
                     .max();
-                Notice::ThreadRows(ThreadNotice {
+                Some(Notice::ThreadRows(ThreadNotice {
                     subscription: id,
                     rows,
                     cursor,
-                })
+                }))
             },
         ));
         self.subs.insert(id, task);
@@ -803,11 +882,11 @@ impl Conn {
             out,
             active,
             move |(position, chunk), _| {
-                Notice::TerminalChunk(TerminalNotice {
+                Some(Notice::TerminalChunk(TerminalNotice {
                     subscription: id,
                     position,
                     chunk,
-                })
+                }))
             },
         ));
         self.subs.insert(id, task);
@@ -899,6 +978,7 @@ async fn follow_logs(
     mut gate: watch::Receiver<bool>,
     out: Outbox,
     active: Active,
+    phone: bool,
 ) {
     if gate.wait_for(|open| *open).await.is_err() {
         return;
@@ -913,19 +993,22 @@ async fn follow_logs(
     let ctx = |gate: &watch::Receiver<bool>| (gate.clone(), out.clone(), Arc::clone(&active));
     let (g, o, a) = ctx(&gate);
     tasks.spawn(forward(daemon, g, sub, o, a, move |envelope, _| {
-        Notice::Event(EventNotice::Daemon {
+        if phone && !envelope.event.changes_project_list() {
+            return None;
+        }
+        Some(Notice::Event(EventNotice::Daemon {
             subscription: sub,
             envelope,
-        })
+        }))
     }));
     for (project, rx) in projects {
         let (g, o, a) = ctx(&gate);
         tasks.spawn(forward(rx, g, sub, o, a, move |envelope, _| {
-            Notice::Event(EventNotice::Project {
+            Some(Notice::Event(EventNotice::Project {
                 subscription: sub,
                 project,
                 envelope,
-            })
+            }))
         }));
     }
     while let Some(NewProject { id: project, store }) = new_projects.recv().await {
@@ -934,11 +1017,11 @@ async fn follow_logs(
         };
         let (g, o, a) = ctx(&gate);
         tasks.spawn(forward(rx, g, sub, o, a, move |envelope, _| {
-            Notice::Event(EventNotice::Project {
+            Some(Notice::Event(EventNotice::Project {
                 subscription: sub,
                 project,
                 envelope,
-            })
+            }))
         }));
     }
 }
@@ -949,7 +1032,7 @@ async fn forward<T>(
     sub: SubscriptionId,
     out: Outbox,
     active: Active,
-    mut make: impl FnMut(T, &mut mpsc::UnboundedReceiver<T>) -> Notice,
+    mut make: impl FnMut(T, &mut mpsc::UnboundedReceiver<T>) -> Option<Notice>,
 ) {
     if gate.wait_for(|open| *open).await.is_err() {
         return;
@@ -958,7 +1041,10 @@ async fn forward<T>(
         if !active.lock().expect("active lock").contains(&sub) {
             return;
         }
-        if out.notify(make(item, &mut rx)).await.is_err() {
+        let Some(notice) = make(item, &mut rx) else {
+            continue;
+        };
+        if out.notify(notice).await.is_err() {
             if active.lock().expect("active lock").remove(&sub) {
                 out.urgent(Notice::Closed(SubscriptionClosed {
                     subscription: sub,

@@ -5918,6 +5918,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
+
+[[package]]
 name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9696,11 +9702,18 @@ name = "x100-tui"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "futures-util",
  "portable-pty",
+ "qrcode",
  "ratatui",
+ "rcgen",
+ "rustls",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
  "tokio-util",
  "vt100",
  "x100-client",

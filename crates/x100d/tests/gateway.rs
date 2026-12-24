@@ -1,29 +1,21 @@
 mod common;
+mod phone;
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use common::*;
-use futures_util::{SinkExt, StreamExt};
-use rcgen::{KeyPair, PublicKeyData, SigningKey};
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{DigitallySignedStruct, SignatureScheme};
+use futures_util::StreamExt;
+use phone::*;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UnixStream};
-use tokio_rustls::TlsConnector;
-use tokio_rustls::client::TlsStream;
-use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use x100_client::{Client, ClientError, Options};
+use x100_core::credential::{CredentialScope, Projects};
 use x100_core::id::ProjectId;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_proto::*;
@@ -40,11 +32,16 @@ struct Daemon {
 
 impl Daemon {
     async fn start() -> Daemon {
+        Daemon::start_with(|_| {}).await
+    }
+
+    async fn start_with(tune: impl FnOnce(&mut x100d::Config)) -> Daemon {
         let env = Env::new();
         let clock = FakeClock::new(Timestamp::from_millis(START));
         let mut config = env.config();
         config.clock = Arc::new(clock.clone());
         config.fake_clock = Some(clock.clone());
+        tune(&mut config);
         let daemon = x100d::Daemon::start(config)
             .await
             .expect("the daemon starts");
@@ -113,221 +110,6 @@ async fn pair(client: &Client, phone: &Phone) {
     let mut link = Link::open(&offer).await;
     let redeemed = link.redeem(offer.secret.expose(), phone).await;
     assert_eq!(redeemed, Ok(json!({})));
-}
-
-struct Phone {
-    key: KeyPair,
-}
-
-impl Phone {
-    fn new() -> Phone {
-        Phone {
-            key: KeyPair::generate().unwrap(),
-        }
-    }
-
-    fn public(&self) -> String {
-        STANDARD.encode(self.key.subject_public_key_info())
-    }
-
-    fn sign(&self, challenge: &str) -> String {
-        let bytes = STANDARD.decode(challenge).unwrap();
-        STANDARD.encode(self.key.sign(&bytes).unwrap())
-    }
-}
-
-#[derive(Debug)]
-struct Pinned {
-    fingerprint: String,
-    provider: Arc<CryptoProvider>,
-}
-
-impl ServerCertVerifier for Pinned {
-    fn verify_server_cert(
-        &self,
-        end_entity: &CertificateDer<'_>,
-        _: &[CertificateDer<'_>],
-        _: &ServerName<'_>,
-        _: &[u8],
-        _: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        let seen = Sha256::digest(end_entity)
-            .iter()
-            .map(|b| format!("{b:02X}"))
-            .collect::<Vec<_>>()
-            .join(":");
-        if seen != self.fingerprint {
-            return Err(rustls::Error::General("another certificate".into()));
-        }
-        Ok(ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        signed: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        let algorithms = &self.provider.signature_verification_algorithms;
-        verify_tls12_signature(message, cert, signed, algorithms)
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        signed: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        let algorithms = &self.provider.signature_verification_algorithms;
-        verify_tls13_signature(message, cert, signed, algorithms)
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider
-            .signature_verification_algorithms
-            .supported_schemes()
-    }
-}
-
-fn authority(offer: &PairingOffer) -> &str {
-    offer.gateway.strip_prefix("wss://").unwrap()
-}
-
-async fn tls(offer: &PairingOffer) -> std::io::Result<TlsStream<TcpStream>> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let verifier = Arc::new(Pinned {
-        fingerprint: offer.fingerprint.clone(),
-        provider: Arc::clone(&provider),
-    });
-    let config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .dangerous()
-        .with_custom_certificate_verifier(verifier)
-        .with_no_client_auth();
-    let stream = TcpStream::connect(authority(offer)).await?;
-    let name = ServerName::try_from("127.0.0.1").unwrap();
-    TlsConnector::from(Arc::new(config))
-        .connect(name, stream)
-        .await
-}
-
-struct Link {
-    socket: WebSocketStream<TlsStream<TcpStream>>,
-    next: u64,
-}
-
-type Answer = Result<Value, i64>;
-
-fn code(code: ErrorCode) -> Answer {
-    Err(code.number())
-}
-
-impl Link {
-    async fn signed_in(offer: &PairingOffer, phone: &Phone) -> Link {
-        let mut link = Link::open(offer).await;
-        assert_eq!(link.sign_in(phone).await, Ok(json!({})));
-        let welcome = link.hello().await.unwrap();
-        assert_eq!(welcome["protocol"], PROTOCOL_VERSION);
-        assert_eq!(welcome["build"], BUILD);
-        assert_ne!(welcome["pid"], 0);
-        link
-    }
-
-    async fn open(offer: &PairingOffer) -> Link {
-        let stream = tls(offer).await.expect("the gateway speaks TLS");
-        let url = format!("{}/", offer.gateway);
-        let (socket, _) = tokio_tungstenite::client_async(url, stream)
-            .await
-            .expect("the gateway upgrades");
-        Link { socket, next: 0 }
-    }
-
-    async fn send(&mut self, message: Message) {
-        self.socket.send(message).await.unwrap();
-    }
-
-    async fn receive(&mut self) -> Option<Message> {
-        tokio::time::timeout(WAIT, self.socket.next())
-            .await
-            .expect("the gateway answers or closes")
-            .and_then(Result::ok)
-    }
-
-    async fn reply(&mut self) -> Value {
-        loop {
-            match self.receive().await.expect("an answer") {
-                Message::Text(text) => return serde_json::from_str(&text).unwrap(),
-                Message::Ping(_) | Message::Pong(_) => {}
-                other => panic!("not an answer: {other:?}"),
-            }
-        }
-    }
-
-    async fn call(&mut self, method: &str, params: Value) -> Answer {
-        self.next += 1;
-        let request =
-            json!({"jsonrpc": "2.0", "id": self.next, "method": method, "params": params});
-        self.send(Message::text(request.to_string())).await;
-        let reply = self.reply().await;
-        assert_eq!(reply["id"], self.next, "{reply}");
-        match reply["error"]["code"].as_i64() {
-            Some(code) => Err(code),
-            None => Ok(reply["result"].clone()),
-        }
-    }
-
-    async fn closed(&mut self) {
-        while let Some(message) = self.receive().await {
-            assert!(
-                matches!(message, Message::Close(_)),
-                "expected the end, got {message:?}"
-            );
-        }
-    }
-
-    async fn redeem(&mut self, secret: &str, phone: &Phone) -> Answer {
-        let params = json!({"secret": secret, "name": "Pixel", "key": phone.public()});
-        self.call("pair.redeem", params).await
-    }
-
-    async fn challenge(&mut self, phone: &Phone) -> String {
-        let issued = self
-            .call("auth.challenge", json!({"key": phone.public()}))
-            .await
-            .unwrap();
-        issued["challenge"].as_str().unwrap().to_owned()
-    }
-
-    async fn prove(&mut self, phone: &Phone, signature: &str) -> Answer {
-        let params = json!({"key": phone.public(), "signature": signature});
-        self.call("auth.prove", params).await
-    }
-
-    async fn sign_in(&mut self, phone: &Phone) -> Answer {
-        let challenge = self.challenge(phone).await;
-        self.prove(phone, &phone.sign(&challenge)).await
-    }
-
-    async fn hello(&mut self) -> Answer {
-        let hello = json!({
-            "build": "x100-mobile",
-            "client": "x100-mobile",
-            "protocol": PROTOCOL_VERSION,
-            "replace_if_idle": false,
-        });
-        self.call("hello", hello).await
-    }
-
-    async fn hello_asking_to_replace(&mut self) -> Answer {
-        let hello = json!({
-            "build": "another",
-            "client": "x100-mobile",
-            "protocol": PROTOCOL_VERSION,
-            "replace_if_idle": true,
-        });
-        self.call("hello", hello).await
-    }
 }
 
 fn rpc_code(e: ClientError) -> ErrorCode {
@@ -766,4 +548,143 @@ async fn only_so_many_may_wait_unsigned_and_none_for_long() {
         assert!(!matches!(read, Ok(n) if n > 0));
     }
     assert!(signed.call("projects.list", json!({})).await.is_ok());
+}
+
+impl Link {
+    async fn notice(&mut self) -> Value {
+        let notice = self.reply().await;
+        assert!(notice.get("id").is_none(), "{notice}");
+        notice["params"].clone()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phone_that_follows_the_logs_learns_nothing_of_the_machine() {
+    let d = Daemon::start().await;
+    d.enable().await;
+    let offer = d.offer().await;
+    let phone = Phone::new();
+    d.pair(&phone).await;
+    let credential = |name: &str| AddCredential {
+        name: name.into(),
+        value: Secret::new("sk-not-for-phones"),
+        scope: CredentialScope {
+            hosts: ["api.example.com".to_owned()].into(),
+            commands: Default::default(),
+            projects: Projects::All,
+        },
+        vault: x100_core::credential::VaultScope::Global,
+    };
+    d.client.request(credential("Earlier key")).await.unwrap();
+
+    let mut link = Link::signed_in(&offer, &phone).await;
+    let followed = link
+        .call("events.subscribe", json!({"resume": null}))
+        .await
+        .unwrap();
+    let held = serde_json::from_value::<Snapshot>(followed["snapshot"].clone()).unwrap();
+    assert!(held.daemon.devices().next().is_none());
+    assert_eq!(held.daemon.settings(), &Default::default());
+    assert!(held.daemon.seq().is_some());
+    let shown = followed.to_string();
+    for hidden in [
+        "Earlier key",
+        "api.example.com",
+        "127.0.0.1",
+        phone.public().as_str(),
+    ] {
+        assert!(!shown.contains(hidden), "{hidden} in {shown}");
+    }
+
+    let second = Phone::new();
+    d.pair(&second).await;
+    d.set(true, Some("127.0.0.1"), None).await;
+    d.client.request(credential("Later key")).await.unwrap();
+    let project = create_project(&d.client, &d.env, "visible").await;
+    loop {
+        let notice = link.notice().await;
+        let text = notice.to_string();
+        assert!(!text.contains("Later key"), "{text}");
+        assert!(!text.contains(&second.public()), "{text}");
+        if notice["log"] != "daemon" {
+            continue;
+        }
+        let event = &notice["envelope"]["event"];
+        assert_eq!(event["project_added"]["project"], json!(project), "{text}");
+        break;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phone_that_stops_answering_pings_is_dropped_and_one_that_answers_stays() {
+    let d = Daemon::start_with(|config| {
+        config.phone_ping_every = Duration::from_millis(100);
+        config.phone_pong_within = Duration::from_millis(400);
+    })
+    .await;
+    d.enable().await;
+    let offer = d.offer().await;
+    let (silent, lively) = (Phone::new(), Phone::new());
+    d.pair(&silent).await;
+    d.pair(&lively).await;
+    let _silent = Link::signed_in(&offer, &silent).await;
+    let mut lively = Link::signed_in(&offer, &lively).await;
+    assert_eq!(d.status().await.connected, 2);
+
+    let mut pings = 0;
+    let until = std::time::Instant::now() + Duration::from_millis(1500);
+    while std::time::Instant::now() < until {
+        if let Ok(message) =
+            tokio::time::timeout(Duration::from_millis(100), lively.socket.next()).await
+        {
+            assert!(matches!(message, Some(Ok(Message::Ping(_)))), "{message:?}");
+            pings += 1;
+        }
+    }
+    assert!(pings >= 5, "{pings}");
+    assert_eq!(d.status().await.connected, 1);
+    assert!(lively.call("projects.list", json!({})).await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_too_big_for_a_phone_is_refused_or_ends_the_connection() {
+    let d = Daemon::start().await;
+    let project = create_project(&d.client, &d.env, "big").await;
+    d.enable().await;
+    let offer = d.offer().await;
+    let phone = Phone::new();
+    d.pair(&phone).await;
+    let chat = |bytes: usize| SendChat {
+        target: None,
+        project,
+        body: "x".repeat(bytes),
+        attachments: Vec::new(),
+        in_reply_to: None,
+        pick: None,
+    };
+
+    let mut follower = Link::signed_in(&offer, &phone).await;
+    follower
+        .call("events.subscribe", json!({"resume": null}))
+        .await
+        .unwrap();
+    d.client.request(chat(9 * 1024 * 1024)).await.unwrap();
+    let code = loop {
+        match follower.receive().await.expect("a close frame") {
+            Message::Close(Some(close)) => break close.code,
+            Message::Text(text) => assert!(text.len() <= 8 * 1024 * 1024),
+            Message::Ping(_) | Message::Pong(_) => {}
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(code, CloseCode::Size);
+
+    let mut link = Link::signed_in(&offer, &phone).await;
+    let page = json!({"order": "oldest_first", "after": null, "limit": 500});
+    let params = json!({"log": {"project": project}, "page": page});
+    assert_eq!(
+        link.call("events.read", params).await,
+        Err(ErrorCode::TooLarge.number())
+    );
+    assert!(link.call("projects.list", json!({})).await.is_ok());
 }

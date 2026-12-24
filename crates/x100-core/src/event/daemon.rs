@@ -110,6 +110,18 @@ pub enum DaemonEvent {
     },
 }
 
+impl DaemonEvent {
+    pub fn changes_project_list(&self) -> bool {
+        matches!(
+            self,
+            Self::ProjectAdded { .. }
+                | Self::ProjectArchived { .. }
+                | Self::ProjectUnarchived { .. }
+                | Self::ProjectDeleted { .. }
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Upgrade {

@@ -39,6 +39,7 @@ pipeline       after_merge   a_release_pipeline_is_kept_across_a_restart_with_th
 background     background    a_restart_tells_an_agent_whose_turn_left_background_work_running_once
 agents_review  agents_review finished_work_is_reviewed_once_and_reads_the_same_after_a_restart
 accounts       accounts      accounts_of_every_kind_read_the_same_after_a_restart
+gateway        gateway       revoking_a_phone_ends_its_session_and_its_sign_in
 "
 
 mkdir -p "$root/target/tmp"

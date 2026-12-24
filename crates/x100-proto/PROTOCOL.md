@@ -3774,4 +3774,8 @@ A phone pairs on one connection with `pair.redeem` as its first request. It sign
 
 A phone reads `not_found` as being unpaired and forgets its key. So the gateway answers `not_found` only when it refuses the phone, and then closes the connection: a method other than `hello`, `pair.redeem`, `auth.challenge` and `auth.prove` before signing in, a bad pairing secret, an unknown or revoked key, or a bad signature. A signed-in request for something that does not exist is answered `wrong_state`. A method that a phone may not call is answered `rejected`.
 
+A phone's `events.subscribe` shows it the projects and nothing else of the daemon. The snapshot's daemon state holds only its `seq` and the project list: machines, harnesses, credentials, settings, jobs and paired devices are empty or default. Of the daemon's log, a phone is sent only `project_added`, `project_archived`, `project_unarchived` and `project_deleted`, so the daemon `seq` a phone sees skips numbers.
+
+The daemon pings a phone every 30 seconds and closes a connection it has heard nothing from for 45.
+
 Five failed attempts from one address within a minute make the gateway drop that address's connections for a minute, doubling with each further burst up to 15 minutes. A phone does not count against the daemon being idle.
