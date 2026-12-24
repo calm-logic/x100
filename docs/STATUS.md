@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Homebrew's Node starts in the macOS sandbox (2026-12-24, issue 150).** The profile hides Homebrew's `etc` but for
+  what programs need of it. Those exceptions never applied, since macOS puts a rule for one operation above a rule for
+  the whole family. They do now, and OpenSSL's folder for keys stays hidden. Checked by
+  `x100-sandbox/tests/seatbelt_escapes.rs` and by all of the crate's tests with Homebrew's Node first on the `PATH`.
 - **Agents no longer get the files `x100d` was started with (2026-12-24, issue 141).** A file left open by whatever
   started the daemon was open in every agent too, sandboxed or not. The daemon now marks them at start to close in what
   it starts. Checked by `x100d/tests/inherited_files.rs` on Linux in bubblewrap and on macOS without a sandbox, where the

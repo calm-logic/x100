@@ -3761,8 +3761,10 @@ The rest wait for their step:
     be written, can't be swapped for another by moving the folders between them. On Linux each path of the Git store is
     a mount of its own, and the PC saw every such rename answer `EBUSY`, in bubblewrap and in Docker (2026-12-24).
   - The repository's objects are read-only, and nothing else of the repository's Git directory is shown.
-- *How rules combine.* Measured: the last matching rule wins. So the profile emits one rule per path, from the
-  shallowest to the deepest, as a later, deeper mount wins on Linux. A path that does not exist yet resolves through
+- *How rules combine.* Measured: among rules for the same operation the last matching one wins. So the profile emits
+  one rule per path, from the shallowest to the deepest, as a later, deeper mount wins on Linux. A rule that names one
+  operation, such as `file-read-data`, beats a rule for the whole family, `file-read*`, wherever the two stand and
+  whichever of them denies (2026-12-24). So what a later rule must be able to undo is written with `*`. A path that does not exist yet resolves through
   its nearest existing parent. `Mount::named` and `Mount::prefix` express "this name may be written". Only `Seatbelt`
   takes them, and bubblewrap and containers refuse them.
 - *Also built:*
@@ -4071,8 +4073,9 @@ lead to the crash reporter, in the same place. So a crash inside leaves no repor
   refused as the plain name is, for reading, writing and looking. A test holds it.
 - *What Homebrew's services keep.* The profile shows `/opt/homebrew`, and `/usr/local` through `/usr`. Databases and
   other services keep their data in `var` there and their configuration in `etc`, as files of the builder's. Reading
-  both is denied, but for the certificates, OpenSSL's folder and Git's configuration in `etc`. A program that needs
-  more of `etc` cannot read it.
+  both is denied, but for the certificates, OpenSSL's folder without its `private`, and Git's configuration in `etc`.
+  Homebrew's Node does not start without OpenSSL's settings. A program that needs more of `etc` cannot read it, unless
+  the builder shares it with the project.
 
 *The daemon's terminal.* A daemon started from a terminal passes that terminal on to what it starts, and the profile
 allows `/dev/tty`. So the launcher lets go of its terminal unless its own input is one, as it is for a connection that
