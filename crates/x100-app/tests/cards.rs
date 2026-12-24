@@ -1525,12 +1525,15 @@ fn the_project_and_chat_spinners_appear_only_during_work_and_vanish_while_warm()
             && bounds(vcx, "lead-status-Stuck").is_none()
             && bounds(vcx, "lead-status-Inactive").is_none()
     });
+    let states: Vec<_> = client
+        .project(project)
+        .unwrap()
+        .leases()
+        .map(|l| l.state.clone())
+        .collect();
     assert!(
-        client
-            .project(project)
-            .unwrap()
-            .leases()
-            .any(|l| l.state == x100_core::run::LeaseState::Warm)
+        states.contains(&x100_core::run::LeaseState::Warm),
+        "{states:?}"
     );
     assert_eq!(count(window, &mut vcx, "Orchard"), 0);
     let lead = client.project(project).unwrap().project().unwrap().lead;

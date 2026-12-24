@@ -63,7 +63,7 @@ impl SandboxKind {
         }
     }
 
-    fn parse(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "bubblewrap" => SandboxKind::Bubblewrap,
             "docker" => SandboxKind::Docker,

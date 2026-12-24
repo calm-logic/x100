@@ -49,8 +49,35 @@ use processes::Processes;
 pub trait Backend: Send + Sync {
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error>;
 
-    fn git_in_place(&self) -> bool {
-        false
+    fn placing(&self) -> Placing {
+        Placing::Bound
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Placing {
+    #[default]
+    Bound,
+    InPlace,
+}
+
+impl Placing {
+    pub fn mount(self, from: impl Into<PathBuf>, at: impl Into<PathBuf>, access: Access) -> Mount {
+        match self {
+            Placing::Bound => Mount::bound(from, at, access),
+            Placing::InPlace => Mount {
+                path: from.into(),
+                access,
+                source: Source::Same,
+            },
+        }
+    }
+
+    pub fn skills(self, skills: x100_skills::Skills) -> x100_skills::Skills {
+        match self {
+            Placing::Bound => skills,
+            Placing::InPlace => skills.assets_in_place(),
+        }
     }
 }
 
@@ -145,25 +172,35 @@ impl Mount {
     }
 }
 
-pub fn skill_asset_mounts(data_dir: &Path) -> Result<Vec<Mount>, Error> {
+pub fn skill_asset_mounts(data_dir: &Path, placing: Placing) -> Result<Vec<Mount>, Error> {
     let assets = x100_skills::materialize_assets(data_dir)
         .map_err(|e| Error::Spec(format!("materializing skill assets: {e}")))?;
     Ok(assets
         .into_iter()
-        .map(|a| Mount::bound(a.host, a.sandbox, Access::ReadOnly))
+        .map(|a| placing.mount(a.host, a.sandbox, Access::ReadOnly))
         .collect())
 }
 
 pub const ORCHESTRATION_AT: &str = "/x100/orchestration";
+pub const ORCHESTRATION_ENV: &str = "X100_ORCHESTRATION";
 
 pub fn orchestration_dir(project_dir: &Path, run: &str) -> PathBuf {
     project_dir.join("orchestration").join(run)
 }
 
-pub fn orchestration_mount(project_dir: &Path, run: &str) -> Result<Mount, Error> {
+pub fn orchestration_mount(
+    project_dir: &Path,
+    run: &str,
+    placing: Placing,
+) -> Result<Mount, Error> {
     let host = orchestration_dir(project_dir, run);
     std::fs::create_dir_all(&host).map_err(io(format!("making {}", host.display())))?;
-    Ok(Mount::bound(host, ORCHESTRATION_AT, Access::ReadWrite))
+    Ok(placing.mount(host, ORCHESTRATION_AT, Access::ReadWrite))
+}
+
+pub fn orchestration_env(seen: &Path) -> Option<(String, String)> {
+    (seen != Path::new(ORCHESTRATION_AT))
+        .then(|| (ORCHESTRATION_ENV.to_owned(), seen.display().to_string()))
 }
 
 #[derive(Debug, thiserror::Error)]
