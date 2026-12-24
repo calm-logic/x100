@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use x100_core::action::Decision;
 use x100_core::bytes::Bytes;
 use x100_core::event::DaemonEvent;
 use x100_core::id::DeviceId;
@@ -7,12 +8,14 @@ use x100_core::party::Actor;
 use x100_core::settings::DaemonSetting;
 use x100_orch::new_id;
 use x100_proto::{
-    DeviceInfo, DeviceList, Done, ErrorCode, GatewayState, ListDevices, PairGateway, PairingOffer,
-    ProveChallenge, RedeemPairing, RevokeDevice, RpcError, Secret, SetGateway,
+    Call, DecideAction, DeviceInfo, DeviceList, Done, ErrorCode, GatewayState, ListDevices,
+    PairGateway, PairingOffer, ProveChallenge, RedeemPairing, RevokeDevice, RpcError, Secret,
+    SetGateway,
 };
 
-use super::{blocking, store_error};
+use super::{blocking, project, store_error};
 use crate::gateway::auth::{self, CHALLENGE_LEN};
+use crate::gateway::scope::asks_for_a_path;
 use crate::gateway::{self, Session, pairing};
 use crate::hub::Hub;
 
@@ -177,6 +180,23 @@ pub(crate) async fn redeem(hub: &Hub, p: RedeemPairing) -> Result<Done, Denial> 
     };
     append(hub, paired).await.map_err(failed)?;
     Ok(Done {})
+}
+
+pub(crate) fn approves_a_path(hub: &Hub, call: &Call) -> bool {
+    let Call::DecideAction(DecideAction {
+        project: id,
+        action,
+        decision: Decision::Approved,
+    }) = call
+    else {
+        return false;
+    };
+    project(hub, *id).is_ok_and(|store| {
+        store.log.with_state(|s| {
+            s.action(*action)
+                .is_some_and(|record| asks_for_a_path(&record.action))
+        })
+    })
 }
 
 pub(crate) fn challenge(key: &Bytes) -> Result<[u8; CHALLENGE_LEN], RpcError> {

@@ -1,3 +1,6 @@
+use x100_core::access::mentions;
+use x100_core::action::{Action, Request};
+use x100_core::tool::ToolCall;
 use x100_proto::{Call, LogId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -5,11 +8,33 @@ pub(crate) enum Scope {
     PreAuth,
     Read,
     Write,
-    Denied,
+    Denied(&'static str),
 }
 
+const NOT_FROM_A_PHONE: Scope = Scope::Denied("not allowed from a paired phone");
+
+const SHARES_A_PATH: Scope = Scope::Denied(
+    "a message from a paired phone cannot share a path with @: send it from the desktop app or the terminal interface",
+);
+
+pub(crate) const APPROVES_A_PATH: &str = "a paired phone cannot approve a request for a path: approve it in the desktop app or the terminal interface";
+
 fn write_if(allowed: bool) -> Scope {
-    if allowed { Scope::Write } else { Scope::Denied }
+    if allowed {
+        Scope::Write
+    } else {
+        NOT_FROM_A_PHONE
+    }
+}
+
+pub(crate) fn asks_for_a_path(action: &Action) -> bool {
+    matches!(
+        action.request,
+        Request::Tool {
+            call: ToolCall::RequestAccess { .. },
+            ..
+        }
+    )
 }
 
 pub(crate) fn scope(call: &Call) -> Scope {
@@ -21,7 +46,7 @@ pub(crate) fn scope(call: &Call) -> Scope {
 
         Call::ReadLog(p) => match p.log {
             LogId::Project(_) => Scope::Read,
-            LogId::Daemon => Scope::Denied,
+            LogId::Daemon => NOT_FROM_A_PHONE,
         },
 
         Call::Subscribe(_)
@@ -46,6 +71,7 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::ReadInbox(_)
         | Call::ReadWaits(_) => Scope::Read,
 
+        Call::SendChat(p) if !mentions(&p.body).is_empty() => SHARES_A_PATH,
         Call::SendChat(p) => write_if(p.attachments.is_empty()),
         Call::PostComment(p) => write_if(p.evidence.is_empty()),
 
@@ -130,7 +156,7 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::SetGateway(_)
         | Call::PairGateway(_)
         | Call::ListDevices(_)
-        | Call::RevokeDevice(_) => Scope::Denied,
+        | Call::RevokeDevice(_) => NOT_FROM_A_PHONE,
     }
 }
 
@@ -158,25 +184,32 @@ mod tests {
         );
         assert_eq!(
             of("events.read", json!({"log": "daemon", "page": page})),
-            Scope::Denied
+            NOT_FROM_A_PHONE
         );
     }
 
     #[test]
-    fn a_phone_sends_text_and_no_files() {
-        let send = |attachments: Vec<FileId>| {
+    fn a_phone_sends_text_and_no_files_or_paths() {
+        let send = |body: &str, attachments: Vec<FileId>| {
             of(
                 "chat.send",
                 json!({
                     "project": ProjectId::from_u128(1),
-                    "body": "hi",
+                    "body": body,
                     "attachments": attachments,
                     "in_reply_to": null,
                 }),
             )
         };
-        assert_eq!(send(vec![]), Scope::Write);
-        assert_eq!(send(vec![FileId::from_u128(1)]), Scope::Denied);
+        assert_eq!(send("hi", vec![]), Scope::Write);
+        assert_eq!(send("hi", vec![FileId::from_u128(1)]), NOT_FROM_A_PHONE);
+        for body in ["look at @/srv/data", "@~/notes, please", "(@\"/a b/c\")"] {
+            assert_eq!(send(body, vec![]), SHARES_A_PATH, "{body}");
+        }
+        assert_eq!(
+            send("mail ann@example.com about /srv/data", vec![]),
+            Scope::Write
+        );
     }
 
     #[test]
@@ -188,7 +221,7 @@ mod tests {
             ("integrations.list", json!({})),
             ("machines.list", json!({})),
         ] {
-            assert_eq!(of(method, params), Scope::Denied, "{method}");
+            assert_eq!(of(method, params), NOT_FROM_A_PHONE, "{method}");
         }
         assert_eq!(of("projects.list", json!({})), Scope::Read);
     }

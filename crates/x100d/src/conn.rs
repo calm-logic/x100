@@ -26,10 +26,10 @@ use x100_proto::{
 };
 
 use crate::gateway::auth::CHALLENGE_LEN;
-use crate::gateway::scope::{Scope, scope};
+use crate::gateway::scope::{APPROVES_A_PATH, Scope, scope};
 use crate::gateway::{self, Socket};
 use crate::hub::{Hub, NewProject, Registered};
-use crate::methods::gateway::{Denial, prove, redeem};
+use crate::methods::gateway::{Denial, approves_a_path, prove, redeem};
 use crate::methods::{self, blocking, store_error};
 
 const RESERVE: usize = 16;
@@ -697,12 +697,15 @@ impl Conn {
         if !hub.log.with_state(|s| s.device(device).is_some()) {
             return (Err(refused()), After::Close);
         }
-        if allowed == Scope::Denied {
-            let denied = RpcError::new(ErrorCode::Rejected, "not allowed from a paired phone");
-            return (Err(denied), After::Go);
+        if let Scope::Denied(why) = allowed {
+            return (Err(RpcError::new(ErrorCode::Rejected, why)), After::Go);
         }
         if !*said_hello {
             return (Err(before_hello()), After::Go);
+        }
+        if approves_a_path(hub, &call) {
+            let denied = RpcError::new(ErrorCode::Rejected, APPROVES_A_PATH);
+            return (Err(denied), After::Go);
         }
         let outcome = self.dispatch(call).await.map_err(without_not_found);
         (outcome, After::Go)

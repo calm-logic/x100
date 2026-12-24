@@ -5941,10 +5941,17 @@ protocol's side of it is in the [Gateway section of PROTOCOL.md](../crates/x100-
   integrations, files, terminals and the gateway itself are refused (`x100d/src/gateway/scope.rs`, which names
   every method, so a new one does not compile until it is classed). `events.subscribe` shows a phone the project
   list and each project's log, and nothing else of the daemon.
+- **A phone gives the agents no path.** A chat message from a phone that names a path with `@` is refused, since that
+  would share the folder with the project's agents. So is approving an agent's request for a path. A phone may deny
+  one.
+- **What a phone is worth.** Whoever holds a paired phone can ask a project's agents for anything they are able to do,
+  and approve the other actions they are held for. With `run_without_sandbox` on that is anything the builder can do on
+  the machine, and `x100 pair` says so.
 - **Limits.** 64 KiB in and 8 MiB out per message, 16 connections that have not signed in and 64 in all, 10
   seconds to sign in, and an address that fails five times in a minute is dropped for a while. A loopback address
   is not, since a forwarder on this machine brings every phone and every stranger from it. The daemon pings
-  every 30 seconds and closes a connection it has heard nothing from for 45.
+  every 30 seconds and closes a connection it has heard nothing from for 45. The 16 places are shared by all
+  addresses, so a stranger who can reach the port can hold them, 10 seconds at a time, and keep phones out.
 - **No build match.** A phone's `hello` checks the protocol version only, since the app is built apart from the
   daemon.
 

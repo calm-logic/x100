@@ -15,7 +15,9 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use x100_client::{Client, ClientError, Options};
+use x100_core::action::{ActionState, Decision};
 use x100_core::credential::{CredentialScope, Projects};
+use x100_core::fold::requested;
 use x100_core::id::ProjectId;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_proto::*;
@@ -153,6 +155,7 @@ async fn the_gateway_is_off_until_it_is_turned_on() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_phone_pairs_signs_in_and_reads_the_projects() {
     let d = Daemon::start().await;
+    any_host::on_any_host(&d.client).await;
     let project = create_project(&d.client, &d.env, "phone").await;
     let state = d.enable().await;
     assert!(state.listening, "{:?}", state.problem);
@@ -598,6 +601,7 @@ async fn a_phone_that_follows_the_logs_learns_nothing_of_the_machine() {
     d.pair(&second).await;
     d.set(true, Some("127.0.0.1"), None).await;
     d.client.request(credential("Later key")).await.unwrap();
+    any_host::on_any_host(&d.client).await;
     let project = create_project(&d.client, &d.env, "visible").await;
     loop {
         let notice = link.notice().await;
@@ -647,6 +651,7 @@ async fn a_phone_that_stops_answering_pings_is_dropped_and_one_that_answers_stay
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_is_too_big_for_a_phone_is_refused_or_ends_the_connection() {
     let d = Daemon::start().await;
+    any_host::on_any_host(&d.client).await;
     let project = create_project(&d.client, &d.env, "big").await;
     d.enable().await;
     let offer = d.offer().await;
@@ -685,4 +690,89 @@ async fn what_is_too_big_for_a_phone_is_refused_or_ends_the_connection() {
         Err(ErrorCode::TooLarge.number())
     );
     assert!(link.call("projects.list", json!({})).await.is_ok());
+}
+
+const ASKS_FOR_A_PATH: &str = r#"
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "PLEASE-ASK" }
+repeat = true
+steps = [{ call = { request_access = { path = "%OUTSIDE%", access = "read_write", reason = "For the work." } } }]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phone_can_give_the_agents_no_path() {
+    let outside = tempfile::tempdir().unwrap();
+    let folder = outside.path().canonicalize().unwrap();
+    let script = ASKS_FOR_A_PATH.replace("%OUTSIDE%", &folder.display().to_string());
+    let d = Daemon::start_with(|config| {
+        let scripts = config.scripts_dir.as_ref().unwrap();
+        std::fs::write(scripts.join("fake.toml"), script).unwrap();
+    })
+    .await;
+    any_host::on_any_host(&d.client).await;
+    let project = create_project(&d.client, &d.env, "paths").await;
+    d.enable().await;
+    let offer = d.offer().await;
+    let phone = Phone::new();
+    d.pair(&phone).await;
+    let mut link = Link::signed_in(&offer, &phone).await;
+    let chat = |body: String| json!({"project": project, "body": body, "attachments": [], "in_reply_to": null});
+    let grants = || d.client.project(project).unwrap().grants().count();
+
+    let named = chat(format!("look at @{}", folder.display()));
+    assert_eq!(
+        link.call("chat.send", named).await,
+        code(ErrorCode::Rejected)
+    );
+    assert_eq!(grants(), 0);
+
+    link.call("chat.send", chat("PLEASE-ASK".into()))
+        .await
+        .unwrap();
+    let action = d
+        .client
+        .wait_for(STARTUP, |s| {
+            s.projects.get(&project)?.actions().find_map(|a| {
+                (a.state == ActionState::Held && requested(a).is_some()).then_some(a.action.id)
+            })
+        })
+        .await
+        .expect("the request is held");
+    let decide =
+        |decision: Decision| json!({"project": project, "action": action, "decision": decision});
+    assert_eq!(
+        link.call("actions.decide", decide(Decision::Approved))
+            .await,
+        code(ErrorCode::Rejected)
+    );
+    let held = |state: ActionState| {
+        let project = d.client.project(project).unwrap();
+        project.action(action).unwrap().state == state
+    };
+    assert!(held(ActionState::Held));
+    assert_eq!(grants(), 0);
+    link.call("actions.decide", decide(Decision::Denied))
+        .await
+        .unwrap();
+    d.client
+        .wait_for(STARTUP, |s| {
+            let action = s.projects.get(&project)?.action(action)?;
+            (action.state == ActionState::Denied).then_some(())
+        })
+        .await
+        .expect("a phone may deny it");
+    assert_eq!(grants(), 0);
 }

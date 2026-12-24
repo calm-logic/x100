@@ -5,7 +5,9 @@ use qrcode::render::unicode::Dense1x2;
 use x100_client::{Client, words};
 use x100_core::id::DeviceId;
 use x100_core::time::Timestamp;
-use x100_proto::{GatewayState, GetGateway, ListDevices, PairGateway, RevokeDevice, SetGateway};
+use x100_proto::{
+    GatewayState, GetDaemon, GetGateway, ListDevices, PairGateway, RevokeDevice, SetGateway,
+};
 
 use crate::args::GatewayCmd;
 use crate::cli::{Stop, field, out};
@@ -65,6 +67,12 @@ fn show(state: &GatewayState) -> Result<(), Stop> {
 }
 
 pub(crate) async fn pair(client: &Client) -> Result<(), Stop> {
+    let daemon = client.request(GetDaemon {}).await?;
+    if daemon.settings().run_without_sandbox {
+        out(
+            "warning\tagents run without a sandbox, so whoever holds a paired phone can have them do anything you can on this machine",
+        )?;
+    }
     let offer = client.request(PairGateway {}).await?;
     let code = QrCode::new(offer.uri.expose()).map_err(|e| Stop::Failed(e.to_string()))?;
     let (before, after) = if std::io::stdout().is_terminal() {

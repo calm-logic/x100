@@ -8,7 +8,8 @@ use std::process::{Command, Output, Stdio};
 use common::*;
 use phone::*;
 use serde_json::json;
-use x100_proto::{ErrorCode, PairingOffer};
+use x100_core::settings::DaemonSetting;
+use x100_proto::{ErrorCode, PairingOffer, SetDaemonSetting};
 
 const X100: &str = env!("CARGO_BIN_EXE_x100");
 
@@ -92,7 +93,18 @@ fn a_phone_is_paired_listed_and_revoked_from_the_command_line() {
     assert_eq!(printed(&run, &["gateway", "status"]), on);
     assert_eq!(printed(&run, &["devices"]), "");
 
+    let set_unsandboxed = |on: bool| {
+        run.rt
+            .block_on(run.client.request(SetDaemonSetting {
+                setting: DaemonSetting::RunWithoutSandbox(on),
+            }))
+            .unwrap();
+    };
+    set_unsandboxed(true);
+    assert!(printed(&run, &["pair"]).starts_with("warning\tagents run without a sandbox"));
+    set_unsandboxed(false);
     let shown = printed(&run, &["pair"]);
+    assert!(!shown.contains("warning"), "{shown}");
     assert!(shown.contains('█'), "a QR code: {shown}");
     let uri = shown
         .lines()
