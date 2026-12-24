@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A read-only shared folder stays in place under a writable one (2026-12-24, issue 130).** With a folder shared for
+  writing and another two or more levels below it shared read-only, an agent could rename a folder between them and put
+  its own files where the read-only ones belong. Those folders are now mounted on themselves. Checked on Linux by
+  `x100-sandbox/tests/contract.rs` in bubblewrap and in Docker, where the test fails without the fix. Not checked: macOS.
 - **Build slots, the build lock and the memory floor on macOS (2026-12-23, issue 88).** The cargo shim used the
   `flock` program and `/proc/meminfo`, which macOS lacks, so there it took no slot, held no lock and never waited.
   Where `flock` is missing it now uses the sandbox's helper: `x100d-sandbox lock` takes the same `flock(2)` locks and
