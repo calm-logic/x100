@@ -7,6 +7,7 @@ mod git;
 pub mod helper;
 #[cfg(target_os = "macos")]
 mod marks;
+pub mod memory;
 #[cfg(target_os = "macos")]
 mod ports;
 mod processes;
