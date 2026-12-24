@@ -694,6 +694,19 @@ impl Session {
         });
     }
 
+    pub(crate) fn select_arrived(&mut self, cx: &mut Context<Self>) {
+        if self.link == Link::Connecting || self.selected.is_some() {
+            return;
+        }
+        let choosing = self.choosing_project;
+        self.select_first();
+        if self.selected.is_some() {
+            cx.emit(SessionEvent::Selected);
+        } else {
+            self.choosing_project = choosing;
+        }
+    }
+
     fn select_first(&mut self) {
         self.selected = self.client.with_state(|s| {
             s.daemon

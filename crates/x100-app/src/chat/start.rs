@@ -55,6 +55,10 @@ impl StartView {
         self.root.clone()
     }
 
+    pub fn is_untouched(&self) -> bool {
+        self.picker.input.is_none() && self.picker.text.is_empty() && !self.picker.busy
+    }
+
     fn refresh_connections(&mut self, cx: &mut Context<Self>) {
         let client = self.session.read(cx).client().clone();
         cx.spawn(async move |this, cx| {
