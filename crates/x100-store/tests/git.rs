@@ -1143,6 +1143,78 @@ fn a_nested_repository_runs_nothing_outside_the_sandbox() {
 }
 
 #[test]
+fn a_nested_repository_with_no_commit_is_left_out_of_staging() {
+    let (dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let marker = dir.path().join("ran");
+    let program = dir.path().join("clean.sh");
+    write(
+        &program,
+        &format!("#!/bin/sh\ntouch {}\ncat\n", marker.display()),
+    );
+    chmod(&program, 0o755);
+
+    sh(&wt, &["init", "-q", "empty"]);
+    write(&wt.join("empty/inside.txt"), "uncommitted\n");
+    sh(&wt, &["init", "-q", "sub/dir[1] (empty)"]);
+    write(&wt.join("sub/keep.txt"), "kept\n");
+    write(&wt.join("feature.txt"), "hi\n");
+
+    let planted = wt.join("planted");
+    sh(&wt, &["clone", "-q", ".", "planted"]);
+    write(&planted.join(".git/info/attributes"), "* filter=planted\n");
+    sh(
+        &planted,
+        &[
+            "config",
+            "filter.planted.clean",
+            &program.display().to_string(),
+        ],
+    );
+    sh(
+        &planted,
+        &["config", "core.fsmonitor", &program.display().to_string()],
+    );
+
+    let commit = git.commit(&wt, "report").unwrap().expect("a commit");
+    let tree = sh(
+        git.project_dir(),
+        &["ls-tree", "-r", "--name-only", &commit.0],
+    );
+    assert!(tree.contains("feature.txt"), "{tree}");
+    assert!(tree.contains("sub/keep.txt"), "{tree}");
+    assert!(tree.contains("planted"), "{tree}");
+    assert!(!tree.contains("empty"), "{tree}");
+    assert!(!tree.contains("dir[1]"), "{tree}");
+    assert_eq!(git.commit(&wt, "again").unwrap(), None);
+
+    write(&wt.join("later.txt"), "more\n");
+    git.checkpoint(&wt, &agent.to_string()).unwrap();
+    let diff = git.diff_since(&wt, &git.resolve("main").unwrap()).unwrap();
+    assert!(diff.files.iter().any(|c| c.path == "later.txt"));
+    assert!(!diff.files.iter().any(|c| c.path.contains("empty")));
+    assert!(git.undone_merges(&wt).unwrap().is_empty());
+    assert!(
+        !marker.exists(),
+        "x100's git ran the planted program while skipping an empty nested repo"
+    );
+
+    let fresh = tempfile::tempdir().unwrap();
+    let folder = fresh.path().join("existing");
+    fs::create_dir_all(&folder).unwrap();
+    write(&folder.join("readme.txt"), "hello\n");
+    sh(&folder, &["init", "-q", "nested_empty"]);
+    let opened = Git::new(&folder);
+    opened.prepare_holding().unwrap();
+    let initial = sh(&folder, &["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert!(initial.contains("readme.txt"), "{initial}");
+    assert!(!initial.contains("nested_empty"), "{initial}");
+}
+
+#[test]
 fn a_submodule_that_is_not_checked_out_stays_and_one_that_is_gone_goes() {
     let (_dir, git) = project_with_history();
     let agent = AgentId::from_u128(7);

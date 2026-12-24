@@ -2921,12 +2921,17 @@ daemon again.
   five minutes); the command line asks yes or no on a terminal and refuses without one. The protocol itself takes
   it from the builder as any setting.
 - **When it runs.** The fold records the newest commit x100 merged into main (every `TaskEvent::Merged`, since
-  every accepted task lands on main whoever accepted it) as `AfterMergeRecord::merged`. The project's loop looks on each merge, each run's end, each
+  every accepted task lands on main whoever accepted it) as `AfterMergeRecord::merged`. Commits that reach main
+  outside x100 (for instance pushed or pulled from another machine) are not picked up automatically; the wording
+  says so plainly, and `projects.run_after_merge` (MCP `run_after_merge`, `x100 after-merge run`) runs the command
+  on main's `HEAD` whenever needed. The project's loop looks on each merge, each run's end, each
   change to the setting and when its `ProjectRoutine::AfterMerge` job fires: when main is owed a run (its newest
-  merge is not the commit of the run under way or of the last that ended other than lost) and has been quiet for
+  recorded merge is neither the commit of the run under way or of the last that ended other than lost, nor an
+  ancestor of that covered commit) and has been quiet for
   `quiet_for` since that merge, it appends `AfterMergeStarted` and starts it; before then it schedules the job for
   that moment. So merges while one runs, or within `quiet_for` of each other, are covered by one run of the
-  newest, and one run is under way at a time; the fold refuses a second start while one runs. Merges are never
+  newest, an older recorded merge never replaces a newer covered commit, and one run is under way at a time; the
+  fold refuses a second start while one runs. Merges are never
   held or slowed by it: the loop reads what the merge appended. The builder's `projects.run_after_merge` (MCP
   `run_after_merge`, `x100 after-merge run`) starts one now on the code folder's `HEAD`, refused while one runs.
 - **What it is given.** `X100_COMMIT` (the main it runs for) and `X100_PROJECT`; on the host also
@@ -4316,6 +4321,9 @@ that run reads the nested repository's own configuration, which the agent writes
 own git, outside the sandbox. No flag stops it for `git add`. So the daemon stages in an index of its own under
 `.x100/index`, which no sandbox shows, and takes nested repositories out of it first. Git then adds each again at its
 current commit without running anything in it (`Git::stage`, `a_nested_repository_runs_nothing_outside_the_sandbox`). A
+nested repository with no commit checked out (for instance after `git init`) cannot be added by `git add -A`, so
+`add_all` leaves it out of staging with a literal exclude pathspec while still staging the rest of the worktree and
+running nothing inside any nested repository (`a_nested_repository_with_no_commit_is_left_out_of_staging`). A
 submodule that is not checked out keeps its entry. For a commit the daemon holds the worktree's `index.lock` from before
 it stages until its index has replaced the worktree's. It reads the files of a conflict from the index, not with
 `git diff`. This covers x100's own git only. The builder's plain `git status` in an agent's worktree still runs what a

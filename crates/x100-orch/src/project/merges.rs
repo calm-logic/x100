@@ -26,8 +26,22 @@ impl Loop {
     pub(super) async fn after_merge(&mut self) {
         let ctx = Arc::clone(&self.ctx);
         let started = blocking(move || {
+            let candidate = ctx.store.log.with_state(|s| {
+                let r = &s.project()?.after_merge;
+                let (merged, _) = r.merged.as_ref()?;
+                let covered = r.covered.as_ref()?;
+                (merged != covered).then(|| (merged.clone(), covered.clone()))
+            });
+            let covered_pair = match (candidate, ctx.git()) {
+                (Some((merged, covered)), Some(git))
+                    if git.is_ancestor(&merged, &covered).unwrap_or(false) =>
+                {
+                    Some((merged, covered))
+                }
+                _ => None,
+            };
             ctx.commit(|s, clock| {
-                let events = crate::after_merge::kick(s, clock);
+                let events = crate::after_merge::kick(s, clock, covered_pair.as_ref());
                 let starts = events
                     .iter()
                     .any(|(_, e)| matches!(e, ProjectEvent::AfterMergeStarted(_)));
