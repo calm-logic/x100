@@ -699,6 +699,7 @@ mod installer {
                 &self.install.bin,
                 &self.env.data,
                 &state,
+                3,
             ))
             .await
         }
@@ -770,13 +771,15 @@ mod installer {
         programs: &Path,
         data: &Path,
         state: &Path,
+        silence: u64,
     ) -> tokio::process::Command {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.py");
         let mut command = tokio::process::Command::new("python3");
         command
             .arg(script)
             .args([action, "--no-windows", "--commit", "0123456789abcdef"])
-            .args(["--wait", "60", "--silence", "3"])
+            .args(["--wait", "60", "--silence"])
+            .arg(silence.to_string())
             .arg("--built")
             .arg(built)
             .arg("--programs")
@@ -968,7 +971,14 @@ mod installer {
         for tool in ["python3", "git", "bwrap", "systemd-run", "true", "sh"] {
             std::os::unix::fs::symlink(Path::new("/usr/bin").join(tool), tools.join(tool)).unwrap();
         }
-        let mut installer = installer(&built, "install", &programs, &data, &fresh.join("state"));
+        let mut installer = installer(
+            &built,
+            "install",
+            &programs,
+            &data,
+            &fresh.join("state"),
+            20,
+        );
         installer
             .env("HOME", &fresh)
             .env("PATH", &tools)
