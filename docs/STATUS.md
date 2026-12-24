@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Build slots, the build lock and the memory floor on macOS (2026-12-23, issue 88).** The cargo shim used the
+  `flock` program and `/proc/meminfo`, which macOS lacks, so there it took no slot, held no lock and never waited.
+  Where `flock` is missing it now uses the sandbox's helper: `x100d-sandbox lock` takes the same `flock(2)` locks and
+  `x100d-sandbox memory` prints memory as `x100_sandbox::memory::memory` reads it, which the daemon's room now shares.
+  A failing slot test kills the process groups it started. Checked on macOS by the seven x100d `contain::slot_tests`,
+  each of the four that take a lock or wait for memory failing when its part of the fix is taken out. Not checked
+  here: Linux, and the shim inside a Seatbelt sandbox through the daemon.
 - **A browser for agents on macOS (2026-12-23, #57 step 6).** The headless Chromium runs in a second Seatbelt sandbox
   beside the agent's, where only its own program may run, and Playwright is used as it is. Checked by
   `x100-sandbox/tests/seatbelt_browser.rs`: fourteen uses of Playwright 1.64.1 and its own test runner with four browsers at once, a program and a library of the agent's that
