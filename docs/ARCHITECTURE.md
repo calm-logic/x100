@@ -5914,8 +5914,10 @@ Linux, and on WSL it also builds and installs the Windows app.
   the running daemon to move onto its new program between turns, as above. It then makes the same comparison with
   the live data, where a project deleted meanwhile does not count, and opens the window again if it was open.
 - **Put back.** If no daemon answers for 90 seconds, or a check fails, the earlier programs are put back and their
-  daemon started, after the earlier daemon has opened a copy of the data as it is now. If it cannot read that, it
-  is not put back and the installer says so. The data itself is never changed: a daemon with an older log deletes
+  daemon started, after the earlier daemon has opened a copy of the data as it is now. A daemon that is starting
+  gets five times as long, since on a busy machine opening every project can take minutes. It is starting while it
+  holds the data's lock and nothing listens on its socket yet. If the earlier daemon cannot read the data, it is
+  not put back and the installer says so. The data itself is never changed: a daemon with an older log deletes
   the credentials that log does not name, so going back to saved data is a choice for a person.
   `install.py restore` puts the earlier build back by hand, from a copy of the script kept outside the repository.
 - **Interrupted.** A file names the build being replaced until the swap has ended. An install or restore that finds

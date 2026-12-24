@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The installer waits longer for a daemon that is starting (2026-12-24, issue 144).** On a busy machine a good build was
+  put back, because the time its daemon took to start counted as silence. Starting now has its own limit, five times as
+  long. The daemon also opens its socket only once it can answer. Checked by `x100d/tests/upgrade.rs`, whose installer
+  tests also allow 10 seconds of silence instead of 3, since one write to a busy disk can take longer than that.
 - **Ending a Seatbelt sandbox touches only its own processes (2026-12-24, #57).** With the sandbox's folder removed in
   the middle of an ending, programs of the Mac itself were taken for members and paused. The ending now fails instead,
   and resumes what it paused and did not end. Checked by the unit tests in `x100-sandbox/src/marks.rs`, and by 300

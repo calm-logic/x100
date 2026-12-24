@@ -261,14 +261,14 @@ impl Daemon {
         hub.start_daemon_jobs();
         hub.keep(tokio::spawn(upgrade::watch(Arc::clone(&hub))));
 
+        if let Some(from) = config.upgraded_from.clone() {
+            upgrade::started(&hub, from).await;
+        }
         let socket = config.socket_path();
         let _ = std::fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket)?;
         let pid_file = config.data_dir.join("x100d.pid");
         std::fs::write(&pid_file, std::process::id().to_string())?;
-        if let Some(from) = config.upgraded_from.clone() {
-            upgrade::started(&hub, from).await;
-        }
         Ok(Daemon {
             hub,
             tools,

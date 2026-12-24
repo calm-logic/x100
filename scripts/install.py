@@ -36,6 +36,7 @@ KEPT_ROWS = {
 }
 VERSIONS_KEPT = 3
 START_WITHIN = 90
+SILENCES_TO_START_IN = 5
 WINDOWS_ANSWERS_WITHIN = 120
 CHECKS_OF_THE_LIVE_DATA = 5
 
@@ -100,6 +101,17 @@ class Daemon:
             if is_a_daemon(words[4]):
                 return int(words[4])
         return None
+
+    def starting(self):
+        if self.holder() is None:
+            return False
+        try:
+            with self._connected():
+                return False
+        except (FileNotFoundError, ConnectionRefusedError):
+            return True
+        except OSError:
+            return False
 
     def arguments(self):
         pid = self.pid()
@@ -592,17 +604,27 @@ class Installer:
             say("Waiting for the running daemon to move onto the installed build between turns")
         until = time.monotonic() + self.wait
         answered = time.monotonic()
+        starting = None
         while time.monotonic() < until:
             if self.daemon.answers() is not None:
                 answered = time.monotonic()
                 if self.daemon.runs(self.live()):
                     return say(f"The installed daemon runs (pid {self.daemon.pid()})")
+            elif self._starts(started):
+                answered = time.monotonic()
+                starting = starting or answered
+                if answered - starting > self.silence * SILENCES_TO_START_IN:
+                    raise Refused(f"the daemon was still starting after {answered - starting:.0f} seconds")
             elif time.monotonic() - answered > self.silence:
                 raise Refused(f"no daemon has answered for {self.silence} seconds")
             elif again and self.daemon.pid() is None and (started is None or started.poll() is not None):
                 started = self.daemon.start(self.live(), arguments)
             time.sleep(0.5)
         raise Refused(f"the daemon had not moved onto the installed build after {self.wait} seconds")
+
+    def _starts(self, started):
+        loading = started is not None and started.poll() is None and self.daemon.holder() is None
+        return loading or self.daemon.starting()
 
     def _put_back(self, before):
         if not (before / "here/x100d").is_file():
@@ -648,7 +670,7 @@ def options():
     parser.add_argument("--data", type=path, default=os.environ.get("X100_DATA_DIR") or SHARE / "x100")
     parser.add_argument("--state", type=path, default=SHARE / "x100-install", help="where earlier builds are kept")
     parser.add_argument("--wait", type=int, default=2700, help="seconds to wait for running turns to end")
-    parser.add_argument("--silence", type=int, default=90, help="seconds without a daemon before the build goes back")
+    parser.add_argument("--silence", type=int, default=90, help="seconds without a daemon before the build goes back, times five while one starts")
     return parser.parse_args()
 
 
