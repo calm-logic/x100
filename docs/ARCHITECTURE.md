@@ -4795,6 +4795,11 @@ container's mounts are fixed at start), so a sandbox is made again when what it 
 - Background processes started with `start_process` go with a sandbox made again, after a grant at the agent's next
   turn and after a revoke at once.
 
+A mount can't be renamed from inside, but an ordinary folder above it can, and the mount goes with it. So where a
+read-only mount sits below a writable one, `x100-sandbox` makes every folder between the two a mount of its own, bound to
+itself. What was shared read-only then stays at its path. An agent can't rename or delete those folders, and moving a file
+from one to another is a copy. A read-only path that is reached through a symbolic link is not covered.
+
 A grant shows nothing to the network side: the proxy, its routes and the network rules are unchanged.
 
 **The line that holds.** This is the orchestrator's line, kept unless the owner says otherwise. No grant, by `@` or
