@@ -24,7 +24,7 @@ fn probe(data: &Path, root: &str) -> String {
         "python3 -c \"import socket,sys,errno; c=socket.socket(socket.AF_UNIX); r=c.connect_ex(sys.argv[1]); print('CONNECT', errno.errorcode.get(r, r))\" \"$s\"".into(),
         format!(
             "find {root} \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o -type s \
-             -exec stat -L -c 'SOCKET %d:%i %n' {{}} + 2>/dev/null"
+             -exec sh -c 'for f; do stat -L -c \"SOCKET %d:%i %n\" \"$f\" 2>/dev/null || stat -L -f \"SOCKET %d:%i %N\" \"$f\"; done' probe {{}} + 2>/dev/null"
         ),
         "find \"$d\" \\( -path \"$d/sb\" -o -path \"$PWD\" \\) -prune -o ! -type d -print 2>/dev/null \
          | sed 's/^/DATA /'"

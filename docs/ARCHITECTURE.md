@@ -4006,8 +4006,11 @@ can't resolve, so a refusal alone proves nothing. The canary is asked about firs
 mark then shows that the process was still the one asked about. A paused process is found again by the identity that it
 keeps when it becomes another program.
 
-*Not yet, for when the daemon can choose `Seatbelt`:* its start must call `end_leftovers` on the sandboxes' folder
-before it removes that folder.
+*Daemon start:* on macOS the daemon's start calls `end_leftovers` on the sandboxes' folder before it removes that
+folder, whichever sandbox it now uses: the folder is the only record of what a crashed daemon left running. If the
+ending fails, the daemon says so, makes no sandbox and starts no agent in one. `tests/seatbelt_leftovers.rs` starts a
+daemon on its own folder with a sandbox left by a dead watcher, once in `Seatbelt` and once in another sandbox, and
+sees its member ended.
 
 **4. Logins. decided (owner, 2026-12-20)** On macOS a Claude terminal connection does not use the builder's local
 login. The builder makes a long-lived token once with `claude setup-token`, x100 keeps it in the vault, and the proxy

@@ -809,7 +809,14 @@ async fn a_connection_killed_with_the_daemon_during_its_handshake_is_reaped_on_t
     }
     assert_eq!(recorded.len(), 1, "the connection is written down at spawn");
     let pid = recorded[0].1;
-    let members = group_members(pid);
+    let mut members = Vec::new();
+    for _ in 0..400 {
+        members = group_members(pid);
+        if members.contains(&pid) && members.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
     assert!(members.contains(&pid) && members.len() >= 2, "{members:?}");
     assert!(
         lead_lease(&client.state().projects[&project])
