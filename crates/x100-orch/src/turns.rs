@@ -74,6 +74,7 @@ pub(crate) struct Close {
     pub carried: BTreeSet<TaskId>,
     pub given: Vec<InboxItemId>,
     pub waits_before: usize,
+    pub owed_look_before: bool,
     pub last_text: Option<String>,
     pub last_block: Block,
     pub checkpoint: Option<CommitId>,
@@ -101,12 +102,27 @@ pub(crate) fn close(
         compacted: false,
     };
     let waited = waits_opened(state, c.lease) > c.waits_before;
-    let silent = silent_review(state, c.agent, c.lease, &c.given, c.limit);
+    let silent = silent_review(
+        state,
+        c.agent,
+        c.lease,
+        &c.given,
+        c.owed_look_before,
+        c.limit,
+    );
     let replaced = silent.filter(|t| state.reviews_of_latest_report(*t) < 2);
     let left_to_the_builder = silent
         .filter(|t| replaced.is_none() && state.is_the_builders(*t))
         .is_some();
-    let carries_on = carries_on(state, c.agent, c.lease, &c.given, waited, c.limit);
+    let carries_on = carries_on(
+        state,
+        c.agent,
+        c.lease,
+        &c.given,
+        waited,
+        c.owed_look_before,
+        c.limit,
+    );
     let hand_off = carries_on
         .then(|| route::hand_off_in(shared, state, c.lease, clock.now()))
         .flatten();
@@ -137,6 +153,7 @@ pub(crate) fn close(
         lease: c.lease,
         given: c.given,
         waited,
+        owed_look_before: c.owed_look_before,
         last_text: c.last_text,
         said: lead_said(state, clock, c.agent, c.lease.run, c.last_block),
         checkpoint: c.checkpoint,
@@ -210,10 +227,11 @@ fn carries_on(
     lease: Lease,
     given: &[InboxItemId],
     waited: bool,
+    owed_look_before: bool,
     limit: u32,
 ) -> bool {
     matches!(
-        stopped(state, agent, lease, given, waited, limit),
+        stopped(state, agent, lease, given, waited, owed_look_before, limit),
         Some(Stopped::Nudged { .. })
     )
 }
@@ -223,17 +241,32 @@ enum Stopped {
     GivenUp { task: TaskId, turns: u32 },
 }
 
+fn looked_this_turn(
+    state: &ProjectState,
+    agent: AgentId,
+    lease: Lease,
+    owed_look_before: bool,
+) -> bool {
+    owed_look_before && reviewing(state, lease).is_some_and(|task| !state.owes_a_look(agent, task))
+}
+
 fn stopped(
     state: &ProjectState,
     agent: AgentId,
     lease: Lease,
     given: &[InboxItemId],
     waited: bool,
+    owed_look_before: bool,
     limit: u32,
 ) -> Option<Stopped> {
     let task = unfinished(state, agent, lease, waited)?;
-    let turns = nudged(state, agent, given, task) + 1;
-    if turns < limit {
+    let looked = looked_this_turn(state, agent, lease, owed_look_before);
+    let turns = if looked {
+        1
+    } else {
+        nudged(state, agent, given, task) + 1
+    };
+    if looked || turns < limit {
         return Some(Stopped::Nudged { task, turns });
     }
     reviewing(state, lease)
@@ -244,7 +277,15 @@ fn stopped(
 pub(crate) fn gives_up(state: &ProjectState, c: &Close) -> bool {
     let waited = waits_opened(state, c.lease) > c.waits_before;
     matches!(
-        stopped(state, c.agent, c.lease, &c.given, waited, c.limit),
+        stopped(
+            state,
+            c.agent,
+            c.lease,
+            &c.given,
+            waited,
+            c.owed_look_before,
+            c.limit,
+        ),
         Some(Stopped::GivenUp { .. })
     )
 }
@@ -274,9 +315,13 @@ fn silent_review(
     agent: AgentId,
     lease: Lease,
     given: &[InboxItemId],
+    owed_look_before: bool,
     limit: u32,
 ) -> Option<TaskId> {
     let task = reviewing(state, lease)?;
+    if looked_this_turn(state, agent, lease, owed_look_before) {
+        return None;
+    }
     let stalled = unfinished(state, agent, lease, false).is_some()
         && nudged(state, agent, given, task) + 1 >= limit;
     stalled.then_some(task)
@@ -358,6 +403,7 @@ pub(crate) struct Ending {
     pub lease: Lease,
     pub given: Vec<InboxItemId>,
     pub waited: bool,
+    pub owed_look_before: bool,
     pub last_text: Option<String>,
     pub said: Option<(Actor, ProjectEvent)>,
     pub checkpoint: Option<CommitId>,
@@ -381,7 +427,15 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
     ));
     if let Some(a) = state.agent(e.agent) {
         let mut closed: Option<TaskId> = None;
-        match stopped(state, e.agent, e.lease, &e.given, e.waited, e.limit) {
+        match stopped(
+            state,
+            e.agent,
+            e.lease,
+            &e.given,
+            e.waited,
+            e.owed_look_before,
+            e.limit,
+        ) {
             Some(Stopped::Nudged { task, turns }) => {
                 out.push(deliver(clock, e.agent, InboxItem::Nudge { task, turns }));
             }
@@ -888,6 +942,7 @@ mod tests {
                 lease,
                 given: vec![nudge_id],
                 waited: false,
+                owed_look_before: false,
                 said: None,
                 last_text: Some(
                     "Command host failed:\n  /home/ant/.local/bin/codex-code-mode-host is missing."
