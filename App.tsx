@@ -1,6 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { SafeAreaView, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { forgetPairing } from './src/pairing/forget';
 import { restorePairing } from './src/pairing/restore';
 import type { DeviceRecord } from './src/pairing/store';
@@ -48,13 +49,15 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      {session.status === 'paired' ? <ProjectsScreen record={session.record} onUnpaired={unpaired} /> : null}
-      {session.status === 'unpaired' ? (
-        <PairScreen notice={session.notice} onPaired={(record) => setSession({ status: 'paired', record })} />
-      ) : null}
-      <StatusBar style="dark" />
-    </SafeAreaView>
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.safe}>
+        {session.status === 'paired' ? <ProjectsScreen record={session.record} onUnpaired={unpaired} /> : null}
+        {session.status === 'unpaired' ? (
+          <PairScreen notice={session.notice} onPaired={(record) => setSession({ status: 'paired', record })} />
+        ) : null}
+        <StatusBar style="dark" />
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 

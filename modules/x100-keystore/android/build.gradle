@@ -2,6 +2,7 @@ apply plugin: 'com.android.library'
 apply plugin: 'expo-module-gradle-plugin'
 
 group = 'expo.modules.x100keystore'
+version = '1.0.0'
 
 android {
   namespace "expo.modules.x100keystore"

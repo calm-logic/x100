@@ -1,7 +1,7 @@
 # Stand-in gateway (dev tool)
 
 A stand-in for the daemon's gateway, for building and testing the app side of the phone link.
-It serves fake projects only. It is not the daemon and it is not the real pairing flow.
+By default it serves fake projects only. It is not the daemon and it is not the real pairing flow.
 
 Start it from the repository root (Node 24):
 
@@ -11,7 +11,23 @@ Options: `--host` (default `127.0.0.1`; use the LAN address to reach it from a p
 
 The state file keeps the certificate and the paired devices across restarts, so a restarted stand-in keeps its fingerprint and still accepts paired phones. Type `unpair` and press Enter to remove every paired device; open sessions of those devices are closed, and the next connection is refused.
 
-It prints the address, the certificate SHA-256 fingerprint (generated on the first start, then kept in the state file) and a one-time
+## Live mode
+
+`npm run gateway:live -- --host <LAN address>` serves the real project list of a running `x100d`, read-only.
+
+The gateway sends the daemon `hello` (never asking it to restart) and `projects.list`, nothing else. Every other method is refused with "method not found". A connection that is not signed in never reaches the daemon.
+
+Options:
+
+- `--live` uses `~/.local/share/x100/x100d.sock`. `--socket <path>` uses another socket and implies `--live`.
+- `--advertise <address>` sets the address written into the pairing code when it differs from `--host`, for example `--host 0.0.0.0 --advertise 192.168.1.20`.
+- `--qr-file <path>` also writes the pairing QR code to a `.png` file. The file holds the pairing secret until it expires.
+
+Live mode keeps its certificate and paired devices in `.standin/live-state.json`, so a phone paired with the fixture cannot read real projects.
+
+## Output
+
+It prints a QR code to scan with the phone, the address, the certificate SHA-256 fingerprint (generated on the first start, then kept in the state file) and a one-time
 pairing code valid for 2 minutes, in the form the app reads: `x100://pair?gateway=…&fingerprint=…&secret=…&expires=…&name=…`.
 The name is `[fixture] Stand-in desktop`. Press Enter to print a new code.
 

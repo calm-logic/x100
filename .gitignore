@@ -42,3 +42,6 @@ yarn-error.*
 
 # stand-in gateway state (certificate key, paired devices)
 /.standin/
+
+# local Expo module build output
+/modules/*/android/build/

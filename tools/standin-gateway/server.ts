@@ -30,7 +30,21 @@ const FOLLOW_UPS = new Map<string, unknown[]>([
   ['events.subscribe', [{ jsonrpc: '2.0', method: 'events.event', params: FIXTURE_EVENT }]],
 ]);
 
-export type StandinOptions = { host: string; port: number; now: () => number; statePath?: string };
+export type Source = {
+  publicBuild: string;
+  welcome(): Welcome | Promise<Welcome>;
+  methods: Record<string, () => unknown>;
+  close(): void;
+};
+
+export type StandinOptions = {
+  host: string;
+  port: number;
+  now: () => number;
+  statePath?: string;
+  advertise?: string;
+  source?: Source;
+};
 
 export type PairedDevice = { name: string; key: string };
 
@@ -121,6 +135,20 @@ async function createIdentity(): Promise<Identity> {
   return { key: pems.private, cert: pems.cert };
 }
 
+function localWelcome(build: string): Welcome {
+  return { build, pid: process.pid, protocol: PROTOCOL_VERSION, replacing: false };
+}
+
+const FIXTURE_SOURCE: Source = {
+  publicBuild: BUILD,
+  welcome: () => localWelcome(BUILD),
+  methods: {
+    'projects.list': () => ({ projects: FIXTURE_PROJECTS }),
+    'events.subscribe': () => ({ snapshot: FIXTURE_SNAPSHOT, subscription: 1 }),
+  },
+  close: () => undefined,
+};
+
 export async function startStandin(options: StandinOptions): Promise<Standin> {
   const stored = options.statePath === undefined ? null : readState(options.statePath);
   const identity = stored ?? (await createIdentity());
@@ -129,6 +157,7 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
   const devices = new Map<string, PairedDevice>((stored?.devices ?? []).map((device) => [device.key, device]));
   const sessions = new Set<Session>();
   let upgradeCount = 0;
+  const source = options.source ?? FIXTURE_SOURCE;
 
   function save(): void {
     if (options.statePath !== undefined) {
@@ -143,11 +172,11 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
   }
 
   const handlers: Record<string, Handler> = {
-    hello(_session, params) {
+    hello(session, params) {
       if (params.protocol !== PROTOCOL_VERSION) {
-        throw new RpcFailure(UNSUPPORTED_PROTOCOL_CODE, 'unsupported_protocol', welcome());
+        throw new RpcFailure(UNSUPPORTED_PROTOCOL_CODE, 'unsupported_protocol', localWelcome(source.publicBuild));
       }
-      return welcome();
+      return session.signedIn === null ? localWelcome(source.publicBuild) : source.welcome();
     },
     'pair.redeem'(_session, params) {
       const secret = requireString(params, 'secret');
@@ -186,17 +215,8 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
       session.signedIn = key;
       return {};
     },
-    'projects.list'() {
-      return { projects: FIXTURE_PROJECTS };
-    },
-    'events.subscribe'() {
-      return { snapshot: FIXTURE_SNAPSHOT, subscription: 1 };
-    },
+    ...source.methods,
   };
-
-  function welcome(): Welcome {
-    return { build: BUILD, pid: process.pid, protocol: PROTOCOL_VERSION, replacing: false };
-  }
 
   function answer(session: Session, method: string, params: Record<string, unknown>): unknown {
     if (!PRE_AUTH_METHODS.has(method) && session.signedIn === null) {
@@ -220,7 +240,7 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
     return { code: -32603, message: 'internal error' };
   }
 
-  function dispatch(session: Session, raw: RawData): void {
+  async function dispatch(session: Session, raw: RawData): Promise<void> {
     let request: unknown;
     try {
       request = JSON.parse(raw.toString('utf8'));
@@ -235,7 +255,7 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
     }
     try {
       const params = asRecord(envelope.params ?? {});
-      const result = answer(session, envelope.method, params);
+      const result = await answer(session, envelope.method, params);
       respond(session, envelope.id, { result });
       for (const note of FOLLOW_UPS.get(envelope.method) ?? []) {
         session.socket.send(JSON.stringify(note));
@@ -258,7 +278,7 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
         socket.close(1003, 'binary frames are not used');
         return;
       }
-      dispatch(session, raw);
+      void dispatch(session, raw);
     });
     socket.on('close', () => sessions.delete(session));
   });
@@ -268,7 +288,7 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
   const port = typeof address === 'object' && address !== null ? address.port : options.port;
 
   return {
-    url: `wss://${options.host}:${port}`,
+    url: `wss://${options.advertise ?? options.host}:${port}`,
     fingerprint256,
     createPairing() {
       const secret = base64.encode(randomBytes(PAIRING_SECRET_BYTES));
@@ -290,6 +310,7 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
     },
     upgrades: () => upgradeCount,
     close() {
+      source.close();
       for (const session of sessions) {
         session.socket.terminate();
       }
