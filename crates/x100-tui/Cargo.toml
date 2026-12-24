@@ -28,6 +28,7 @@ ratatui = "0.29"
 vt100 = "0.15"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "io-util", "io-std", "fs"] }
 tokio-util = { version = "0.7.11", features = ["rt"] }
+qrcode = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 # The Homebox stand-in the daemon's tests use, included by the integrations test: a loopback HTTP
@@ -40,3 +41,9 @@ tempfile = "3"
 x100-core = { path = "../x100-core", features = ["testing"] }
 x100-remote = { path = "../x100-remote", features = ["testing"] }
 x100-store = { path = "../x100-store" }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+sha2 = "0.10"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

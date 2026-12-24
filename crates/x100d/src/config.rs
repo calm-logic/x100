@@ -6,12 +6,15 @@ use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_jobs::SystemClock;
 
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
+const PHONE_PING_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+const PHONE_PONG_WITHIN: std::time::Duration = std::time::Duration::from_secs(15);
 
 pub const QUEUE_CAPACITY: usize = 4096;
 
 pub const LAG_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
 pub const SUBSCRIBE_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 pub const UPGRADE_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+pub const SANDBOX_RECHECK: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub const DATA_DIR_ENV: &str = "X100_DATA_DIR";
 pub const PROJECTS_ROOT_ENV: &str = "X100_PROJECTS_ROOT";
@@ -82,10 +85,13 @@ pub struct Config {
     pub queue_capacity: usize,
     pub lag_after: std::time::Duration,
     pub subscribe_response_timeout: std::time::Duration,
+    pub phone_ping_every: std::time::Duration,
+    pub phone_pong_within: std::time::Duration,
     pub clock: Arc<dyn Clock>,
     pub fake_clock: Option<FakeClock>,
     pub wait_hold: std::time::Duration,
     pub upgrade_check: std::time::Duration,
+    pub sandbox_recheck: std::time::Duration,
     pub upgraded_from: Option<String>,
     pub claude_login: Option<PathBuf>,
     pub codex_login: Option<PathBuf>,
@@ -119,10 +125,13 @@ impl Config {
             queue_capacity: QUEUE_CAPACITY,
             lag_after: LAG_AFTER,
             subscribe_response_timeout: SUBSCRIBE_RESPONSE_TIMEOUT,
+            phone_ping_every: PHONE_PING_EVERY,
+            phone_pong_within: PHONE_PONG_WITHIN,
             clock: Arc::new(SystemClock),
             fake_clock: None,
             wait_hold: x100_orch::WAIT_HOLD,
             upgrade_check: UPGRADE_CHECK,
+            sandbox_recheck: SANDBOX_RECHECK,
             upgraded_from: None,
             claude_login: home_dir(".claude", |k| std::env::var_os(k)),
             codex_login: home_dir(".codex", |k| std::env::var_os(k)),

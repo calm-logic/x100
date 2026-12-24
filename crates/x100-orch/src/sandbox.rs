@@ -292,6 +292,7 @@ type BoxKey = (AgentId, Option<TaskId>);
 
 pub(crate) struct Sandboxes {
     containment: Containment,
+    backend: RwLock<Result<Arc<dyn Backend>, String>>,
     programs: RwLock<Vec<PathBuf>>,
     toolchain: RwLock<Toolchain>,
     boxes: tokio::sync::Mutex<HashMap<BoxKey, Arc<AgentBox>>>,
@@ -307,12 +308,21 @@ impl Sandboxes {
         Self {
             programs: RwLock::new(containment.programs.clone()),
             toolchain: RwLock::new(containment.toolchain.clone()),
+            backend: RwLock::new(containment.backend.clone()),
             containment,
             boxes: tokio::sync::Mutex::new(HashMap::new()),
             previews: tokio::sync::Mutex::new(HashMap::new()),
             next_preview: std::sync::atomic::AtomicU64::new(1),
             registry,
         }
+    }
+
+    pub fn backend(&self) -> Result<Arc<dyn Backend>, String> {
+        self.backend.read().expect("backend lock").clone()
+    }
+
+    pub fn set_backend(&self, backend: Result<Arc<dyn Backend>, String>) {
+        *self.backend.write().expect("backend lock") = backend;
     }
 
     fn build_env(&self, settings: &DaemonSettings, sandbox: &Sandbox) -> Vec<(String, String)> {
@@ -515,7 +525,7 @@ impl Sandboxes {
                 _exposed: Arc::default(),
             });
         }
-        let backend = self.containment.backend.as_ref().map_err(|why| {
+        let backend = self.backend().map_err(|why| {
             format!(
                 "no sandbox can be made on this machine ({why}), so no connection is started; the \
                  daemon setting run_without_sandbox runs connections uncontained, which is unsafe"
@@ -523,7 +533,7 @@ impl Sandboxes {
         })?;
         let (agent_box, ended) = self
             .sandbox_for(
-                backend,
+                &backend,
                 settings,
                 requester.project,
                 (agent, task),
@@ -824,7 +834,7 @@ impl Sandboxes {
                 registry: Arc::clone(&self.registry),
             });
         }
-        let backend = self.containment.backend.as_ref().map_err(|why| {
+        let backend = self.backend().map_err(|why| {
             format!("no sandbox can be made on this machine ({why}), so it does not run")
         })?;
         let name = format!("{}-{id}", self.containment.tag);
@@ -950,7 +960,7 @@ impl Sandboxes {
             });
         }
 
-        let backend = self.containment.backend.as_ref().map_err(|why| {
+        let backend = self.backend().map_err(|why| {
             format!(
                 "no sandbox can be made on this machine ({why}), so the preview cannot start; \
                  run_without_sandbox runs uncontained"

@@ -1,4 +1,5 @@
 mod daemon;
+mod gateway;
 mod integrations;
 mod project;
 mod repo_files;
@@ -9,6 +10,7 @@ mod threads;
 use serde::{Deserialize, Serialize};
 
 pub use daemon::*;
+pub use gateway::*;
 pub use integrations::*;
 pub use project::*;
 pub use repo_files::*;

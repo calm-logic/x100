@@ -48,13 +48,21 @@ serde_json = "1"
 toml = "0.8"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
-nix = { version = "0.29", features = ["fs", "process", "signal"] }
+nix = { version = "0.29", features = ["fs", "hostname", "process", "signal"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = "0.4"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+sha2 = "0.10"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+base64 = "0.22"
 ulid = "3"
 
 [dev-dependencies]
 x100-client = { path = "../x100-client" }
 x100-gate = { path = "../x100-gate" }
-base64 = "0.22"
 x100-harness = { path = "../x100-harness", features = ["testing"] }
 x100-remote = { path = "../x100-remote", features = ["testing"] }
 x100-store = { path = "../x100-store" }
@@ -67,8 +75,3 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-# The decision models' stand-in server speaks HTTPS with a test authority, as the vault's own tests
-# do; the same versions and features as `x100-vault`, so nothing new is built.
-rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }

@@ -12,7 +12,7 @@ function sessionFor(record: DeviceRecord): LinkSession {
     { host, port, fingerprint256: record.fingerprint256 },
     {
       connect: connectGateway,
-      sign: (challenge) => deviceKeys.sign(record.keyAlias, challenge),
+      sign: (message) => deviceKeys.sign(record.keyAlias, message),
       publicKey: base64.decode(record.publicKey),
       now: Date.now,
       later: (run, ms) => {

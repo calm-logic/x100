@@ -2,6 +2,7 @@ import { base64 } from '@scure/base';
 import { GatewayError, toGatewayError } from './errors';
 import { encodeRequest, parseIncoming, type Notification, type ResponseOutcome } from './jsonRpc';
 import { REFUSED_CODE, type ChallengeIssued } from './protocol';
+import { signInMessage } from './signIn';
 import type { ByteStream, Dialer, StreamEvents } from './transport';
 import { FrameReader, OP, encodeFrame, type WsMessage } from './wsFrames';
 import { newHandshakeKey, readUpgradeResponse, upgradeRequest } from './wsHandshake';
@@ -31,7 +32,7 @@ export interface GatewayClient {
   onStatus(listener: (status: Status) => void): () => void;
   call(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
   subscribe(listener: (notification: Notification) => void): () => void;
-  signIn(publicKey: Uint8Array, sign: (challenge: Uint8Array) => Promise<Uint8Array>): Promise<void>;
+  signIn(publicKey: Uint8Array, sign: (message: Uint8Array) => Promise<Uint8Array>): Promise<void>;
   close(): void;
 }
 
@@ -88,7 +89,10 @@ class Connection implements GatewayClient {
   private readonly statusListeners = new Set<(status: Status) => void>();
   readonly ready = deferred<void>();
 
-  constructor(private readonly options: ClientOptions) {
+  constructor(
+    private readonly endpoint: Endpoint,
+    private readonly options: ClientOptions,
+  ) {
     this.ready.promise.catch(() => undefined);
   }
 
@@ -118,10 +122,10 @@ class Connection implements GatewayClient {
     });
   }
 
-  async signIn(publicKey: Uint8Array, sign: (challenge: Uint8Array) => Promise<Uint8Array>): Promise<void> {
+  async signIn(publicKey: Uint8Array, sign: (message: Uint8Array) => Promise<Uint8Array>): Promise<void> {
     const key = base64.encode(publicKey);
     const issued = (await this.call('auth.challenge', { key })) as ChallengeIssued;
-    const signature = await sign(base64.decode(issued.challenge));
+    const signature = await sign(signInMessage(this.endpoint.fingerprint256, base64.decode(issued.challenge)));
     try {
       await this.call('auth.prove', { key, signature: base64.encode(signature) });
     } catch (error) {
@@ -142,15 +146,15 @@ class Connection implements GatewayClient {
     this.end(new GatewayError('closed', 'closed by this app'), { state: 'closed', reason: 'closed by this app' });
   }
 
-  async start(endpoint: Endpoint, dial: Dialer): Promise<void> {
+  async start(): Promise<void> {
     try {
-      const stream = await dial(endpoint.host, endpoint.port, this.events());
+      const stream = await this.options.dial(this.endpoint.host, this.endpoint.port, this.events());
       this.stream = stream;
       if (this.terminal) {
         stream.close();
         return;
       }
-      await this.attach(stream, endpoint);
+      await this.attach(stream);
     } catch (error) {
       this.end(toGatewayError(error, 'transport'));
     }
@@ -181,17 +185,17 @@ class Connection implements GatewayClient {
     };
   }
 
-  private async attach(stream: ByteStream, endpoint: Endpoint): Promise<void> {
+  private async attach(stream: ByteStream): Promise<void> {
     const presented = await stream.peerCertificateSha256();
     if (this.terminal) {
       return;
     }
-    if (!pinMatches(presented, endpoint.fingerprint256)) {
+    if (!pinMatches(presented, this.endpoint.fingerprint256)) {
       throw new GatewayError('certificate', 'gateway certificate does not match the pinned fingerprint');
     }
     this.pinned = true;
     this.key = newHandshakeKey(this.options.random);
-    stream.write(upgradeRequest(endpoint.host, endpoint.port, this.key));
+    stream.write(upgradeRequest(this.endpoint.host, this.endpoint.port, this.key));
   }
 
   private receive(bytes: Uint8Array): void {
@@ -318,12 +322,12 @@ export async function connect(endpoint: Endpoint, options: ClientOptions): Promi
   if (!SHA256_FINGERPRINT.test(endpoint.fingerprint256)) {
     throw new GatewayError('certificate', 'pinned fingerprint is not a SHA-256 fingerprint');
   }
-  const connection = new Connection(options);
+  const connection = new Connection(endpoint, options);
   const timer = setTimeout(
     () => connection.abort(new GatewayError('timeout', 'connect timed out')),
     options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS,
   );
-  void connection.start(endpoint, options.dial);
+  void connection.start();
   try {
     await connection.ready.promise;
     return connection;

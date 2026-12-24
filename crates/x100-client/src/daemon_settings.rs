@@ -856,6 +856,7 @@ mod tests {
             decision_threshold: Percent::new(80).unwrap(),
             desktop_notifications: false,
             accounts: Vec::new(),
+            gateway: None,
         }
     }
 

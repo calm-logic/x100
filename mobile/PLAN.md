@@ -53,7 +53,7 @@ This changes the decided rule that the daemon has no network listener. It is not
 1. The owner runs "Pair a phone" in the desktop app (or `x100 pair`). The daemon shows a QR with: gateway address, certificate fingerprint, a one-time pairing secret (256-bit), and expiry (2 minutes). The secret is single use.
 2. The phone generates an Ed25519 device key in the Android Keystore, and sends the public key plus the secret over the pinned TLS connection.
 3. The daemon checks the secret, stores the device's public key and name, and burns the secret. It records the pairing in the Log ("Phone X paired, by the builder").
-4. Every later connection: the phone opens WSS (pinned), the daemon sends a random challenge, the phone signs it with the device key, the daemon checks the key against its paired list. Only then does any method other than `hello` and `pair.redeem` run.
+4. Every later connection: the phone opens WSS (pinned), the daemon sends a random challenge, the phone signs it with the device key together with the pinned certificate's fingerprint, the daemon checks the key against its paired list. Only then does any method other than `hello` and `pair.redeem` run.
 5. No bearer tokens travel. A stolen network capture gives nothing reusable. Unpairing removes the key; the next connection is refused at once.
 6. Failures: wrong secret, expired secret, unknown key, bad signature all return the same refusal. Repeated failures from one address are throttled and logged.
 7. Nothing is reachable without pairing: an unpaired connection gets only `hello` and the pairing method, with no snapshot and no events.
