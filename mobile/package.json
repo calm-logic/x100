@@ -39,7 +39,8 @@
     "test:unit": "node --import tsx --test tests/unit/*.test.ts",
     "test:e2e": "node --import tsx --test tests/e2e/*.test.ts",
     "test": "npm run test:unit && npm run test:e2e",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "postinstall": "node scripts/patch-tcp-socket.mjs"
   },
   "private": true
 }
