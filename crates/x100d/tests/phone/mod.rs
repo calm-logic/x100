@@ -37,9 +37,19 @@ impl Phone {
         STANDARD.encode(self.key.subject_public_key_info())
     }
 
-    pub fn sign(&self, challenge: &str) -> String {
-        let bytes = STANDARD.decode(challenge).unwrap();
-        STANDARD.encode(self.key.sign(&bytes).unwrap())
+    pub fn sign_in(&self, fingerprint: &str, challenge: &str) -> String {
+        let mut message = b"x100 gateway sign-in\n".to_vec();
+        message.extend(
+            fingerprint
+                .split(':')
+                .map(|b| u8::from_str_radix(b, 16).unwrap()),
+        );
+        message.extend(STANDARD.decode(challenge).unwrap());
+        self.sign(&message)
+    }
+
+    pub fn sign(&self, message: &[u8]) -> String {
+        STANDARD.encode(self.key.sign(message).unwrap())
     }
 }
 
@@ -121,6 +131,7 @@ pub async fn tls(offer: &PairingOffer) -> std::io::Result<TlsStream<TcpStream>> 
 
 pub struct Link {
     pub socket: WebSocketStream<TlsStream<TcpStream>>,
+    fingerprint: String,
     next: u64,
 }
 
@@ -147,7 +158,11 @@ impl Link {
         let (socket, _) = tokio_tungstenite::client_async(url, stream)
             .await
             .expect("the gateway upgrades");
-        Link { socket, next: 0 }
+        Link {
+            socket,
+            fingerprint: offer.fingerprint.clone(),
+            next: 0,
+        }
     }
 
     pub async fn send(&mut self, message: Message) {
@@ -213,7 +228,8 @@ impl Link {
 
     pub async fn sign_in(&mut self, phone: &Phone) -> Answer {
         let challenge = self.challenge(phone).await;
-        self.prove(phone, &phone.sign(&challenge)).await
+        let signature = phone.sign_in(&self.fingerprint, &challenge);
+        self.prove(phone, &signature).await
     }
 
     pub async fn hello(&mut self) -> Answer {

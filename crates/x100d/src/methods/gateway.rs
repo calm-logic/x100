@@ -218,7 +218,8 @@ pub(crate) fn prove(
     let Some((key, challenge)) = asked else {
         return Err(Denial::Refused);
     };
-    if key != p.key || !auth::verify(&key.0, &challenge, &p.signature.0) {
+    let message = auth::sign_in_message(&session.certificate, &challenge);
+    if key != p.key || !auth::verify(&key.0, &message, &p.signature.0) {
         return Err(Denial::Refused);
     }
     let device = hub

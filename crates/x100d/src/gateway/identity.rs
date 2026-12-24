@@ -8,7 +8,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use sha2::{Digest, Sha256};
 
 pub(crate) struct Identity {
-    pub(crate) fingerprint: String,
+    pub(crate) certificate: [u8; 32],
     pub(crate) tls: Arc<ServerConfig>,
 }
 
@@ -52,7 +52,7 @@ fn parse(pem: &str) -> Result<Identity, String> {
         .map_err(|e| format!("no certificate: {e}"))?;
     let key = PrivateKeyDer::from_pem_slice(pem.as_bytes())
         .map_err(|e| format!("no private key: {e}"))?;
-    let fingerprint = fingerprint(&cert);
+    let certificate = Sha256::digest(&cert).into();
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let tls = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -61,13 +61,13 @@ fn parse(pem: &str) -> Result<Identity, String> {
         .with_single_cert(vec![cert], key)
         .map_err(|e| e.to_string())?;
     Ok(Identity {
-        fingerprint,
+        certificate,
         tls: Arc::new(tls),
     })
 }
 
-fn fingerprint(der: &[u8]) -> String {
-    Sha256::digest(der)
+pub(crate) fn fingerprint(certificate: &[u8; 32]) -> String {
+    certificate
         .iter()
         .map(|b| format!("{b:02X}"))
         .collect::<Vec<_>>()
@@ -83,7 +83,7 @@ mod tests {
     #[test]
     fn a_fingerprint_is_the_colon_separated_upper_hex_of_the_sha256() {
         assert_eq!(
-            fingerprint(b"abc"),
+            fingerprint(&Sha256::digest(b"abc").into()),
             "BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23:B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD"
         );
     }
@@ -92,8 +92,8 @@ mod tests {
     fn an_identity_is_made_once_and_kept_private() {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("gateway");
-        let first = load_or_create(&folder).unwrap().fingerprint;
-        assert_eq!(load_or_create(&folder).unwrap().fingerprint, first);
+        let first = load_or_create(&folder).unwrap().certificate;
+        assert_eq!(load_or_create(&folder).unwrap().certificate, first);
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&folder), 0o700);
         assert_eq!(mode(&folder.join(FILE)), 0o600);

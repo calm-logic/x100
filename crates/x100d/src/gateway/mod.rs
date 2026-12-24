@@ -77,6 +77,7 @@ pub(crate) struct Session {
     hub: Arc<Hub>,
     id: u64,
     host: IpAddr,
+    pub(crate) certificate: [u8; 32],
 }
 
 impl Session {
@@ -258,7 +259,7 @@ async fn listen(hub: Arc<Hub>, wanted: GatewaySettings, tried: oneshot::Sender<(
             Ok((listener, identity)) => Status {
                 bound: listener.local_addr().ok(),
                 problem: None,
-                fingerprint: Some(identity.fingerprint.clone()),
+                fingerprint: Some(identity::fingerprint(&identity.certificate)),
             },
             Err(problem) => {
                 if tried.is_some() {
@@ -282,7 +283,9 @@ async fn listen(hub: Arc<Hub>, wanted: GatewaySettings, tried: oneshot::Sender<(
     let tls = TlsAcceptor::from(identity.tls);
     loop {
         match listener.accept().await {
-            Ok((stream, peer)) => accept(&hub, stream, peer.ip(), tls.clone()),
+            Ok((stream, peer)) => {
+                accept(&hub, stream, peer.ip(), identity.certificate, tls.clone())
+            }
             Err(e) => {
                 eprintln!("x100d: the gateway could not accept a connection: {e}");
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -291,7 +294,13 @@ async fn listen(hub: Arc<Hub>, wanted: GatewaySettings, tried: oneshot::Sender<(
     }
 }
 
-fn accept(hub: &Arc<Hub>, stream: TcpStream, host: IpAddr, tls: TlsAcceptor) {
+fn accept(
+    hub: &Arc<Hub>,
+    stream: TcpStream,
+    host: IpAddr,
+    certificate: [u8; 32],
+    tls: TlsAcceptor,
+) {
     let Some((id, killed)) = hub.gateway.admit(host, hub.clock.now()) else {
         return;
     };
@@ -299,6 +308,7 @@ fn accept(hub: &Arc<Hub>, stream: TcpStream, host: IpAddr, tls: TlsAcceptor) {
         hub: Arc::clone(hub),
         id,
         host,
+        certificate,
     };
     let mut connections = hub.gateway.connections.lock().expect("lock");
     while connections.try_join_next().is_some() {}

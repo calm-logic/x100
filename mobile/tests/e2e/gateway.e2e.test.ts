@@ -8,6 +8,7 @@ import { connect, type GatewayClient } from '../../src/gateway/client';
 import { GatewayError } from '../../src/gateway/errors';
 import { callMethod } from '../../src/gateway/methods';
 import { PROTOCOL_VERSION, REFUSED_CODE, type Project } from '../../src/gateway/protocol';
+import { signInMessage } from '../../src/gateway/signIn';
 import { createTestDevice } from '../../tools/standin-gateway/testDevice';
 import { startStandin, type Standin } from '../../tools/standin-gateway/server';
 import { nodeTlsDialer } from '../support/nodeDialer';
@@ -106,7 +107,7 @@ describe('app client against the stand-in gateway', () => {
     pairing.close();
 
     const client = await dial(standin);
-    await client.signIn(key.publicKey, async (challenge) => key.sign(challenge));
+    await client.signIn(key.publicKey, async (message) => key.sign(message));
     const list = await callMethod(client, 'projects.list', {});
     const projects: Project[] = list.projects;
     assert.ok(projects.length > 0);
@@ -124,7 +125,7 @@ describe('app client against the stand-in gateway', () => {
     pairing.close();
 
     const client = await dial(standin);
-    await assert.rejects(client.signIn(stranger.publicKey, async (challenge) => stranger.sign(challenge)), refusal);
+    await assert.rejects(client.signIn(stranger.publicKey, async (message) => stranger.sign(message)), refusal);
     assert.deepEqual(client.status, { state: 'auth_failed', reason: 'refused by gateway' });
   });
 
@@ -138,6 +139,24 @@ describe('app client against the stand-in gateway', () => {
     const client = await dial(standin);
     await assert.rejects(client.signIn(paired.publicKey, async () => randomBytes(64)), refusal);
     assert.equal(client.status.state, 'auth_failed');
+  });
+
+  it('refuses a proof signed for another gateway, and one of the bare challenge', async () => {
+    const device = createTestDevice();
+    const offer = standin.createPairing();
+    const pairing = await dial(standin);
+    await callMethod(pairing, 'pair.redeem', { secret: offer.secret, name: 'owner', key: base64.encode(device.publicKey) });
+    pairing.close();
+
+    const elsewhere = 'AB:'.repeat(31) + 'AB';
+    const key = base64.encode(device.publicKey);
+    for (const signed of [(challenge: Uint8Array) => signInMessage(elsewhere, challenge), (challenge: Uint8Array) => challenge]) {
+      const client = await dial(standin);
+      const issued = (await client.call('auth.challenge', { key })) as { challenge: string };
+      const signature = base64.encode(device.sign(signed(base64.decode(issued.challenge))));
+      await assert.rejects(client.call('auth.prove', { key, signature }), refusal);
+      client.close();
+    }
   });
 
   it('sends the fixture event only after the events.subscribe result', async () => {
@@ -168,7 +187,7 @@ describe('app client against the stand-in gateway', () => {
 
     send(1, 'auth.challenge', { key: base64.encode(device.publicKey) });
     const challenge = base64.decode(((await next()).result as { challenge: string }).challenge);
-    send(2, 'auth.prove', { key: base64.encode(device.publicKey), signature: base64.encode(device.sign(challenge)) });
+    send(2, 'auth.prove', { key: base64.encode(device.publicKey), signature: base64.encode(device.sign(signInMessage(standin.fingerprint256, challenge))) });
     await next();
     send(3, 'events.subscribe', { resume: null });
     const result = await next();
@@ -188,7 +207,7 @@ describe('app client against the stand-in gateway', () => {
     pairing.close();
 
     const client = await dial(standin);
-    await client.signIn(key.publicKey, async (challenge) => key.sign(challenge));
+    await client.signIn(key.publicKey, async (message) => key.sign(message));
     const padding = 'ж📱'.repeat(170_000);
     const list = await callMethod(client, 'projects.list', { padding } as unknown as Record<string, never>);
     assert.ok(list.projects.length > 0);

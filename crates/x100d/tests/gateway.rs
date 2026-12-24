@@ -5,6 +5,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use common::*;
 use futures_util::StreamExt;
 use phone::*;
@@ -309,7 +311,7 @@ async fn a_used_secret_a_late_one_and_a_bad_signature_are_refused() {
 
     let mut link = Link::open(&offer).await;
     let old = link.challenge(&phone).await;
-    let signature = phone.sign(&old);
+    let signature = phone.sign_in(&offer.fingerprint, &old);
     assert_eq!(link.prove(&phone, &signature).await, Ok(json!({})));
     assert_eq!(
         link.prove(&phone, &signature).await,
@@ -328,6 +330,36 @@ async fn a_used_secret_a_late_one_and_a_bad_signature_are_refused() {
     let stranger = Phone::new();
     let mut link = Link::open(&offer).await;
     assert_eq!(link.sign_in(&stranger).await, code(ErrorCode::NotFound));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sign_in_signed_for_another_gateway_or_for_no_gateway_is_refused() {
+    let d = Daemon::start().await;
+    d.enable().await;
+    let phone = Phone::new();
+    d.pair(&phone).await;
+    let offer = d.offer().await;
+
+    let another = ["AB"; 32].join(":");
+    let mut link = Link::open(&offer).await;
+    let challenge = link.challenge(&phone).await;
+    let signature = phone.sign_in(&another, &challenge);
+    assert_eq!(
+        link.prove(&phone, &signature).await,
+        code(ErrorCode::NotFound)
+    );
+    link.closed().await;
+
+    let mut link = Link::open(&offer).await;
+    let challenge = link.challenge(&phone).await;
+    let signature = phone.sign(&STANDARD.decode(&challenge).unwrap());
+    assert_eq!(
+        link.prove(&phone, &signature).await,
+        code(ErrorCode::NotFound)
+    );
+    link.closed().await;
+
+    Link::signed_in(&offer, &phone).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

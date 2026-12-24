@@ -5934,8 +5934,9 @@ protocol's side of it is in the [Gateway section of PROTOCOL.md](../crates/x100-
   the builder alone. The pairing address carries its SHA-256 fingerprint and the phone accepts no other. A broken
   identity file is reported and never replaced.
 - **Device keys.** `x100 pair` makes a one-time secret that lasts two minutes, shown as a QR code. The phone
-  redeems it with a P-256 public key that it keeps. Each later connection signs a fresh challenge. `x100 devices
-  revoke` removes the key and ends that phone's connections. Pairings are events in the daemon's log.
+  redeems it with a P-256 public key that it keeps. Each later connection signs a fresh challenge
+  together with the certificate's fingerprint, so a sign-in for one gateway is worth nothing at another.
+  `x100 devices revoke` removes the key and ends that phone's connections. Pairings are events in the daemon's log.
 - **Less than the local socket.** A phone reads projects, threads and what waits for the builder, sends chat and
   comments without files, decides held actions, and pauses or stops work. Settings, machines, credentials,
   integrations, files, terminals and the gateway itself are refused (`x100d/src/gateway/scope.rs`, which names

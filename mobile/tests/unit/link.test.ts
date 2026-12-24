@@ -40,7 +40,7 @@ class FakeClient implements GatewayClient {
     });
   }
 
-  async signIn(_publicKey: Uint8Array, sign: (challenge: Uint8Array) => Promise<Uint8Array>): Promise<void> {
+  async signIn(_publicKey: Uint8Array, sign: (message: Uint8Array) => Promise<Uint8Array>): Promise<void> {
     this.log.push('signIn');
     if (this.refuseSignIn) {
       this.emit({ state: 'auth_failed', reason: 'refused by gateway' });
@@ -112,7 +112,7 @@ function listing(projects: Project[]): Handler {
   return () => ({ projects });
 }
 
-function harness(attempts: Attempt[], sign: (challenge: Uint8Array) => Promise<Uint8Array> = async () => new Uint8Array(0)) {
+function harness(attempts: Attempt[], sign: (message: Uint8Array) => Promise<Uint8Array> = async () => new Uint8Array(0)) {
   const clock = fakeClock();
   const queue = [...attempts];
   const connects: number[] = [];
