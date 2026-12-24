@@ -16,7 +16,7 @@ Cut every word the user can act without. Each fact shows once per page.
 
 - One label per idea. No eyebrow, subtitle or caption beside a title that already names the thing.
 - No narration of the UI ("Manage your settings below").
-- An input has one visible label. The only line under it is an error.
+- An input has one visible label. The only line under it is an error. A limit someone must know before typing goes in the label: "Password, 8 characters or more".
 - A helpful but secondary explanation goes in a tooltip that keyboard and touch can open too.
 - The user's words, one term per concept on every surface. Nothing from the code.
 - No all caps, no zero-padded numbering ("01").
