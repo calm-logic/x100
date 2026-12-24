@@ -365,6 +365,9 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
         )],
         "The request",
     );
+    if matches!(models, Models::Fake { .. }) {
+        rt.block_on(common::review_every_part(&client, project));
+    }
 
     models.take_up_brief();
     say(&mut vcx, BRIEF);

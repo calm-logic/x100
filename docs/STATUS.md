@@ -8,6 +8,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **The first project from elsewhere is shown in the app (2026-12-24, issue 136).** An app opened with no project shows
   the source picker. When a project was then made by another client, the picker stayed over it and took every click on
   the sidebar. That also made a test of the spinners fail now and then. Checked by `x100-app/tests/window.rs`.
+- **New projects have agents review the finished work (2026-12-24, issue 132).** The daemon stores that choice with a
+  project when it makes one, so a project from before keeps what it had. Checked by `x100d/tests/agents_review.rs`,
+  which no longer sets it, and by the settings tests of the app, the terminal interface and the MCP server.
 - **Ending a Seatbelt sandbox touches only its own processes (2026-12-24, #57).** With the sandbox's folder removed in
   the middle of an ending, programs of the Mac itself were taken for members and paused. The ending now fails instead,
   and resumes what it paused and did not end. Checked by the unit tests in `x100-sandbox/src/marks.rs`, and by 300

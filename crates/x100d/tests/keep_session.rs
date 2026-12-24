@@ -2,7 +2,7 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{DaemonProc, Env, WAIT, create_project};
+use common::{DaemonProc, Env, WAIT, create_project, review_every_part};
 use x100_client::Client;
 use x100_core::action::{ActionState, Request};
 use x100_core::comment::Target;
@@ -224,6 +224,7 @@ impl Rig {
 
     async fn brief_with(&self, brief: &str, pick: Option<ChatPick>) -> (ProjectId, AgentId) {
         let project = create_project(&self.client, &self.env, "keep").await;
+        review_every_part(&self.client, project).await;
         let lead = self
             .client
             .project(project)
