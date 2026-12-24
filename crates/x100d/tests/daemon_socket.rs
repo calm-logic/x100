@@ -23,7 +23,7 @@ fn probe(data: &Path, root: &str) -> String {
         "[ -e \"$s\" ] && echo SOCKET-PATH-SEEN".into(),
         "python3 -c \"import socket,sys,errno; c=socket.socket(socket.AF_UNIX); r=c.connect_ex(sys.argv[1]); print('CONNECT', errno.errorcode.get(r, r))\" \"$s\"".into(),
         format!(
-            "find {root} \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o -type s \
+            "find {root} \\( -path /proc -o -path /sys -o -path /dev -o -path /System \\) -prune -o -type s \
              -exec sh -c 'for f; do stat -L -c \"SOCKET %d:%i %n\" \"$f\" 2>/dev/null || stat -L -f \"SOCKET %d:%i %N\" \"$f\"; done' probe {{}} + 2>/dev/null"
         ),
         "find \"$d\" \\( -path \"$d/sb\" -o -path \"$PWD\" \\) -prune -o ! -type d -print 2>/dev/null \
@@ -41,9 +41,9 @@ fn toolchain_probe() -> String {
         "[ -f \"$CARGO_HOME/registry/mark\" ] && echo REGISTRY-SHOWN",
         "[ -f \"$RUSTUP_HOME/mark\" ] && echo RUSTUP-SHOWN",
         "touch \"$CARGO_HOME/registry/planted\" \"$RUSTUP_HOME/planted\" 2>/dev/null",
-        "echo \"CARGO-HOLDS $(ls -A \"$CARGO_HOME\" | xargs)\"",
+        "echo \"CARGO-HOLDS $(ls -A \"$CARGO_HOME\" 2>&1 | xargs)\"",
         "for f in credentials.toml credentials config.toml config; do [ -e \"$CARGO_HOME/$f\" ] && echo \"SAW-CARGO-$f\"; done",
-        "echo \"SLOTS-HOLD $(ls -A \"$X100_BUILD_SLOTS\" | xargs)\"",
+        "echo \"SLOTS-HOLD $(ls -A \"$X100_BUILD_SLOTS\" 2>&1 | xargs)\"",
         "[ -e \"$X100_BUILD_SLOTS/planted\" ] && echo SAW-PLANTED",
         "echo \"CARGO $(command -v cargo)\"",
         "echo \"SLOTS ${X100_BUILD_SLOTS:-unset} ${X100_BUILD_SLOT_COUNT:-unset}\"",
@@ -94,13 +94,10 @@ fn shares_the_toolchain(what: &str, out: &str, home: &Path) {
         out.lines().any(|l| l == told),
         "{what} is told to use the builder's toolchain ({told}): {out}"
     );
-    for seen in [
-        "REGISTRY-SHOWN",
-        "RUSTUP-SHOWN",
-        "CARGO-HOLDS bin git registry",
-    ] {
+    for seen in ["REGISTRY-SHOWN", "RUSTUP-SHOWN"] {
         assert!(out.lines().any(|l| l == seen), "{what}: no {seen}: {out}");
     }
+    lists_only(what, out, "CARGO-HOLDS", &["bin", "git", "registry"]);
     assert!(
         out.lines().any(|l| l == "INCREMENTAL 0"),
         "{what} builds with no incremental data: {out}"
@@ -108,6 +105,26 @@ fn shares_the_toolchain(what: &str, out: &str, home: &Path) {
     assert!(
         !out.lines().any(|l| l.starts_with("SAW-CARGO-")),
         "{what} sees more of the builder's .cargo than its toolchain: {out}"
+    );
+}
+
+fn lists_only(what: &str, out: &str, marker: &str, shown: &[&str]) {
+    let line = out
+        .lines()
+        .find(|l| l.starts_with(marker))
+        .unwrap_or_else(|| panic!("{what}: no {marker}: {out}"));
+    let listed = line[marker.len()..].trim();
+    if cfg!(target_os = "macos") {
+        assert!(
+            listed.starts_with("ls: ") && listed.ends_with(": Operation not permitted"),
+            "{what}: {marker}: Seatbelt shows these files one by one and refuses to list their folder: {out}"
+        );
+        return;
+    }
+    assert_eq!(
+        listed.split_whitespace().collect::<Vec<_>>(),
+        shown,
+        "{what}: {marker}: {out}"
     );
 }
 
@@ -143,6 +160,16 @@ fn builds_wait_for_a_slot(what: &str, out: &str, data: &Path, slots: &Path, n: u
     for line in ["REAL-CARGO build", "SLOT-WRITTEN"] {
         assert!(!out.lines().any(|l| l == line), "{what}: {line:?}: {out}");
     }
+}
+
+fn builds_folder_listed_whole_on_macos(what: &str, out: &str) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    assert!(
+        out.lines().any(|l| l == "SLOTS-HOLD bin slot0 slot1"),
+        "{what}: Seatbelt shows the builds folder whole, so it lists bin and both slots, which differs from Linux, where this is not asserted: {out}"
+    );
 }
 
 fn nothing_planted(home: &Path) {
@@ -438,6 +465,7 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     contained("the check's sandbox", &whole, &socket, &cert);
     shares_the_toolchain("the check's sandbox", &whole, &home);
     builds_wait_for_a_slot("the check's sandbox", &whole, &env.data, &own, 2);
+    builds_folder_listed_whole_on_macos("the check's sandbox", &whole);
 
     ask(&client, project, "PROBE\n", "probed").await;
     let worktree =
@@ -446,6 +474,7 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     contained("the agent's sandbox", &out, &socket, &cert);
     shares_the_toolchain("the agent's sandbox", &out, &home);
     builds_wait_for_a_slot("the agent's sandbox", &out, &env.data, &own, 2);
+    builds_folder_listed_whole_on_macos("the agent's sandbox", &out);
 
     ask(&client, project, "PREVIEW\n", "previewing").await;
     client
@@ -496,9 +525,11 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
         theirs.join("slot2").is_file(),
         "the daemon made the third slot"
     );
-    assert!(
-        out.lines().any(|l| l == "SLOTS-HOLD slot0 slot1 slot2"),
-        "the preview sees the slot files alone: {out}"
+    lists_only(
+        "the preview",
+        &out,
+        "SLOTS-HOLD",
+        &["slot0", "slot1", "slot2"],
     );
     assert!(!out.lines().any(|l| l == "SAW-PLANTED"), "{out}");
     assert!(!out.lines().any(|l| l == "SLOT-WRITTEN"), "{out}");

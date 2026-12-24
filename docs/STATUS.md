@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Where agents in Seatbelt stand (2026-12-24, #57).** All of `x100d` with `X100_SANDBOX=seatbelt` on macOS 27.3: 282
+  of 294 pass, where it was 55 of 253 that morning. The 12 that are left: three about granted folders, one about the
+  shared browser, `start_preview`, whose command has a port of its own, `accounts`, which wants a login file that macOS
+  doesn't show, four that ask for something only Linux has, a `/tmp` that is a link, and #146.
 - **Claude Code runs in the macOS sandbox through a real daemon (2026-12-24, #57).** It could not set its terminal's
   modes, so its connection never started. The profile now allows that for a terminal that is open already, and opening
   another one stays refused. Checked by `x100d/tests/claude_token.rs` with `X100_SANDBOX=seatbelt`, where it runs on a
@@ -22,8 +26,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   the helper's unit tests, and in Seatbelt by hand: the slot is taken, a second exclusive lock is refused, and a new file in
   that folder is still refused. The profile then refused `system-sched`, so `taskpolicy -b` exited 70 without running
   cargo; the entry above allows it for a program's own self. The daemon tests set the build memory floor to 0, as they do the other floors, so a busy machine does not hold
-  them. With `X100_SANDBOX=seatbelt`, 52 of the 62 x100d tests that run in a sandbox pass, the same 10 failing as
-  before. Not checked: Linux.
+  them. Not checked: Linux.
+- **A Seatbelt check sees only what x100 shows of ~/.cargo (2026-12-24, #57).** `ls ~/.cargo` is refused in Seatbelt
+  by design: the sandbox shows `bin`, `git`, `registry` and `.rustup` one by one and cannot make a folder that lists
+  only some of them, as bubblewrap does. Cargo itself reads its registry there: a build of a project that depends on a
+  cached crate worked in a Seatbelt sandbox, checked by hand. No rule was added and `~/.cargo` is not shown. The
+  daemon_socket test now expects the listing of `~/.cargo` and of the preview's slots folder to name the files on Linux
+  and to be refused with "Operation not permitted" on macOS, and the check's and the agent's listing of the builds folder
+  to be `bin slot0 slot1` there, which is shown whole. The test's probe skips `/System`, which its `find /` did not finish
+  walking in Seatbelt (over 10 minutes). With `X100_SANDBOX=seatbelt` and the priority rule from main the test passes on
+  macOS, and it reaches every assertion: the probes of the check, the agent and the preview, the preview's build running
+  real cargo (`REAL-CARGO build`) without waiting for a slot, the third slot the daemon made, and the checks past it that
+  `SAW-PLANTED` and `SLOT-WRITTEN` are absent and nothing was planted in the builder's home. Before the rule landed the
+  test stopped at the preview's `REAL-CARGO build`, on `nice: setpriority: Operation not permitted`. Not checked: Linux.
 - **Agents in Seatbelt are given the addresses that work inside (2026-12-24, #57).** `Expose` returns the address to
   use, and Claude's hooks, the tool server, the proxy's variables, processes and previews take the one the sandbox
   gives. A server gets its port in `PORT`, and the reply, the event and the preview name that port. No rule was added
