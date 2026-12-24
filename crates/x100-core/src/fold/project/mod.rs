@@ -82,6 +82,8 @@ pub struct Project {
     #[serde(default)]
     pub paused: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumed: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_pick: Option<crate::message::ChatPick>,
     #[serde(default, skip_serializing_if = "AfterMergeRecord::is_default")]
     pub after_merge: AfterMergeRecord,
@@ -675,6 +677,7 @@ impl ProjectState {
             homebox: None,
             repository: None,
             paused: None,
+            resumed: None,
             chat_pick: None,
             after_merge: AfterMergeRecord::default(),
         });

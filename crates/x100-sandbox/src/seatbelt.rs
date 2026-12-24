@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-use crate::browser::{self, Browsers, Place};
+use crate::browser::Browsers;
 use crate::expose::Ways;
 use crate::marks::Marks;
 use crate::ports::{AGENT_PORTS, DAEMON_PORTS, Ports};
@@ -52,7 +52,7 @@ const SYSTEM_LINKS: &[&str] = &["/tmp", "/var", "/etc"];
 
 const DEVICES_WRITTEN: &[&str] = &["/dev/null", "/dev/tty", "/dev/dtracehelper"];
 
-pub(crate) const CLOSED: &str = r##"(deny mach-lookup
+const CLOSED: &str = r##"(deny mach-lookup
   (global-name-prefix "")
   (local-name-prefix "")
   (xpc-service-name-prefix ""))
@@ -238,7 +238,6 @@ pub(crate) fn existing(paths: &[&str]) -> Vec<PathBuf> {
 pub(crate) struct Net<'a> {
     pub daemon: &'a [u16],
     pub agent: &'a [u16],
-    pub browser: Option<&'a Path>,
 }
 
 pub(crate) fn profile(
@@ -352,12 +351,6 @@ pub(crate) fn profile(
         "(literal {})",
         &[marks.gate()],
     );
-    r.rule(
-        "allow",
-        "network-outbound",
-        "(remote unix-socket (literal {}))",
-        &net.browser.map(real).into_iter().collect::<Vec<_>>(),
-    );
     r.reach(net);
     r.done()
 }
@@ -447,35 +440,24 @@ impl Backend for Seatbelt {
             )));
         }
         let layout = Layout::make(&spec)?;
-        let socket = browser::socket_in(&spec.dir);
         let ports = Arc::new(Ports::open(self.daemon_ports, self.agent_ports).await?);
         let net = Net {
             daemon: ports.daemon(),
             agent: ports.agent(),
-            browser: self.browsers.is_some().then_some(socket.as_path()),
         };
         let own = spec.dir.join(OWN);
         std::fs::create_dir_all(&own).map_err(io(format!("making {}", own.display())))?;
         let marks = marks_in(&spec.dir);
         marks.make()?;
-        let browsers = match &self.browsers {
-            Some(installed) => Some(Browsers::open(
-                &Place {
-                    installed,
-                    own: &own,
-                    helper: &self.helper,
-                    marks: &marks,
-                    net: &net,
-                },
-                &spec,
-                &layout,
-            )?),
-            None => None,
-        };
+        let browsers = self
+            .browsers
+            .as_deref()
+            .map(|installed| Browsers::open(installed, &own))
+            .transpose()?;
         let mut shown = spec.clone();
         shown
             .paths
-            .extend(browsers.iter().map(|b| Mount::read_only(b.shown())));
+            .extend(browsers.iter().flat_map(Browsers::mounts));
         let made = profile(&shown, &layout, &self.helper, &marks, &net);
         let file = own.join("profile.sb");
         std::fs::write(&file, &made.text).map_err(io(format!("writing {}", file.display())))?;
@@ -491,7 +473,7 @@ impl Backend for Seatbelt {
             ),
             marks,
             held: Mutex::new(Some(held)),
-            browsers,
+            browsers: browsers.map(|b| b.shown),
         };
         let sandbox = Sandbox::assemble(
             spec,
@@ -634,7 +616,7 @@ struct Enterer {
     prefix: Vec<OsString>,
     marks: Marks,
     held: Mutex<Option<ChildStdin>>,
-    browsers: Option<Browsers>,
+    browsers: Option<PathBuf>,
 }
 
 impl Enter for Enterer {
@@ -665,22 +647,16 @@ impl Enter for Enterer {
     }
 
     fn end(&self) -> Result<(), Error> {
-        if let Some(browsers) = &self.browsers {
-            browsers.close();
-        }
         self.marks.end_all()
     }
 
     fn browsers(&self) -> Option<&Path> {
-        self.browsers.as_ref().map(Browsers::shown)
+        self.browsers.as_deref()
     }
 
     fn let_go(&self, _anchor: u32) {
         if let Ok(mut held) = self.held.lock() {
             held.take();
-        }
-        if let Some(browsers) = &self.browsers {
-            browsers.let_go();
         }
     }
 }
@@ -692,7 +668,6 @@ mod tests {
     const NO_NET: Net = Net {
         daemon: &[],
         agent: &[],
-        browser: None,
     };
 
     fn spec_in(base: &Path) -> SandboxSpec {
@@ -967,7 +942,6 @@ mod tests {
         let net = Net {
             daemon: &[41001, 41002],
             agent: &[21001],
-            browser: None,
         };
         let made = profile(
             &spec,
@@ -1036,6 +1010,55 @@ mod tests {
             assert_eq!(started(), (Some(125), String::new()));
             std::fs::write(&gate, "").unwrap();
         }
+    }
+
+    #[test]
+    fn the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept() {
+        let base = tempfile::tempdir().unwrap();
+        let base = base.path().canonicalize().unwrap();
+        let mut spec = spec_in(&base);
+        let programs = base.join("programs");
+        std::fs::create_dir_all(&programs).unwrap();
+        let source = programs.join("probe.c");
+        std::fs::write(&source, include_str!("../tests/ports_probe.c")).unwrap();
+        let probe = programs.join("probe");
+        let built = std::process::Command::new("cc")
+            .arg("-o")
+            .args([&probe, &source])
+            .status()
+            .unwrap();
+        assert!(built.success());
+        spec.programs = vec![programs];
+        let layout = Layout::make(&spec).unwrap();
+        let made = profile(
+            &spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        );
+        let name = "com.apple.system.notification_center";
+        let said = |command: &mut std::process::Command, what: &str| {
+            let out = command.args([what, name]).output().unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let asked = |sandboxed: bool, what: &str| {
+            if !sandboxed {
+                return said(&mut std::process::Command::new(&probe), what);
+            }
+            let mut command = std::process::Command::new(SANDBOX_EXEC);
+            command
+                .args(["-p", &made.text])
+                .args(made.defined())
+                .args(["-D", "MARK=/dev/null"])
+                .arg(&probe);
+            said(&mut command, what)
+        };
+        assert!(asked(false, "launchd").contains(&format!("{name} found")));
+        let inside = asked(true, "launchd");
+        assert!(inside.starts_with("bootstrap some"), "{inside}");
+        assert!(inside.contains(&format!("{name} refused")), "{inside}");
+        assert!(asked(true, "serve").starts_with("unserved"));
     }
 
     #[test]

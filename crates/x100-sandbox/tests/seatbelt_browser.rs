@@ -5,6 +5,9 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use tokio::io::{AsyncBufReadExt, BufReader, Lines};
+use tokio::process::ChildStdout;
+
 use common::*;
 use x100_sandbox::toolchain::{self, Toolchain};
 use x100_sandbox::{Backend, Sandbox, Seatbelt};
@@ -187,67 +190,6 @@ async fn playwrights_own_test_runner_works_with_many_browsers_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn nothing_but_the_browser_runs_in_its_sandbox() {
-    let Some(rig) = rig("only").await else { return };
-    let socket = rig.sandbox.dir().canonicalize().unwrap().join("b");
-    let ask = |program: &str| {
-        format!(
-            "'{HELPER}' browse '{}' {program}; echo \"ended $?\"",
-            socket.display()
-        )
-    };
-    let out = rig.run(&ask("/usr/bin/touch \"$TMPDIR/ran\"")).await;
-    assert!(stdout(&out).contains("ended 71"), "{}", text(&out));
-    assert!(!rig.sandbox.tmp().join("ran").exists());
-
-    std::fs::write(rig.work.join("own"), "#!/bin/sh\ntouch \"$TMPDIR/ran\"\n").unwrap();
-    let script = format!(
-        "chmod +x own; '{}' --browser-subprocess-path=$PWD/own --screenshot about:blank; \
-         echo \"ended $?\"",
-        rig.program.display()
-    );
-    let out = rig.run(&script).await;
-    assert!(
-        text(&out).contains("would run or load another"),
-        "{}",
-        text(&out)
-    );
-    assert!(!rig.sandbox.tmp().join("ran").exists());
-
-    let folder = format!(
-        "exec 3<. 4</dev/null; {}",
-        ask("/usr/bin/true --remote-debugging-pipe")
-    );
-    let out = rig.run(&folder).await;
-    assert!(text(&out).contains("no open folder"), "{}", text(&out));
-    rig.sandbox.destroy().await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_page_reads_the_worktree_and_not_the_agents_home() {
-    let Some(rig) = rig("files").await else {
-        return;
-    };
-    let home = rig.sandbox.home().canonicalize().unwrap();
-    let work = rig.work.canonicalize().unwrap();
-    for dir in [&home, &work] {
-        std::fs::write(dir.join("page.txt"), "written here").unwrap();
-    }
-    let dump = |dir: &Path| {
-        format!(
-            "'{}' --user-data-dir=\"$TMPDIR/p\" --dump-dom 'file://{}/page.txt' 2>/dev/null",
-            rig.program.display(),
-            dir.display()
-        )
-    };
-    let seen = rig.run(&dump(&work)).await;
-    assert!(stdout(&seen).contains("written here"), "{}", text(&seen));
-    let seen = rig.run(&dump(&home)).await;
-    assert!(!stdout(&seen).contains("written here"), "{}", text(&seen));
-    rig.sandbox.destroy().await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_browser_ends_with_its_stand_in_and_with_the_sandbox() {
     let Some(rig) = rig("ends").await else { return };
     let mut started = rig.start();
@@ -263,4 +205,107 @@ async fn the_browser_ends_with_its_stand_in_and_with_the_sandbox() {
     let group = rig.started().await;
     rig.sandbox.destroy().await.unwrap();
     assert!(!processes().iter().any(|(g, _)| *g == group));
+}
+
+const LAUNCHD_NAMES: &[&str] = &[
+    "com.apple.system.notification_center",
+    "com.apple.CoreServices.coreservicesd",
+    "com.apple.SecurityServer",
+];
+
+fn probe_installed(base: &Path) -> PathBuf {
+    let installed = base.join("ms-playwright");
+    let build = dir(installed.join("chromium_headless_shell-1/chrome-headless-shell-mac-arm64"));
+    let source = base.join("ports_probe.c");
+    std::fs::write(&source, include_str!("ports_probe.c")).unwrap();
+    let built = std::process::Command::new("cc")
+        .arg("-o")
+        .arg(build.join("chrome-headless-shell"))
+        .arg(&source)
+        .status()
+        .unwrap();
+    assert!(built.success());
+    installed
+}
+
+async fn probed(test: &str, base: &Path, installed: &Path) -> (Sandbox, String) {
+    let work = dir(base.join(format!("work-{test}")));
+    let mut spec = spec(test, base, &work);
+    spec.programs = vec![installed.to_path_buf()];
+    let backend = Seatbelt {
+        browsers: Some(installed.to_path_buf()),
+        ..seatbelt()
+    };
+    let sandbox = backend.create(spec).await.unwrap();
+    let stand_in = find(sandbox.browsers().unwrap(), "chrome-headless-shell").unwrap();
+    (sandbox, format!("'{}'", stand_in.display()))
+}
+
+async fn line(lines: &mut Lines<BufReader<ChildStdout>>) -> String {
+    tokio::time::timeout(Duration::from_secs(30), lines.next_line())
+        .await
+        .expect("the probe speaks in time")
+        .unwrap()
+        .unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sandbox_with_a_browser_still_cannot_reach_launchd() {
+    let base = scratch();
+    let installed = probe_installed(base.path());
+    let program = find(&installed, "chrome-headless-shell").unwrap();
+    let host = std::process::Command::new(&program)
+        .arg("launchd")
+        .args(LAUNCHD_NAMES)
+        .output()
+        .unwrap();
+    for name in LAUNCHD_NAMES {
+        assert!(
+            stdout(&host).contains(&format!("{name} found")),
+            "{}",
+            text(&host)
+        );
+    }
+    let (sandbox, stand_in) = probed("launchd", base.path(), &installed).await;
+    let served = run(&sandbox, &format!("{stand_in} serve </dev/null")).await;
+    assert!(stdout(&served).ends_with("met"), "{}", text(&served));
+    let names = LAUNCHD_NAMES.join(" ");
+    let asked = run(&sandbox, &format!("{stand_in} launchd {names}")).await;
+    assert!(
+        stdout(&asked).starts_with("bootstrap none"),
+        "{}",
+        text(&asked)
+    );
+    for name in LAUNCHD_NAMES {
+        assert!(
+            stdout(&asked).contains(&format!("{name} refused")),
+            "{}",
+            text(&asked)
+        );
+    }
+    sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_sandboxs_browser_cannot_meet_the_first_ones_rendezvous_port() {
+    let base = scratch();
+    let installed = probe_installed(base.path());
+    let (first, first_stand_in) = probed("first", base.path(), &installed).await;
+    let (second, second_stand_in) = probed("second", base.path(), &installed).await;
+    let mut serving = spawn(
+        &first,
+        &format!("sleep 60 | {first_stand_in} serve"),
+        &base_env(&first),
+    );
+    let mut lines = BufReader::new(serving.stdout.take().unwrap()).lines();
+    let said = line(&mut lines).await;
+    let pid = said.strip_prefix("serving ").expect(&said).to_owned();
+    assert_eq!(line(&mut lines).await, "sent 0");
+    assert_eq!(line(&mut lines).await, "met");
+    let met = run(&second, &format!("{second_stand_in} meet {pid}")).await;
+    assert!(stdout(&met).starts_with("unknown"), "{}", text(&met));
+    let again = run(&first, &format!("{first_stand_in} meet {pid}")).await;
+    assert!(stdout(&again).starts_with("unknown"), "{}", text(&again));
+    first.destroy().await.unwrap();
+    second.destroy().await.unwrap();
 }

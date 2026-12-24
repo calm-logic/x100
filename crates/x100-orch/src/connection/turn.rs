@@ -75,12 +75,13 @@ impl Actor_ {
         let window = self.window();
         let cap = self.too_long.and_then(|t| t.caps(window)).map(|c| c.turns);
         let budget = pack::turn_budget(window, cap);
-        let (text, items, waits_before, kind) = self
+        let (text, items, waits_before, owed_look_before, kind) = self
             .read(move |s| {
                 let items = s.taken_at_a_start(agent, items);
                 let (text, given) = pack::turn_input_within(s, agent, task, &items, &notes, budget);
                 let kind = input_kind_for(s, agent, &given);
-                (text, given, turns::waits_opened(s, lease), kind)
+                let owed_look = task.is_some_and(|t| s.owes_a_look(agent, t));
+                (text, given, turns::waits_opened(s, lease), owed_look, kind)
             })
             .await;
         self.prompt.turns += text.len();
@@ -157,6 +158,7 @@ impl Actor_ {
         self.turn = Some(Turn {
             given: items,
             waits_before,
+            owed_look_before,
             last_text: None,
             prose: Default::default(),
             accepted: false,
@@ -282,6 +284,7 @@ impl Actor_ {
             carried: self.carried.clone(),
             given: turn.given,
             waits_before: turn.waits_before,
+            owed_look_before: turn.owed_look_before,
             last_text: turn.last_text,
             last_block: turn.prose.ended(&waits),
             checkpoint: None,

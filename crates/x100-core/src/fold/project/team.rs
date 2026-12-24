@@ -62,6 +62,7 @@ impl ProjectState {
                 generations: 0,
                 checkpoint: None,
                 cannot_see: None,
+                looked_again: None,
             },
         );
         self.lineage.opened(r);
@@ -178,6 +179,7 @@ impl ProjectState {
                 started: s.at,
                 ended: None,
                 turns: 0,
+                turn_started: None,
                 context: None,
                 spent: Spent::default(),
                 background: false,
@@ -357,6 +359,7 @@ impl ProjectState {
         rec.state = next;
         if let Some(run) = unblocked.and_then(|r| self.runs.get_mut(&r)) {
             run.cannot_see = None;
+            run.looked_again = Some(s.at);
             ch.record(Record::Run(run.run.id));
         }
         ch.part(ProjectPart::Team).record(record);
@@ -437,6 +440,7 @@ impl ProjectState {
             LeaseEvent::TurnStarted { .. } => {
                 rec.background = false;
                 rec.turns += 1;
+                rec.turn_started = Some(at);
                 rec.task = run::acts_for(rec.run.task, current);
                 turn_on = rec.task;
             }

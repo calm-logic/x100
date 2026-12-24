@@ -597,7 +597,8 @@ nobody again.
 Scheduling. The job is `Schedule::Once`, due when the next piece of work would become stuck or be told again,
 and no sooner. `ctx::Writer::append` re-arms it after every append (`watchdog::armed`): it keeps a job due no
 later than that time, and otherwise cancels and schedules one; it cancels every one in a paused project or where
-nothing could become stuck, so a project at rest has none. The tick (`watchdog::tick`) tells, and
+nothing could become stuck, so a project at rest has none. A tick that
+finds nothing appends nothing, so `jobs::fired` re-arms it for the next deadline. The tick (`watchdog::tick`) tells, and
 schedules the next. When a project attaches, the loop arms it too, with the settings in force, for a daemon that
 stopped between an append and its arming. A paused project's jobs do not fire, and a tick that finds the project
 paused does nothing. The thresholds and the window are daemon settings, changed as any other is. The nudge is a
@@ -1697,10 +1698,17 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   - The report is kept from the builder's chat until the task is done (`ProjectState::is_held_back`), since it says
     the work is done before anyone independent agrees. A report that was sent back stays hidden.
   - The reviewer's checkout is the reported commit with main merged in, so it holds every part that landed.
-  - At most two reports on a task get a final review. A report after the second is accepted as it arrives, so a
-    disagreement cannot hold the work back for ever.
+  - At most two builder-bound reports on a task get a final review (reports by an earlier handed-on assignee do not
+    count toward the limit). A report after the second is accepted as it arrives, so a disagreement cannot hold the
+    work back for ever.
+  - Posting the first-half comment counts as progress and resets the reviewer's silent-turn count, so a reviewer that
+    stops after its first half is nudged for the second half instead of being replaced as silent.
   - A run that keeps stopping with no verdict is replaced once, as for any report. When no further review is left,
-    `turns::close` writes `RunEvent::CannotSee` for it, so the builder gets the usual card and decides.
+    `turns::close` writes `RunEvent::CannotSee` for it, so the builder gets the usual card and decides. A final
+    reviewer that stays busy past `stuck_review_after` without giving a verdict (measured from the latest of when its
+    live connection began a turn, its last comment, the builder's `look_again`, or the project's last resume, leaving
+    out reviewers with no live turn such as those waiting for room or a usage reset) is also noticed by the watchdog,
+    which writes `RunEvent::CannotSee` so the builder gets the card and can inspect or decide.
   - The builder can decide at any time with `tasks.review`, which closes the run and stops the reviewer.
 
 **decided (owner, 2026-12-01)** Accepting a task lands the assignee's branch for it on main as one squash
@@ -4102,45 +4110,59 @@ The Apple event was tried only without a line to `launchd`, so no prompt could a
 - A command inside cannot make a pseudo-terminal, as `script` does, or a named POSIX semaphore, as Python's
   `multiprocessing` does. Neither is allowed yet.
 
-**A browser. built (step 6, 2026-12-23)** The headless Chromium of x100's Playwright runs in a second sandbox beside the
-agent's. Agents use Playwright as it is.
+**A browser. built (step 6, 2026-12-23)** The headless Chromium of x100's Playwright runs in the agent's own sandbox,
+as one of its commands. Agents use Playwright as it is.
 
-*Why not in the agent's own.* Chromium's processes find each other through `launchd`, which an agent's sandbox can't
-reach (point 5). *Measured* with Playwright 1.64.1 and Chromium 156: as one process (`--single-process`) it runs there
-with nothing opened, but a second browser context fails, even after the first is closed, and Playwright's test runner
-makes a context for each test. It fails so outside a sandbox too. In a sandbox that keeps the line to `launchd` and may use
-only names that start with `org.chromium.Chromium.MachPortRendezvousServer.`, everything tried works.
+*What Chromium needs.* Chromium's processes find each other through `launchd`. The browser registers a port under
+`org.chromium.Chromium.MachPortRendezvousServer.<pid>` with `bootstrap_check_in`, and each child looks it up with
+`bootstrap_look_up` and asks it for the rest of its ports. An agent's sandbox has no line to `launchd` (point 5).
+*Measured* with Playwright 1.64.1 and Chromium 156: as one process (`--single-process`) it runs there with nothing
+opened, but a second browser context fails, even after the first is closed, and Playwright's test runner makes a context
+for each test. It fails so outside a sandbox too.
+
+*The port library.* A new task inherits the ports its parent registered with `mach_ports_register`, so the rendezvous
+needs no `launchd`. `x100-seatbelt/ports/ports.c` is a small library that answers the two calls for names with that
+prefix only. `bootstrap_check_in` makes a port and registers it, and `bootstrap_look_up` returns the one the process
+inherited. Every other name goes to the system's calls unchanged. The crate's `build.rs` compiles it with the system
+`cc` and the crate embeds it, so nothing new is installed. On Linux the build script does nothing.
 
 *How it is reached.*
-- `Seatbelt::browsers` names the installed browsers. The sandbox then has a folder of its own (`Sandbox::browsers`), for
-  `PLAYWRIGHT_BROWSERS_PATH`, in which the browser's program is a stand-in.
-- The stand-in hands its arguments, its standard files and Playwright's two pipes over a socket to a server of x100's,
-  outside the sandbox (`x100-sandbox browsers`). A process the server starts puts the files in their places and becomes
-  the browser, so nothing copies what passes through them. The stand-in keeps its own copies until it is told they were
-  taken. *Measured:* on a busy machine macOS cut a pipe that was closed too early about once in 90 starts, and in none
-  of 360 since.
-- The stand-in passes on the signals it can catch, and ends with the browser's status. When it is killed, its end of the
-  socket closes, and the server kills the browser.
+- `Seatbelt::browsers` names the installed browsers. The sandbox then writes the library into a folder of its own and
+  makes a second folder (`Sandbox::browsers`), for `PLAYWRIGHT_BROWSERS_PATH`, in which the browser's program is a
+  stand-in. The agent may read both and write neither.
+- The stand-in is a script that sets `DYLD_INSERT_LIBRARIES` to the library and execs the real headless browser. It adds
+  `--no-sandbox` when that is missing, since Chromium cannot make a sandbox inside another. The browser's helpers
+  inherit the setting.
 - Full Chromium, with a window, is refused with a message that says to use the headless one.
+- The browser reaches the same ports as the agent, since it is the agent's. A debugging port the system chooses is
+  refused, so a tool that asks for one, as Puppeteer does by default, must use a pipe or name one of the agent's ports.
 
-*What the browser may do.*
-- *Run only its own program.* The line to `launchd` can start and disable the user's own jobs (point 5), so nothing of an
-  agent's may run beside it. *Measured:* `--browser-subprocess-path` ran a script there until the profile allowed only the
-  browser. Switches that name another program are refused as well, with a message.
-- *Load only the system's libraries and its own.* `file-map-executable` is denied everywhere else, so a library an agent
-  wrote can't be loaded. Its environment is made by x100 and holds nothing of the agent's.
-- *Read* the worktree, for `file://` pages, less what is hidden from the agent, and *write* only the sandbox's `tmp`, where
-  Playwright keeps profiles and downloads. The agent's home, Git store and programs are not shown. So a profile kept in
-  the worktree (`launchPersistentContext`) can't be written.
-- *Reach* the same ports as the agent. A debugging port the system chooses is refused, so a tool that asks for one, as
-  Puppeteer does by default, must use a pipe or name one of the agent's ports.
+*What the library gives an agent: nothing.* It calls only `mach_port_allocate`, `mach_port_insert_right`,
+`mach_ports_register` and `mach_ports_lookup` on its own process, which any program of the agent's may call without it.
+A registered port passes only to the processes its holder starts after registering it. The launcher sets a command's
+registered ports, bootstrap port and exception ports to none before the command starts, so a command inherits nothing
+from the daemon, and what it registers reaches only its own descendants, which are in the same sandbox. Checked:
+- The bootstrap port a browser inherits is none, so a name the library passes on reaches nothing. With the port kept,
+  the agent's profile alone makes `launchd` refuse a lookup and a check-in, the rendezvous names included, with
+  `BOOTSTRAP_NOT_PRIVILEGED` (1100).
+- A second sandbox's browser looks up the first one's rendezvous name and finds nothing. So does another command in the
+  first sandbox.
 
-*It ends with the agent's sandbox.* It carries the same marks. The server is closed first, so no browser is starting while
-the members are ended, and it ends by itself when the daemon does.
+*Why the second sandbox went.* Until 2026-12-23 the browser ran in a second sandbox beside the agent's, whose only
+purpose was a line to `launchd` limited to the rendezvous names. That line was the main risk: whoever took over Chromium
+through a page held it, and it could start and disable the user's own jobs. Two sandboxes' browsers could also take each
+other's names. Keeping it safe took a server outside the sandbox, a socket, a profile of its own that let only the
+browser's program run, and code to hand the browser's files, pipes and signals across. With the library Chromium needs no
+line to `launchd`, so none of that is needed.
 
-*What is left.* Whoever takes over Chromium through a page holds a line to `launchd`. The security review looks at that
-first. Two sandboxes' browsers may register names under the same prefix, so one could take the name another needs and
-keep it from starting. The recorder still starts its browser outside this sandbox, which is a step of its own.
+*What the browser may do now.* What the agent may do. A page that takes over Chromium gets the agent's rights, where it
+got the narrower ones of the second sandbox before: it may run other programs, load a library the agent wrote, read the
+agent's home and write the worktree. Switches that name another program, such as `--browser-subprocess-path`, are no
+longer refused, since the agent may run any program in its sandbox anyway.
+
+*It ends with the agent's sandbox.* It is one of the sandbox's commands and carries its marks.
+
+*What is left.* The recorder still starts its browser outside this sandbox, which is a step of its own.
 
 **If Apple removes it, or `sandbox_check` changes.** The startup probe makes a sandbox, runs the membership test above
 and destroys it. If `sandbox_init_with_parameters` is missing, refuses the profile, or the membership test fails, every
