@@ -4583,8 +4583,12 @@ the shim's `bin` first on its `PATH` and the slots, their number and the floor i
 `X100_BUILD_SLOT_COUNT` and `X100_BUILD_MEMORY_FLOOR`, and the agent's lock in `X100_BUILD_LOCK`
 (`Sandboxes::build_env`). For a command that compiles
 (`build`, `check`, `clippy`, `test`, `bench`, `doc`, `rustc`, `fix`) the shim takes the first free slot and holds
-it with `flock -o` while cargo runs. Inside it, it waits for the memory floor (not on a machine with less memory
-than that in all), then runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
+it with `flock -o` while cargo runs. Where there is no `flock` program, as on macOS, the sandbox's helper takes
+the same `flock(2)` locks (`x100d-sandbox lock`, with the options of `flock` that the shim uses), so the slots,
+the agent's lock and the builder's wrapper still meet on Linux and on macOS alike. Inside the slot, it waits for
+the memory floor (not on a machine with less memory than that in all). It reads free memory from `/proc/meminfo`
+where there is one, else from `x100d-sandbox memory`, which prints the total and the free memory as
+`x100_sandbox::memory::memory` reads them, the same function the daemon's room uses. Then it runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
 on macOS (not tried there); without them it runs cargo as it is. While every slot is held it says so
 and tries again every two seconds. The held slot goes down as `X100_BUILD_SLOT`, so a cargo started under it
 takes no second one. Anything else goes straight through, and so does `cargo run`, which would hold a slot as
@@ -4610,8 +4614,9 @@ What it does not do:
 - **One agent can hold every slot,** with long builds or a `flock` of its own, and stop the others building:
   lost time, not a crossed boundary.
 - **The builder's own builds count only through the builder's own wrapper,** pointed at the same folder.
-- **Not verified on macOS,** where a container backend's mounts cross a virtual machine and `flock` across it
-  was not tried.
+- **Not verified on macOS with a container backend,** whose mounts cross a virtual machine, where `flock` across
+  it was not tried. The slots, the lock and the floor were checked on macOS without a sandbox, by the x100d
+  `contain::slot_tests` (issue 88).
 
 **Build output, measured and capped (ADD-29, T-228, 2026-11-30).** Two builds at a time still left the disk
 filling: the builder's disk fell under the start floor with about 340 GB of the team's build output. So the
@@ -4662,7 +4667,7 @@ daemon watches what each agent's builds leave, in three steps.
   out of the agent's figure. A directory left alone for a reason the builder could want to know (tracked, the
   agent no longer idle, no longer a cargo target) is a `BuildOutputKept` event, said once for each directory
   and reason and not at every try. A running build is not said at all.
-- **A missing lock file is safe.** `flock(1)` makes `.x100-building` when the first build that takes a slot
+- **A missing lock file is safe.** `flock(1)`, or the helper's `lock`, makes `.x100-building` when the first build that takes a slot
   starts, so a sandbox without it has had no such build, and nothing starts one afterwards without a turn or a
   process of the agent's, which the claim of step 2 holds back. The daemon never makes it: a file made in a
   home that is gone would be a stray. The lock covers only what takes a slot; the claim and the process check

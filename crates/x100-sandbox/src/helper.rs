@@ -31,8 +31,96 @@ pub fn main() -> ExitCode {
         Some("exec") => runtime.block_on(exec(&args[1..])),
         Some("run") => runtime.block_on(run(&args[1..])),
         Some("kill") => end(&args[1..]),
-        _ => fail("usage: x100-sandbox tunnel | exec ... | run --tag T -- CMD | kill T"),
+        Some("lock") => lock(&args[1..]),
+        Some("memory") => {
+            let (free, total) = crate::memory::memory();
+            println!("{total} {free}");
+            ExitCode::SUCCESS
+        }
+        _ => fail(
+            "usage: x100-sandbox tunnel | exec ... | run --tag T -- CMD | kill T \
+             | lock [-s] [-n] [-o] [-E CODE] FILE CMD | memory",
+        ),
     }
+}
+
+struct Lock<'a> {
+    shared: bool,
+    wait: bool,
+    taken: u8,
+    file: &'a str,
+    command: &'a [String],
+}
+
+fn lock_args(args: &[String]) -> Option<Lock<'_>> {
+    let mut lock = Lock {
+        shared: false,
+        wait: true,
+        taken: 1,
+        file: "",
+        command: &[],
+    };
+    let mut rest = args;
+    loop {
+        let (first, after) = rest.split_first()?;
+        match first.as_str() {
+            "-s" => lock.shared = true,
+            "-n" => lock.wait = false,
+            "-o" => {}
+            "-E" => {
+                let (code, after) = after.split_first()?;
+                lock.taken = code.parse().ok()?;
+                rest = after;
+                continue;
+            }
+            _ => {
+                lock.file = first;
+                lock.command = after;
+                break;
+            }
+        }
+        rest = after;
+    }
+    (!lock.command.is_empty()).then_some(lock)
+}
+
+fn lock(args: &[String]) -> ExitCode {
+    let Some(l) = lock_args(args) else {
+        return fail("lock: bad arguments");
+    };
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(l.file)
+    {
+        Ok(f) => f,
+        Err(e) => return fail(&format!("lock: opening {}: {e}", l.file)),
+    };
+    let took = match (l.shared, l.wait) {
+        (true, true) => file.lock_shared(),
+        (false, true) => file.lock(),
+        (true, false) => file.try_lock_shared().map_err(std::io::Error::from),
+        (false, false) => file.try_lock().map_err(std::io::Error::from),
+    };
+    match took {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return ExitCode::from(l.taken),
+        Err(e) => return fail(&format!("lock: locking {}: {e}", l.file)),
+    }
+    let status = match std::process::Command::new(&l.command[0])
+        .args(&l.command[1..])
+        .status()
+    {
+        Ok(s) => s,
+        Err(e) => return fail(&format!("lock: running {}: {e}", l.command[0])),
+    };
+    let code = status
+        .code()
+        .or_else(|| status.signal().map(|s| 128 + s))
+        .unwrap_or(1);
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
 pub(crate) fn fail(message: &str) -> ExitCode {
