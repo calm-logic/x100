@@ -79,7 +79,7 @@ test-group = "real-clock"
 filter = """
   package(x100-sandbox) |
   (package(x100-orchestrate) & binary(=sandbox)) |
-  (package(x100d) & binary(/^(access|sandbox|expose|process|control|triage|check_contained|task_sandbox|dogfood|daemon_socket|gate|rating|decision|vault|measure)$/)) |
+  (package(x100d) & binary(/^(access|sandbox|sandbox_recheck|expose|process|control|triage|check_contained|task_sandbox|dogfood|daemon_socket|gate|rating|decision|vault|measure)$/)) |
   (package(x100d) & binary(/^(after_merge|attachments|beginning|discard_planned|done_on_main|environment_http|fernleaf|gateway|handoff|handoff_planned|handoff_restart|integrations|keep_session|needs_leases|protocol|questions|reflection_commits|relay|remote_run|review|skills|threads|unanswered|upgrade|waiting)$/)) |
   (package(x100-mcp) & binary(=builder)) |
   (package(x100-app) & binary(/^(sandboxes|daemon_settings)$/)) |

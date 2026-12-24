@@ -223,8 +223,23 @@ async fn end_leftovers(base: &Path, helper: &Path) -> Result<(), String> {
         .map_err(|e| format!("the sandboxes an earlier daemon left could not be ended: {e}"))
 }
 
-pub async fn backend(config: &Config) -> Result<Arc<dyn Backend>, String> {
-    let base = dir(config);
+pub async fn first_backend(config: &Config) -> Result<Arc<dyn Backend>, String> {
+    let helper = end_earlier(config).await?;
+    let _ = std::fs::remove_dir_all(dir(config));
+    tried_backend(config, &helper).await
+}
+
+pub async fn backend_again(config: &Config) -> Result<Arc<dyn Backend>, String> {
+    let helper = end_earlier(config).await?;
+    let _ = std::fs::remove_dir_all(probe_dir(config));
+    tried_backend(config, &helper).await
+}
+
+fn probe_dir(config: &Config) -> PathBuf {
+    dir(config).join("probe")
+}
+
+async fn end_earlier(config: &Config) -> Result<PathBuf, String> {
     let helper = sandbox_helper(config)?;
     if !helper.is_file() {
         return Err(format!(
@@ -233,18 +248,21 @@ pub async fn backend(config: &Config) -> Result<Arc<dyn Backend>, String> {
         ));
     }
     #[cfg(target_os = "macos")]
-    end_leftovers(&base, &helper).await?;
-    let _ = std::fs::remove_dir_all(&base);
+    end_leftovers(&dir(config), &helper).await?;
+    Ok(helper)
+}
+
+async fn tried_backend(config: &Config, helper: &Path) -> Result<Arc<dyn Backend>, String> {
     let backend: Arc<dyn Backend> = match config.sandbox {
-        SandboxKind::Bubblewrap => Arc::new(Bubblewrap::new(&helper)),
+        SandboxKind::Bubblewrap => Arc::new(Bubblewrap::new(helper)),
         #[cfg(target_os = "macos")]
-        SandboxKind::Seatbelt => Arc::new(Seatbelt::new(&helper)),
+        SandboxKind::Seatbelt => Arc::new(Seatbelt::new(helper)),
         SandboxKind::Docker | SandboxKind::Podman => {
             let runtime = match config.sandbox {
                 SandboxKind::Podman => Runtime::podman(),
                 _ => Runtime::docker(),
             };
-            let container = Container::new(runtime, &helper);
+            let container = Container::new(runtime, helper);
             container
                 .kill_leftovers(&format!("{}-", tag(config)))
                 .await
@@ -253,18 +271,18 @@ pub async fn backend(config: &Config) -> Result<Arc<dyn Backend>, String> {
             Arc::new(container)
         }
     };
-    probe(&*backend, config, &base).await?;
+    probe(&*backend, config).await?;
     Ok(backend)
 }
 
-async fn probe(backend: &dyn Backend, config: &Config, base: &Path) -> Result<(), String> {
-    let work = base.join("probe-work");
+async fn probe(backend: &dyn Backend, config: &Config) -> Result<(), String> {
+    let work = dir(config).join("probe-work");
     std::fs::create_dir_all(&work).map_err(|e| format!("making {}: {e}", work.display()))?;
     let paths = x100_sandbox::skill_asset_mounts(&config.data_dir, backend.placing())
         .map_err(|e| e.to_string())?;
     let spec = SandboxSpec {
         name: format!("{}-probe", tag(config)),
-        dir: base.join("probe"),
+        dir: probe_dir(config),
         worktree: work.clone(),
         programs: Vec::new(),
         paths,

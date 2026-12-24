@@ -492,7 +492,7 @@ pub fn room(hub: &Hub, _: GetRoom) -> MachineRoom {
 pub async fn rescan(hub: &Hub, _: RescanHarnesses) -> Result<Rescanned, RpcError> {
     let harnesses = rediscover(hub).await?;
     if harnesses.is_empty() {
-        let why = match &hub.no_sandbox {
+        let why = match hub.orch.no_sandbox() {
             Some(why) => format!(
                 "no harness can be used: no sandbox can be made on this machine ({why}), and \
                  run_without_sandbox is off"
@@ -536,9 +536,9 @@ pub async fn release_window(hub: &Hub, p: ReleaseWindow) -> Result<WindowRelease
     })
 }
 
-pub(super) async fn rediscover(hub: &Hub) -> Result<Vec<x100_core::id::HarnessId>, RpcError> {
+pub(crate) async fn rediscover(hub: &Hub) -> Result<Vec<x100_core::id::HarnessId>, RpcError> {
     let (config, log, desk) = (hub.config.clone(), hub.log.clone(), hub.desk.clone());
-    let no_sandbox = hub.no_sandbox.clone();
+    let no_sandbox = hub.check_sandbox_again().await;
     let found = blocking(move || {
         crate::discover::discover_with_refresh(&config, &log, desk, no_sandbox.as_deref(), true)
     })
