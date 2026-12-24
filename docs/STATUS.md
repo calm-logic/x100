@@ -8,6 +8,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **New projects have agents review the finished work (2026-12-24, issue 132).** The daemon stores that choice with a
   project when it makes one, so a project from before keeps what it had. Checked by `x100d/tests/agents_review.rs`,
   which no longer sets it, and by the settings tests of the app, the terminal interface and the MCP server.
+- **A read-only shared folder stays in place under a writable one (2026-12-24, issue 130).** With a folder shared for
+  writing and another two or more levels below it shared read-only, an agent could rename a folder between them and put
+  its own files where the read-only ones belong. Those folders are now mounted on themselves. Checked on Linux by
+  `x100-sandbox/tests/contract.rs` in bubblewrap and in Docker, where the test fails without the fix. Not checked: macOS.
 - **Build slots, the build lock and the memory floor on macOS (2026-12-23, issue 88).** The cargo shim used the
   `flock` program and `/proc/meminfo`, which macOS lacks, so there it took no slot, held no lock and never waited.
   Where `flock` is missing it now uses the sandbox's helper: `x100d-sandbox lock` takes the same `flock(2)` locks and
@@ -15,12 +19,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   A failing slot test kills the process groups it started. Checked on macOS by the seven x100d `contain::slot_tests`,
   each of the four that take a lock or wait for memory failing when its part of the fix is taken out. Not checked
   here: Linux, and the shim inside a Seatbelt sandbox through the daemon.
-- **A browser for agents on macOS (2026-12-23, #57 step 6).** The headless Chromium runs in a second Seatbelt sandbox
-  beside the agent's, where only its own program may run, and Playwright is used as it is. Checked by
-  `x100-sandbox/tests/seatbelt_browser.rs`: fourteen uses of Playwright 1.64.1 and its own test runner with four browsers at once, a program and a library of the agent's that
-  are refused, a file of the agent's home that a page can't read, and the end of the browser with its stand-in and with the
-  sandbox. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set `PLAYWRIGHT_BROWSERS_PATH`
-  to `Sandbox::browsers` when it can, and other browsers.
+- **A browser for agents on macOS (2026-12-23, #57 step 6).** The headless Chromium runs in the agent's own Seatbelt
+  sandbox, and Playwright is used as it is. A small library of x100's (`x100-seatbelt/ports/ports.c`), loaded into the
+  browser, passes Chromium's rendezvous port from parent to child without `launchd`; it replaced a second sandbox with
+  its own line to `launchd`. Checked by `x100-sandbox/tests/seatbelt_browser.rs`: fourteen uses of Playwright 1.64.1 and
+  its own test runner with four browsers at once, the end of the browser with its stand-in and with the sandbox, no
+  reach to `launchd` from a sandbox with a browser, and no reach to another sandbox's rendezvous port. The seatbelt unit
+  test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
+  launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
+  `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
 - **Claude Code runs on a token its agents never hold (2026-12-23, #57 step 5).** A third kind of account beside a login
   directory and an API key: the builder pastes what `claude setup-token` prints, and the proxy puts it in the agent's
   requests in place of a reference. In a sandbox on macOS it is the only way to run Claude Code on a subscription, since
@@ -29,6 +36,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   the token, a command the agent runs finds neither it nor the reference in its environment, no file in the test's folder holds the token, and after a 401
   a replaced token is used. Not checked: a real token, how its usage limits show, and Claude Code in the Seatbelt
   sandbox through the daemon, which cannot choose that sandbox yet.
+- **The phone app moved in as `mobile/` (2026-12-23, #43).** The app's repository came in by a real merge with its
+  history, after a scan of every object in it found no credential. `scripts/check-scope.sh` says which checks a change
+  needs: one only under `mobile/` runs the app's install, type check and tests and no cargo step. Checked by
+  `scripts/check-scope-test.sh`, which CI runs. Not checked: the new CI jobs on GitHub, a run on a phone from the new
+  folder, and macOS. x100's own merge check has no git history, so it runs the Rust checks and not the app's.
 - **Claude connections compact within a long turn (2026-12-20).** `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is 200,000 for both
   Claude harnesses (`x100-harness` `AUTOCOMPACT_WINDOW`), so a turn compacts near 150k tokens on models with a larger
   window too. Checked by `claude_in_a_terminal_compacts_within_a_long_turn`, which runs the installed Claude Code

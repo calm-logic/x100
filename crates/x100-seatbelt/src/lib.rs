@@ -10,6 +10,8 @@ use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+pub const PORT_LIBRARY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/x100-ports.dylib"));
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Process {
     pid: i32,

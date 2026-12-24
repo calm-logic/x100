@@ -5,8 +5,9 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# The few calls into macOS that tell which processes a Seatbelt profile holds. `lib.rs` denies unsafe
-# code and allows it only on the `kernel` module. Everywhere but macOS the crate is empty.
+# The few calls into macOS that tell which processes a Seatbelt profile holds, and the port library a
+# sandboxed browser loads, which `build.rs` compiles from `ports/ports.c`. `lib.rs` denies unsafe code
+# and allows it only on the `kernel` module. Everywhere but macOS the crate is empty.
 [lints.rust]
 unsafe_code = "warn"
 

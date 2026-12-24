@@ -1,0 +1,45 @@
+export const PROTOCOL_VERSION = 3;
+
+export const PARSE_ERROR_CODE = -32700;
+export const INVALID_REQUEST_CODE = -32600;
+export const METHOD_NOT_FOUND_CODE = -32601;
+export const INVALID_PARAMS_CODE = -32602;
+export const UNSUPPORTED_PROTOCOL_CODE = -32000;
+export const REFUSED_CODE = -32001;
+
+export type RpcErrorBody = { code: number; message: string; data?: unknown };
+
+export type Hello = { build: string; client: string; protocol: number; replace_if_idle: boolean };
+export type Welcome = { build: string; pid: number; protocol: number; replacing: boolean };
+
+export type PairingOffer = { secret: string; expires_at: number };
+export type RedeemPairing = { secret: string; name: string; key: string };
+
+export type ChallengeRequest = { key: string };
+export type ChallengeIssued = { challenge: string };
+export type ChallengeProof = { key: string; signature: string };
+
+export type Project = {
+  agents: number;
+  archived: boolean;
+  dir: string;
+  live: boolean;
+  name: string;
+  project: string;
+};
+export type ProjectList = { projects: Project[] };
+
+export type Empty = Record<string, never>;
+
+export type Methods = {
+  hello: { params: Hello; result: Welcome };
+  'gateway.pair': { params: Empty; result: PairingOffer };
+  'pair.redeem': { params: RedeemPairing; result: Empty };
+  'auth.challenge': { params: ChallengeRequest; result: ChallengeIssued };
+  'auth.prove': { params: ChallengeProof; result: Empty };
+  'projects.list': { params: Empty; result: ProjectList };
+};
+
+export type MethodName = keyof Methods;
+export type Params<M extends MethodName> = Methods[M]['params'];
+export type Result<M extends MethodName> = Methods[M]['result'];
