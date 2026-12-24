@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Ending a Seatbelt sandbox touches only its own processes (2026-12-24, #57).** With the sandbox's folder removed in
+  the middle of an ending, programs of the Mac itself were taken for members and paused. The ending now fails instead,
+  and resumes what it paused and did not end. Checked by the unit tests in `x100-sandbox/src/marks.rs`, and by 300
+  endings with the canary removed at different moments, none of which paused anything.
 - **Agents no longer get the files `x100d` was started with (2026-12-24, issue 141).** A file left open by whatever
   started the daemon was open in every agent too, sandboxed or not. The daemon now marks them at start to close in what
   it starts. Checked by `x100d/tests/inherited_files.rs` on Linux in bubblewrap and on macOS without a sandbox, where the
