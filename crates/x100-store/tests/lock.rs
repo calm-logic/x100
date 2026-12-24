@@ -94,7 +94,7 @@ fn probe_lock(lock_path: &std::path::Path) -> &'static str {
 }
 
 #[test]
-fn a_lock_held_only_by_a_process_with_an_inherited_flock_does_not_block() {
+fn an_inherited_flock_conflicts_with_the_daemon_lock_as_each_platform_defines_it() {
     let dir = tempfile::tempdir().unwrap();
     let lock_path = dir.path().join("daemon.lock");
 
@@ -107,7 +107,14 @@ fn a_lock_held_only_by_a_process_with_an_inherited_flock_does_not_block() {
     drop(holder.stdin.take());
     holder.wait().ok();
 
-    result.expect("open_daemon_log must succeed: a child's inherited flock does not block F_SETLK");
+    if cfg!(target_os = "macos") {
+        assert!(
+            matches!(result, Err(x100_store::Error::Locked(_))),
+            "on macOS flock and F_SETLK share one lock table, so a second daemon must be refused"
+        );
+    } else {
+        result.expect("on Linux an inherited flock does not block F_SETLK, so the daemon opens");
+    }
 }
 
 #[test]
