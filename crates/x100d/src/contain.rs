@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[cfg(target_os = "macos")]
+use x100_sandbox::Seatbelt;
 use x100_sandbox::toolchain::Node;
 use x100_sandbox::{Backend, Bubblewrap, Container, Runtime, SandboxSpec, Toolchain};
 
@@ -168,6 +170,8 @@ pub fn write_shim(at: &Path, real: &Path, helper: &Path) -> std::io::Result<()> 
 fn sandbox_runs_host_binary(sandbox: SandboxKind, host_is_linux: bool) -> bool {
     match sandbox {
         SandboxKind::Bubblewrap => true,
+        #[cfg(target_os = "macos")]
+        SandboxKind::Seatbelt => true,
         SandboxKind::Docker | SandboxKind::Podman => host_is_linux,
     }
 }
@@ -211,9 +215,16 @@ fn sandbox_helper(config: &Config) -> Result<PathBuf, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+async fn end_leftovers(base: &Path, helper: &Path) -> Result<(), String> {
+    Seatbelt::new(helper)
+        .end_leftovers(base)
+        .await
+        .map_err(|e| format!("the sandboxes an earlier daemon left could not be ended: {e}"))
+}
+
 pub async fn backend(config: &Config) -> Result<Arc<dyn Backend>, String> {
     let base = dir(config);
-    let _ = std::fs::remove_dir_all(&base);
     let helper = sandbox_helper(config)?;
     if !helper.is_file() {
         return Err(format!(
@@ -221,8 +232,13 @@ pub async fn backend(config: &Config) -> Result<Arc<dyn Backend>, String> {
             helper.display()
         ));
     }
+    #[cfg(target_os = "macos")]
+    end_leftovers(&base, &helper).await?;
+    let _ = std::fs::remove_dir_all(&base);
     let backend: Arc<dyn Backend> = match config.sandbox {
         SandboxKind::Bubblewrap => Arc::new(Bubblewrap::new(&helper)),
+        #[cfg(target_os = "macos")]
+        SandboxKind::Seatbelt => Arc::new(Seatbelt::new(&helper)),
         SandboxKind::Docker | SandboxKind::Podman => {
             let runtime = match config.sandbox {
                 SandboxKind::Podman => Runtime::podman(),

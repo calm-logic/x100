@@ -91,6 +91,8 @@ const PROGRAMS_NEED: &[&str] = &[
     "/usr/local/etc/openssl@",
 ];
 
+const OPENSSL_KEYS: &str = "^/(opt/homebrew|usr/local)/etc/openssl@[^/]*/private(/|$)";
+
 pub(crate) const SEARCH_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 #[derive(Debug, Clone)]
@@ -276,18 +278,16 @@ pub(crate) fn profile(
     metadata.dedup();
 
     r.rule("allow", "file-read*", "(subpath {})", &trees);
-    r.rule(
-        "deny",
-        "file-read-data file-read-xattr",
-        "(subpath {})",
-        &SERVICES_KEEP.iter().map(PathBuf::from).collect::<Vec<_>>(),
-    );
+    let kept: Vec<PathBuf> = SERVICES_KEEP.iter().map(PathBuf::from).collect();
+    r.rule("deny", "file-read*", "(subpath {})", &kept);
+    r.rule("allow", "file-read-metadata", "(subpath {})", &kept);
     r.rule(
         "allow",
         "file-read*",
         "(prefix {})",
         &PROGRAMS_NEED.iter().map(PathBuf::from).collect::<Vec<_>>(),
     );
+    r.rule("deny", "file-read*", "(regex {})", &[OPENSSL_KEYS.into()]);
     r.rule("allow", "file-read*", "(literal {})", &files);
     r.rule(
         "allow",
@@ -315,7 +315,21 @@ pub(crate) fn profile(
             continue;
         }
         match (&m.source, m.access) {
-            (Source::Nothing, _) => r.rule("deny", "file-read* file-write*", "(subpath {})", &at),
+            (Source::Nothing, _) => {
+                r.rule("deny", "file-read* file-write*", "(subpath {})", &at);
+                r.rule(
+                    "deny",
+                    "network-bind network-inbound",
+                    "(local unix-socket (subpath {}))",
+                    &at,
+                );
+                r.rule(
+                    "deny",
+                    "network-outbound",
+                    "(remote unix-socket (subpath {}))",
+                    &at,
+                );
+            }
             (_, Access::ReadOnly) => {
                 r.rule("allow", "file-read*", "(subpath {})", &at);
                 r.rule("deny", "file-write*", "(subpath {})", &at);
@@ -507,7 +521,8 @@ impl Seatbelt {
                 Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
                 entries => entries.map_err(io(format!("reading {}", sandboxes.display())))?,
             };
-            for entry in entries.flatten() {
+            for entry in entries {
+                let entry = entry.map_err(io(format!("reading {}", sandboxes.display())))?;
                 if entry.path().join(OWN).is_dir() {
                     marks_in(&entry.path()).end_all()?;
                 }
@@ -895,7 +910,7 @@ mod tests {
         );
         let programs = rule_at(&made, Path::new("/usr"), "allow file-read*");
         for kept in SERVICES_KEEP {
-            let denied = rule_at(&made, Path::new(kept), "deny file-read-data");
+            let denied = rule_at(&made, Path::new(kept), "deny file-read*");
             assert!(denied > programs, "{kept}");
             for needed in PROGRAMS_NEED.iter().filter(|p| p.starts_with(kept)) {
                 assert!(

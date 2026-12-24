@@ -433,7 +433,15 @@ async fn a_client_whose_daemon_moves_onto_another_build_says_so() {
     let marks = env.dir.path().join("started-with");
     install.replace_with(&format!("#!/bin/sh\necho \"$@\" > '{}'\n", marks.display()));
     exits(&mut daemon).await;
-    let with = std::fs::read_to_string(&marks).expect("the new program was started");
+    let mut with = String::new();
+    for _ in 0..400 {
+        with = std::fs::read_to_string(&marks).unwrap_or_default();
+        if with.ends_with('\n') {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(!with.is_empty(), "the new program was started");
     assert!(
         with.contains(&format!("--data-dir {}", env.data.display()))
             && with

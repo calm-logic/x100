@@ -34,8 +34,8 @@ mod until;
 pub use until::{HUNG, until, until_while, working};
 
 use gpui::{
-    Bounds, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, TestAppContext,
-    VisualTestContext, WindowHandle,
+    Bounds, InputEvent, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton,
+    MouseDownEvent, MouseUpEvent, Pixels, Point, TestAppContext, VisualTestContext, WindowHandle,
 };
 use x100_app::shell::Shell;
 use x100_client::{Client, Options};
@@ -862,8 +862,30 @@ pub fn click(vcx: &mut VisualTestContext, selector: &'static str) {
         pump(vcx);
     }
     let b = drawn(vcx);
-    vcx.simulate_click(b.center(), Modifiers::none());
+    click_at(vcx, b.center());
     pump(vcx);
+}
+
+pub fn click_at(vcx: &mut VisualTestContext, position: Point<Pixels>) {
+    let (button, modifiers) = (MouseButton::Left, Modifiers::none());
+    let down = MouseDownEvent {
+        position,
+        modifiers,
+        button,
+        click_count: 1,
+        first_mouse: false,
+    };
+    let up = MouseUpEvent {
+        position,
+        modifiers,
+        button,
+        click_count: 1,
+    };
+    vcx.update(|window, cx| {
+        window.dispatch_event(down.to_platform_input(), cx);
+        window.dispatch_event(up.to_platform_input(), cx);
+    });
+    vcx.run_until_parked();
 }
 
 const WINDOW_HEIGHT: Pixels = gpui::px(900.);

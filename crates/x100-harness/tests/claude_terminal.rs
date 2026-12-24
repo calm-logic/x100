@@ -980,6 +980,8 @@ async fn claude_in_a_terminal_asked_about_a_server_it_left_running_stops_it_and_
     });
     s.provider
         .reply(Reply::Text("I stopped the server.".into()));
+    s.provider
+        .reply(Reply::Text("The server's exit wakes the turn.".into()));
     let mut w = s.start(s.spec(12)).await;
     w.handle.turn("Check the page.").await.unwrap();
     let seen = w.until_end().await;
