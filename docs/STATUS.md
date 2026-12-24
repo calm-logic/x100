@@ -8,6 +8,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **New projects have agents review the finished work (2026-12-24, issue 132).** The daemon stores that choice with a
   project when it makes one, so a project from before keeps what it had. Checked by `x100d/tests/agents_review.rs`,
   which no longer sets it, and by the settings tests of the app, the terminal interface and the MCP server.
+- **Agents no longer get the files `x100d` was started with (2026-12-24, issue 141).** A file left open by whatever
+  started the daemon was open in every agent too, sandboxed or not. The daemon now marks them at start to close in what
+  it starts. Checked by `x100d/tests/inherited_files.rs` on Linux in bubblewrap and on macOS without a sandbox, where the
+  test fails without the fix. Not checked: containers.
 - **A read-only shared folder stays in place under a writable one (2026-12-24, issue 130).** With a folder shared for
   writing and another two or more levels below it shared read-only, an agent could rename a folder between them and put
   its own files where the read-only ones belong. Those folders are now mounted on themselves. Checked on Linux by
