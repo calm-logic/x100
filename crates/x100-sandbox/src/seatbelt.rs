@@ -315,7 +315,21 @@ pub(crate) fn profile(
             continue;
         }
         match (&m.source, m.access) {
-            (Source::Nothing, _) => r.rule("deny", "file-read* file-write*", "(subpath {})", &at),
+            (Source::Nothing, _) => {
+                r.rule("deny", "file-read* file-write*", "(subpath {})", &at);
+                r.rule(
+                    "deny",
+                    "network-bind network-inbound",
+                    "(local unix-socket (subpath {}))",
+                    &at,
+                );
+                r.rule(
+                    "deny",
+                    "network-outbound",
+                    "(remote unix-socket (subpath {}))",
+                    &at,
+                );
+            }
             (_, Access::ReadOnly) => {
                 r.rule("allow", "file-read*", "(subpath {})", &at);
                 r.rule("deny", "file-write*", "(subpath {})", &at);

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use common::*;
-use x100_sandbox::{Backend, Sandbox};
+use x100_sandbox::{Backend, Mount, Sandbox};
 
 struct Ended(std::process::Child);
 
@@ -456,7 +456,7 @@ async fn what_homebrews_programs_need_of_its_settings_is_read() {
 
     let work = dir(base.path().join("shared"));
     let mut spec = spec("shared", base.path(), &work);
-    spec.paths = vec![x100_sandbox::Mount::read_only(etc)];
+    spec.paths = vec![Mount::read_only(etc)];
     let sandbox = seatbelt().create(spec).await.unwrap();
     let out = run(
         &sandbox,
@@ -464,6 +464,36 @@ async fn what_homebrews_programs_need_of_its_settings_is_read() {
     )
     .await;
     assert_eq!(stdout(&out), "all", "{}", text(&out));
+    sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_socket_in_a_hidden_folder_is_not_reached() {
+    use std::io::Write;
+    use std::os::unix::net::UnixListener;
+    let base = scratch();
+    let work = dir(base.path().join("w"));
+    let shared = dir(base.path().join("s")).canonicalize().unwrap();
+    let hidden = dir(shared.join("h"));
+    for (folder, says) in [(&shared, "shared"), (&hidden, "hidden")] {
+        let server = UnixListener::bind(folder.join("k")).unwrap();
+        std::thread::spawn(move || {
+            for client in server.incoming() {
+                let _ = client.unwrap().write_all(says.as_bytes());
+            }
+        });
+    }
+    let mut spec = spec("sockets", base.path(), &work);
+    spec.paths = vec![Mount::read_write(&shared), Mount::hidden(&hidden)];
+    let sandbox = seatbelt().create(spec).await.unwrap();
+    let script = format!(
+        "cd {} && for s in k h/k; do nc -U -w 2 $s </dev/null; echo; done
+         nc -l -U h/mine & sleep 0.5; kill $! 2>/dev/null; echo done",
+        shared.display()
+    );
+    let out = run(&sandbox, &script).await;
+    assert_eq!(stdout(&out), "shared\n\ndone", "{}", text(&out));
+    assert!(!hidden.join("mine").exists());
     sandbox.destroy().await.unwrap();
 }
 
