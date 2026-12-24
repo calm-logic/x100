@@ -216,6 +216,12 @@ pub async fn grows(path: &Path) {
     panic!("{} never grew", path.display());
 }
 
+pub fn node() -> Option<(Vec<PathBuf>, PathBuf)> {
+    let found = installed("node")?;
+    let bin = found.parent()?.to_path_buf();
+    Some((x100_sandbox::program_paths(&found), bin))
+}
+
 pub fn program_paths(program: &str) -> Option<Vec<PathBuf>> {
     let found = installed(program)?;
     Some(x100_sandbox::program_paths(&found))

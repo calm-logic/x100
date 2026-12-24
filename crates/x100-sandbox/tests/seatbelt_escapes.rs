@@ -424,6 +424,50 @@ async fn what_homebrews_services_keep_is_not_read() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_homebrews_programs_need_of_its_settings_is_read() {
+    let etc = Path::new("/opt/homebrew/etc");
+    let openssl = std::fs::read_dir(etc).ok().and_then(|entries| {
+        entries
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.join("openssl.cnf").is_file() && p.join("private").is_dir())
+    });
+    let Some(openssl) = openssl else {
+        return missing("homebrew", "Homebrew's OpenSSL is not on this machine");
+    };
+    let base = scratch();
+    let rig = rig(base.path(), "settings").await;
+    let script = format!(
+        "head -c 1 {0}/openssl.cnf >/dev/null && echo settings
+         ls {0}/certs >/dev/null && echo certificates
+         ls {0}/private 2>/dev/null && echo KEYS
+         ls {1} 2>/dev/null && echo THE REST
+         [ ! -x /opt/homebrew/bin/node ] || /opt/homebrew/bin/node -e 'console.log(\"node\")'",
+        openssl.display(),
+        etc.display()
+    );
+    let out = run(&rig.sandbox, &script).await;
+    let mut expected = vec!["settings", "certificates"];
+    if Path::new("/opt/homebrew/bin/node").exists() {
+        expected.push("node");
+    }
+    assert_eq!(stdout(&out), expected.join("\n"), "{}", text(&out));
+    rig.sandbox.destroy().await.unwrap();
+
+    let work = dir(base.path().join("shared"));
+    let mut spec = spec("shared", base.path(), &work);
+    spec.paths = vec![Mount::read_only(etc)];
+    let sandbox = seatbelt().create(spec).await.unwrap();
+    let out = run(
+        &sandbox,
+        &format!("ls {} >/dev/null && echo all", etc.display()),
+    )
+    .await;
+    assert_eq!(stdout(&out), "all", "{}", text(&out));
+    sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_socket_in_a_hidden_folder_is_not_reached() {
     use std::io::Write;
     use std::os::unix::net::UnixListener;

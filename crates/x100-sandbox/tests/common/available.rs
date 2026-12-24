@@ -45,10 +45,19 @@ pub fn containers_work() -> bool {
     cfg!(target_os = "linux") && succeeds(runtime, &["info"])
 }
 
+pub fn seatbelt_works() -> bool {
+    cfg!(target_os = "macos")
+        && succeeds(
+            "/usr/bin/sandbox-exec",
+            &["-p", "(version 1)(allow default)", "/usr/bin/true"],
+        )
+}
+
 pub fn sandbox_works() -> bool {
     static WORKS: OnceLock<bool> = OnceLock::new();
     *WORKS.get_or_init(|| match std::env::var("X100_SANDBOX").as_deref() {
         Ok("docker") | Ok("podman") => containers_work(),
+        Ok("seatbelt") => seatbelt_works(),
         Ok(_) => bubblewrap_works(),
         Err(_) if cfg!(target_os = "linux") => bubblewrap_works(),
         Err(_) => containers_work(),
