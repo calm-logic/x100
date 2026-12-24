@@ -619,3 +619,82 @@ async fn with_a_release_pipeline_the_after_merge_run_is_still_cut_of_credential_
     assert_eq!(stages[1], ship);
     w.finish().await;
 }
+
+fn commit_externally(dir: &Path, file: &str, body: &str) -> CommitId {
+    std::fs::write(dir.join(file), body).unwrap();
+    for args in [
+        &["add", file][..],
+        &[
+            "-c",
+            "user.name=ext",
+            "-c",
+            "user.email=ext@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "external commit",
+        ][..],
+    ] {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {args:?} failed");
+    }
+    x100_store::Git::new(dir)
+        .resolve("HEAD")
+        .expect("main's head")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_merge_that_is_an_ancestor_of_a_covered_commit_is_not_run_again() {
+    let w = world(LEAD).await;
+    let ran = file(&w, "ran");
+    set(&w, Some(on_host(recording(&ran, None))));
+    let older = merge(&w, 1).await;
+    let merged_at = w
+        .state()
+        .project()
+        .unwrap()
+        .after_merge
+        .merged
+        .clone()
+        .unwrap()
+        .1;
+
+    let newer = commit_externally(&w.project_dir(), "outside.txt", "from another machine\n");
+    assert_ne!(older, newer);
+    let ran_head = w.orch.run_after_merge(w.project).await.expect("it runs");
+    assert_eq!(ran_head, newer);
+    ended(&w, 1).await;
+
+    w.clock_to(merged_at + QUIET * 2).await;
+    w.settle().await;
+    assert_eq!(
+        starts(&w).into_iter().map(|s| s.commit).collect::<Vec<_>>(),
+        vec![newer.clone()]
+    );
+    assert_eq!(lines(&ran), vec![newer.0]);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_merge_made_outside_x100_does_not_run_automatically_until_run_by_hand() {
+    let w = world(LEAD).await;
+    let ran = file(&w, "ran");
+    set(&w, Some(on_host(recording(&ran, None))));
+
+    let external = commit_externally(&w.project_dir(), "external.txt", "pushed elsewhere\n");
+    w.clock_to(w.clock.now() + QUIET * 3).await;
+    w.settle().await;
+    assert!(starts(&w).is_empty(), "external commits do not auto-run");
+    assert!(lines(&ran).is_empty());
+
+    let ran_head = w.orch.run_after_merge(w.project).await.expect("it runs");
+    assert_eq!(ran_head, external);
+    ended(&w, 1).await;
+    assert_eq!(lines(&ran), vec![external.0]);
+    w.finish().await;
+}

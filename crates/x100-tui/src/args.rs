@@ -59,7 +59,7 @@ commands:
   start-again task|agent ID [--project ID]
                                    start stopped work again
   stop-everything                  pause every project and end every connection now
-  after-merge [--project ID]       the command run after x100 merges into main, and its last run
+  after-merge [--project ID]       the command run after x100 merges into main (not external merges), and its last run
   after-merge set [--project ID] [--host] [--network] [--timeout SECS] [--quiet SECS] COMMAND
                                    set it: run in a sandbox unless --host, which runs it on this
                                    machine as you and asks you first, on a terminal
