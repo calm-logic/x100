@@ -348,8 +348,12 @@ async fn two_models() -> World {
 
 async fn handled(w: &World, body: &str) {
     let task = w.send(body).await;
-    w.until("the project lead handled it", |s| {
+    w.until("the project lead handled it and its turn ended", |s| {
         s.task(task).is_some_and(|t| t.state.report().is_some())
+            && matches!(
+                s.agent(w.lead).unwrap().state,
+                x100_core::agent::AgentState::Idle
+            )
     })
     .await;
 }
