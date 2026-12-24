@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
+use x100_core::harness::{HarnessKind, HarnessProvider};
 use x100_core::id::{AgentId, HarnessId, ProjectId, TaskId};
 use x100_core::process::{Exposed, ProcessName};
 use x100_core::run::Lease;
@@ -10,7 +11,7 @@ use x100_core::settings::DaemonSettings;
 use x100_harness::{CommandLine, CommandWrapper, Expose, LoginPlace};
 use x100_sandbox::toolchain::Node;
 use x100_sandbox::{
-    Access, Backend, Exit, Mapping, Mount, ProcessId, Sandbox, SandboxSpec, Toolchain,
+    Access, Backend, Exit, Mapping, Mount, Placing, ProcessId, Sandbox, SandboxSpec, Toolchain,
 };
 use x100_store::short_id as short;
 use x100_vault::{Proxy, Requester, Route};
@@ -46,6 +47,7 @@ pub(crate) struct Placed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Login {
     pub harness: HarnessId,
+    pub kind: HarnessKind,
     pub dir: PathBuf,
     pub files: &'static [&'static str],
 }
@@ -91,6 +93,7 @@ impl ShownLogin {
 }
 
 fn login_view(
+    placing: Placing,
     sandboxes: &Path,
     login: Option<&Login>,
     sandbox: &Path,
@@ -98,6 +101,9 @@ fn login_view(
     let Some(login) = login.filter(|l| l.dir.is_dir() && !l.files.is_empty()) else {
         return Ok((Vec::new(), None));
     };
+    if placing == Placing::InPlace && login.kind.provider() == Some(HarnessProvider::ClaudeCode) {
+        return Ok((Vec::new(), None));
+    }
     let h = short(login.harness);
     let own = real_dir(sandbox, &Path::new("logins").join(&h))?;
     let shared = real_dir(sandboxes, &Path::new("logins").join(&h))?;
@@ -267,6 +273,7 @@ struct AgentBox {
     shown: Vec<Mount>,
     login: Option<Login>,
     login_place: Option<LoginPlace>,
+    orchestration: PathBuf,
     processes: Mutex<HashMap<ProcessName, (ProcessId, Option<Way>)>>,
 }
 
@@ -304,6 +311,10 @@ pub(crate) struct Sandboxes {
 const NO_PROXY: &[&str] = &["localhost", "127.0.0.1", "::1"];
 
 impl Sandboxes {
+    pub fn placing(&self) -> Placing {
+        self.backend().map_or(Placing::Bound, |b| b.placing())
+    }
+
     pub fn new(containment: Containment, registry: Arc<ProcessRegistry>) -> Self {
         Self {
             programs: RwLock::new(containment.programs.clone()),
@@ -549,6 +560,7 @@ impl Sandboxes {
             .route(requester, login_hosts, provider, telemetry, Some(sandbox))
             .await?;
         env.extend(self.build_env(settings, sandbox));
+        env.extend(x100_sandbox::orchestration_env(&agent_box.orchestration));
         let (expose, exposed) = expose(sandbox);
         Ok(Placed {
             wrap: sandbox.wrap(),
@@ -607,23 +619,28 @@ impl Sandboxes {
                 x100_sandbox::git_paths(dir, &git, &sandbox_dir).map_err(|e| e.to_string())?,
             );
         }
-        let (login_paths, login_place) =
-            login_view(&self.containment.dir, login.as_ref(), &sandbox_dir)
-                .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?;
+        let (login_paths, login_place) = login_view(
+            backend.placing(),
+            &self.containment.dir,
+            login.as_ref(),
+            &sandbox_dir,
+        )
+        .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?;
         paths.extend(login_paths);
         if let Some((_, cert)) = &self.containment.proxy {
             paths.push(Mount::read_only(cert));
         }
         paths.extend(shown.iter().cloned());
         paths.extend(
-            x100_sandbox::skill_asset_mounts(&self.containment.data_dir)
+            x100_sandbox::skill_asset_mounts(&self.containment.data_dir, backend.placing())
                 .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?,
         );
         let project_dir = x100_store::project_dir(&self.containment.data_dir, project);
-        paths.push(
-            x100_sandbox::orchestration_mount(&project_dir, &suffix)
-                .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?,
-        );
+        let orchestration =
+            x100_sandbox::orchestration_mount(&project_dir, &suffix, backend.placing())
+                .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?;
+        let orchestration_seen = orchestration.path.clone();
+        paths.push(orchestration);
         let programs = self.programs_with(settings);
         let spec = SandboxSpec {
             dir: sandbox_dir,
@@ -649,6 +666,7 @@ impl Sandboxes {
             shown: shown.to_vec(),
             login,
             login_place,
+            orchestration: orchestration_seen,
         });
         boxes.insert(box_key, Arc::clone(&made));
         Ok((made, ended))
@@ -847,7 +865,7 @@ impl Sandboxes {
             paths.push(Mount::read_only(resolver));
         }
         paths.extend(
-            x100_sandbox::skill_asset_mounts(&self.containment.data_dir)
+            x100_sandbox::skill_asset_mounts(&self.containment.data_dir, backend.placing())
                 .map_err(|e| format!("its sandbox could not be made: {e}"))?,
         );
         let spec = SandboxSpec {
@@ -975,7 +993,7 @@ impl Sandboxes {
         }
         paths.extend(shown.iter().cloned());
         paths.extend(
-            x100_sandbox::skill_asset_mounts(&self.containment.data_dir)
+            x100_sandbox::skill_asset_mounts(&self.containment.data_dir, backend.placing())
                 .map_err(|e| format!("the preview's sandbox did not start: {e}"))?,
         );
         let programs = self.programs_with(settings);
@@ -1231,11 +1249,16 @@ fn shell_quote(path: &Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
 }
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
+
 #[cfg(test)]
 mod login_tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
+    use x100_core::harness::HarnessKind;
     use x100_core::id::HarnessId;
     use x100_core::time::{FakeClock, Timestamp};
     use x100_harness::Harness;
@@ -1243,7 +1266,7 @@ mod login_tests {
     use x100_harness::fake::FakeHarness;
     use x100_sandbox::{Access, Mount, Source};
 
-    use super::{Login, login_view, short};
+    use super::{Login, Placing, login_view, short};
 
     fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1278,10 +1301,11 @@ mod login_tests {
         let program = ClaudeTerminal::new(ClaudeTerminalConfig::new(), clock());
         let login = Login {
             harness,
+            kind: program.kind(),
             dir: claude.clone(),
             files: program.login_files(),
         };
-        let (mounts, place) = login_view(&sandboxes, Some(&login), &home).unwrap();
+        let (mounts, place) = login_view(Placing::Bound, &sandboxes, Some(&login), &home).unwrap();
         let shared = sandboxes.join("logins").join(short(harness));
         let own = home.join("logins").join(short(harness));
         let inside = shared.join("login");
@@ -1324,6 +1348,7 @@ mod login_tests {
         let (claude, _) = logins(base.path());
         let login = Login {
             harness: HarnessId::from_u128(1),
+            kind: HarnessKind::ClaudeCodeTerminal,
             dir: claude.clone(),
             files: &[".credentials.json"],
         };
@@ -1355,11 +1380,12 @@ mod login_tests {
         let sandboxes = base.path().join("sb");
         let on_a_login = Login {
             harness: HarnessId::from_u128(2),
+            kind: fake.kind(),
             dir: claude,
             files: fake.login_files(),
         };
         for login in [None, Some(&on_a_login)] {
-            let (mounts, place) = login_view(&sandboxes, login, &home).unwrap();
+            let (mounts, place) = login_view(Placing::Bound, &sandboxes, login, &home).unwrap();
             assert!(mounts.is_empty(), "{mounts:?}");
             assert!(place.is_none());
         }
@@ -1377,10 +1403,17 @@ mod login_tests {
         write(&shared.join("login/stray"), "x");
         let login = Login {
             harness,
+            kind: HarnessKind::ClaudeCodeTerminal,
             dir: claude,
             files: &[".credentials.json"],
         };
-        login_view(&sandboxes, Some(&login), &sandboxes.join("a")).unwrap();
+        login_view(
+            Placing::Bound,
+            &sandboxes,
+            Some(&login),
+            &sandboxes.join("a"),
+        )
+        .unwrap();
         let names: Vec<_> = std::fs::read_dir(&shared)
             .unwrap()
             .map(|e| e.unwrap().file_name())
@@ -1400,6 +1433,7 @@ mod login_tests {
         let h = short(harness);
         let login = Login {
             harness,
+            kind: HarnessKind::ClaudeCodeTerminal,
             dir: claude.clone(),
             files: &[".credentials.json"],
         };
@@ -1413,7 +1447,8 @@ mod login_tests {
             let at = sandbox.join(at.replace("<h>", &h));
             std::fs::create_dir_all(at.parent().unwrap()).unwrap();
             std::os::unix::fs::symlink(&to, &at).unwrap();
-            let (mounts, place) = login_view(&sandboxes, Some(&login), &sandbox).unwrap();
+            let (mounts, place) =
+                login_view(Placing::Bound, &sandboxes, Some(&login), &sandbox).unwrap();
             let own = sandbox.join("logins").join(&h);
             assert!(
                 std::fs::symlink_metadata(&own)
@@ -1450,6 +1485,182 @@ mod login_tests {
             [builders.join("inner")],
             "nothing was made in the builder's home"
         );
+    }
+
+    fn claude_login(dir: &Path) -> Login {
+        Login {
+            harness: HarnessId::from_u128(5),
+            kind: HarnessKind::ClaudeCodeTerminal,
+            dir: dir.to_path_buf(),
+            files: ClaudeTerminal::new(ClaudeTerminalConfig::new(), clock()).login_files(),
+        }
+    }
+
+    #[test]
+    fn a_login_is_not_shown_where_paths_are_shown_in_place() {
+        let base = tempfile::tempdir().unwrap();
+        let (claude, _) = logins(base.path());
+        let sandboxes = base.path().join("sb");
+        let home = sandboxes.join("agent");
+        let login = claude_login(&claude);
+        let (mounts, place) =
+            login_view(Placing::InPlace, &sandboxes, Some(&login), &home).unwrap();
+        assert_eq!(mounts, Vec::<Mount>::new());
+        assert!(place.is_none());
+        assert!(!sandboxes.exists(), "nothing was made for the login");
+    }
+
+    fn codex_login(dir: &Path) -> Login {
+        Login {
+            harness: HarnessId::from_u128(6),
+            kind: HarnessKind::CodexTerminal,
+            dir: dir.to_path_buf(),
+            files: &["auth.json"],
+        }
+    }
+
+    #[test]
+    fn another_harness_login_is_still_bound_where_paths_are_shown_in_place() {
+        let base = tempfile::tempdir().unwrap();
+        let (_, codex) = logins(base.path());
+        let login = codex_login(&codex);
+        let in_place = base.path().join("in-place");
+        let bound = base.path().join("bound");
+        let (shown, place) = login_view(
+            Placing::InPlace,
+            &in_place,
+            Some(&login),
+            &in_place.join("agent"),
+        )
+        .unwrap();
+        let (expected, _) =
+            login_view(Placing::Bound, &bound, Some(&login), &bound.join("agent")).unwrap();
+        assert!(place.is_some());
+        assert_eq!(shown.len(), expected.len());
+        assert!(
+            shown
+                .iter()
+                .any(|m| m.source == Source::Host(codex.join("auth.json"))),
+            "{shown:?}"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_seatbelt_sandbox_beside_another_harness_login_is_refused_by_name() {
+        use x100_sandbox::{Backend, SandboxSpec, Seatbelt};
+        if super::available::skip_without_sandbox() {
+            return;
+        }
+        let base = tempfile::tempdir().unwrap();
+        let (_, codex) = logins(base.path());
+        let work = base.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let sandboxes = base.path().join("sb");
+        let home = sandboxes.join("agent");
+        let backend = Seatbelt::new(sandbox_helper());
+        let (paths, _) = login_view(
+            backend.placing(),
+            &sandboxes,
+            Some(&codex_login(&codex)),
+            &home,
+        )
+        .unwrap();
+        let refused = backend
+            .create(SandboxSpec {
+                name: format!("codex-login-{}", std::process::id()),
+                dir: home,
+                worktree: work,
+                programs: Vec::new(),
+                paths,
+                endpoints: Vec::new(),
+                network: false,
+            })
+            .await
+            .err()
+            .expect("a login Seatbelt cannot show is refused");
+        assert!(
+            format!("{refused:?}").contains("would be shown from another place"),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_seatbelt_sandbox_is_made_beside_a_login_file_and_cannot_read_it() {
+        use x100_sandbox::{Backend, CommandLine, SandboxSpec, Seatbelt};
+        if super::available::skip_without_sandbox() {
+            return;
+        }
+        let base = tempfile::tempdir().unwrap();
+        let (claude, _) = logins(base.path());
+        let token = claude.join(".credentials.json");
+        assert_eq!(std::fs::read_to_string(&token).unwrap(), "dummy token");
+        let work = base.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let sandboxes = base.path().join("sb");
+        let home = sandboxes.join("agent");
+        let backend = Seatbelt::new(sandbox_helper());
+        let login = claude_login(&claude);
+        let (paths, place) =
+            login_view(backend.placing(), &sandboxes, Some(&login), &home).unwrap();
+        let sandbox = backend
+            .create(SandboxSpec {
+                name: format!("login-{}", std::process::id()),
+                dir: home,
+                worktree: work,
+                programs: Vec::new(),
+                paths,
+                endpoints: Vec::new(),
+                network: false,
+            })
+            .await
+            .expect("the sandbox is made while a login file exists");
+        let line = sandbox.wrap().apply(CommandLine {
+            program: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                format!("echo inside; cat {}", super::shell_quote(&token)).into(),
+            ],
+        });
+        let out = tokio::process::Command::new(&line.program)
+            .args(&line.args)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", sandbox.home())
+            .current_dir(sandbox.worktree())
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .output()
+            .await
+            .unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        sandbox.destroy().await.unwrap();
+        assert!(place.is_none());
+        assert!(said.contains("inside"), "{said}");
+        assert!(!out.status.success(), "{said}");
+        assert!(!said.contains("dummy token"), "{said}");
+        assert!(said.contains("Operation not permitted"), "{said}");
+    }
+
+    #[cfg(target_os = "macos")]
+    fn sandbox_helper() -> PathBuf {
+        let beside = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .and_then(Path::parent)
+            .unwrap()
+            .join("x100-sandbox");
+        assert!(
+            beside.is_file(),
+            "this test needs the sandbox's helper program at {}: run `cargo build --workspace` first",
+            beside.display()
+        );
+        beside
     }
 
     fn walk(dir: &Path) -> Vec<PathBuf> {

@@ -165,9 +165,12 @@ pub(crate) async fn place(
             );
             let worktree = dir.to_path_buf();
             let uncontained = settings.run_without_sandbox;
-            tokio::task::spawn_blocking(move || git_private(&git, &worktree, &branch, uncontained))
-                .await
-                .map_err(|e| e.to_string())??
+            let placing = shared.sandboxes.placing();
+            tokio::task::spawn_blocking(move || {
+                git_private(&git, &worktree, &branch, uncontained, placing)
+            })
+            .await
+            .map_err(|e| e.to_string())??
         }
         _ => None,
     };
@@ -196,6 +199,7 @@ pub(crate) fn git_private(
     worktree: &Path,
     branch: &str,
     uncontained: bool,
+    placing: x100_sandbox::Placing,
 ) -> Result<Option<x100_sandbox::GitPrivate>, String> {
     if uncontained {
         if git
@@ -207,9 +211,11 @@ pub(crate) fn git_private(
         }
         return Ok(None);
     }
-    let p = git
-        .private_for(worktree, branch)
-        .map_err(|e| format!("the worktree's git could not be set up for its sandbox: {e}"))?;
+    let p = match placing {
+        x100_sandbox::Placing::Bound => git.private_for(worktree, branch),
+        x100_sandbox::Placing::InPlace => git.private_in_place(worktree, branch),
+    }
+    .map_err(|e| format!("the worktree's git could not be set up for its sandbox: {e}"))?;
     Ok(Some(x100_sandbox::GitPrivate {
         common: p.common,
         objects: p.objects,
@@ -276,6 +282,7 @@ pub(crate) fn login(
     })?;
     Some(crate::sandbox::Login {
         harness: harness_id,
+        kind: harness.kind(),
         dir,
         files: harness.login_files(),
     })

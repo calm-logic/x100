@@ -537,7 +537,8 @@ impl Orchestrator {
             None => None,
         };
         let data_dir = self.shared.data_dir.clone();
-        blocking(move || shelf::skills(&data_dir, project_dir.as_deref(), scope)).await
+        let placing = self.shared.sandboxes.placing();
+        blocking(move || shelf::skills(&data_dir, placing, project_dir.as_deref(), scope)).await
     }
 
     pub async fn read_skill(
@@ -551,7 +552,11 @@ impl Orchestrator {
             None => None,
         };
         let data_dir = self.shared.data_dir.clone();
-        blocking(move || shelf::read_skill(&data_dir, project_dir.as_deref(), scope, &name)).await
+        let placing = self.shared.sandboxes.placing();
+        blocking(move || {
+            shelf::read_skill(&data_dir, placing, project_dir.as_deref(), scope, &name)
+        })
+        .await
     }
 
     pub async fn write_skill(

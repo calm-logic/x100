@@ -615,3 +615,50 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
     });
     assert!(listed(window, &vcx).0.contains(&"Shop".to_owned()));
 }
+
+fn a_project_from_elsewhere(run: &Run, client: &x100_client::Client) -> x100_core::id::ProjectId {
+    run.rt
+        .block_on(client.request(x100_proto::CreateProject {
+            source: x100_proto::ProjectSource::New {
+                name: "Orchard".into(),
+            },
+            settings: None,
+        }))
+        .unwrap()
+        .project
+}
+
+#[test]
+fn the_first_project_from_elsewhere_takes_the_place_of_an_untouched_picker() {
+    let mut run = Run::start();
+    let client = run.client();
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the picker opens with no project", |vcx| {
+        bounds(vcx, "project-picker").is_some()
+    });
+    let project = a_project_from_elsewhere(&run, &client);
+    pump_until(&mut vcx, "the project is shown", |vcx| {
+        bounds(vcx, "project-Orchard").is_some() && bounds(vcx, "project-picker").is_none()
+    });
+    let selected = vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected());
+    assert_eq!(selected, Some(project));
+}
+
+#[test]
+fn a_picker_someone_has_typed_in_stays_when_a_project_comes_from_elsewhere() {
+    let mut run = Run::start();
+    let client = run.client();
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the picker opens with no project", |vcx| {
+        bounds(vcx, "project-picker").is_some()
+    });
+    vcx.simulate_input("git");
+    a_project_from_elsewhere(&run, &client);
+    pump_until(&mut vcx, "the project is listed", |vcx| {
+        bounds(vcx, "project-Orchard").is_some()
+    });
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "project-picker").is_some());
+    let selected = vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected());
+    assert_eq!(selected, None);
+}

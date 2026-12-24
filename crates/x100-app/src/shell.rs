@@ -219,6 +219,9 @@ impl Shell {
                     .client()
                     .with_state(|s| s.daemon.projects().map(|(id, _)| id).collect());
                 this.projects.retain(|id, _| alive.contains(id));
+                if !this.is_starting_a_project(cx) {
+                    this.session.update(cx, |s, cx| s.select_arrived(cx));
+                }
                 cx.notify();
             }
             SessionEvent::Changed(Change::Connection { .. }) => cx.notify(),
@@ -253,6 +256,14 @@ impl Shell {
             _subscription: subscription,
             _project_opened: project_opened,
         }
+    }
+
+    fn is_starting_a_project(&self, cx: &Context<Self>) -> bool {
+        self.session.read(cx).choosing_project
+            && self
+                .start
+                .as_ref()
+                .is_some_and(|s| !s.read(cx).is_untouched())
     }
 
     pub fn sidebar_width(&self) -> f32 {

@@ -455,6 +455,7 @@ mod tests {
         std::fs::write(&file, "old").unwrap();
         let shown = crate::sandbox::ShownLogin::now(crate::sandbox::Login {
             harness: x100_core::id::HarnessId::from_u128(1),
+            kind: x100_core::harness::HarnessKind::ClaudeCodeTerminal,
             dir: dir.path().to_path_buf(),
             files: &[".credentials.json"],
         });

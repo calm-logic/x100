@@ -395,7 +395,7 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
             SettingChange::Check(Some(CheckCommand {
                 command: inside(&env.data),
                 dir: "".into(),
-                limit: Duration::from_secs(120),
+                limit: PROBE_WAIT,
                 network: false,
             })),
         )

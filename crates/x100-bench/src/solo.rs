@@ -81,7 +81,7 @@ pub async fn run(
         Mount::read_only(&way.certificate),
     ];
     paths.extend(
-        x100_sandbox::skill_asset_mounts(ctx.dir)
+        x100_sandbox::skill_asset_mounts(ctx.dir, backend.placing())
             .map_err(|e| format!("the solo agent's sandbox could not be made: {e}"))?,
     );
     let sandbox = backend

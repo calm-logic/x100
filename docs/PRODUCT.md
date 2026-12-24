@@ -362,6 +362,8 @@ Each item is tagged:
 - **v1** Drag the top edge of the composer to resize it.
 - **v1 (owner, 2026-12-15)** The desktop opens straight into the project with the composer focused.
   It shows connection progress or an error if needed. A first launch with no project opens the source picker.
+  If the first project comes from somewhere else, such as an agent over MCP, it takes the place of a picker nobody has
+  begun to fill in.
   The name step shows only a back arrow and the input with its placeholder, plus any validation error.
 - **v1 (owner, 2026-11-29, PRD-94)** Decisions are cards above the composer. Each has a short header,
   the question, and two to four numbered options with labels and descriptions. The first may be recommended.
