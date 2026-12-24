@@ -92,15 +92,11 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     assert!(
         screen
             .text()
-            .contains("Agents review                 Every part")
+            .contains("Agents review                 The finished work")
     );
     assert!(screen.select(&Target::Setting(Setting::AgentsReview)));
     screen.press(KeyCode::Enter);
-    screen.wait_for("agents review the finished work", |t| {
-        t.contains("Agents review                 The finished work")
-    });
-    screen.press(KeyCode::Enter);
-    screen.wait_for("agents review every part again", |t| {
+    screen.wait_for("agents review every part", |t| {
         t.contains("Agents review                 Every part")
     });
     assert!(screen.select(&Target::Setting(Setting::Check)));

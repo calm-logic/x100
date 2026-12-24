@@ -51,3 +51,14 @@ pub async fn seed_request(client: &x100_client::Client, project: x100_core::id::
     let dir = code_dir(client, project).await;
     commit_files(&dir, &[("specs/request.md", REQUEST)], "The request");
 }
+
+pub async fn review_every_part(client: &x100_client::Client, project: x100_core::id::ProjectId) {
+    let every_part = x100_core::review::AgentsReview::EveryPart;
+    client
+        .change_setting(
+            project,
+            x100_core::project::SettingChange::AgentsReview(every_part),
+        )
+        .await
+        .expect("agents review every part");
+}

@@ -6,6 +6,7 @@ use x100_core::fold::DaemonState;
 use x100_core::id::HarnessId;
 use x100_core::money::Money;
 use x100_core::project::Settings;
+use x100_core::review::{AgentsReview, Review};
 
 pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
     Settings {
@@ -13,7 +14,10 @@ pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(100),
 
-        review: Default::default(),
+        review: Review {
+            agents: AgentsReview::FinishedWork,
+            ..Review::default()
+        },
         sandbox: Default::default(),
 
         remote_repo: false,

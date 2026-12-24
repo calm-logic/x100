@@ -1,6 +1,6 @@
 mod common;
 
-use common::{DaemonProc, Env, create_project, until};
+use common::{DaemonProc, Env, create_project, review_every_part, until};
 use x100_core::comment::{Said, Target};
 use x100_core::evidence::{EvidenceDraft, EvidenceKind};
 use x100_core::fold::ProjectState;
@@ -109,6 +109,7 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
     ))));
     let client = env.client().await;
     let project = create_project(&client, &env, "plans").await;
+    review_every_part(&client, project).await;
     let plan = upload(&client, project, "plan.txt").await;
     client
         .send_chat(project, "SHIP", vec![plan], None)

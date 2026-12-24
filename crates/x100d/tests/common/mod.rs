@@ -17,7 +17,7 @@ mod commit;
 mod dump;
 mod until;
 #[allow(unused_imports)]
-pub use commit::{REQUEST, code_dir, commit_files, git, seed_request};
+pub use commit::{REQUEST, code_dir, commit_files, git, review_every_part, seed_request};
 pub use dump::dump;
 #[allow(unused_imports)]
 pub use until::{HUNG, until, until_while, working};

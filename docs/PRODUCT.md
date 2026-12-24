@@ -140,7 +140,8 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    is nudged, and then its report goes to a fresh Review run once (**proposed (K5d)**). The builder still reviews
    the tasks the builder delegated.
    **decided (owner, 2026-12-22)** A project setting, "Agents review", says what agents review. *Every part* is the
-   rule above, and what a project that never chose has. With *The finished work*, a part an agent reports completed
+   rule above. *The finished work* is what a new project has (**decided (owner, 2026-12-24)**); a project made before
+   that keeps what it had. With *The finished work*, a part an agent reports completed
    lands once the project's check passes, and its delegator hears "Landed". When the project lead reports the whole,
    one review tries to break it, its faults come back as one list, and the next report is accepted as it arrives. A
    report that the work failed is still reviewed, and so is any task that is not part of the builder's work. Why: in

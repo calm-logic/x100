@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
-use common::{Env, create_project, gone, running, until};
+use common::{Env, create_project, gone, review_every_part, running, until};
 use x100_client::Client;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, MessageId, ProjectId};
@@ -214,6 +214,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
     let port = host.local_addr().unwrap().port();
 
     let a = create_project(&client, &env, "a").await;
+    review_every_part(&client, a).await;
     let lead_a = lead(&client, a).await;
     ask(
         &client,
