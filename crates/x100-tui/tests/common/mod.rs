@@ -42,7 +42,7 @@ pub use binary_helper::binary;
 #[path = "../../../x100d/tests/common/commit.rs"]
 mod commit;
 #[allow(unused_imports)]
-pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, seed_request};
+pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, review_every_part, seed_request};
 #[path = "../../../x100d/tests/common/any_host.rs"]
 pub mod any_host;
 #[path = "../../../x100-client/tests/common/card_kinds.rs"]

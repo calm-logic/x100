@@ -4,7 +4,7 @@ mod standin;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{DaemonProc, Env, WAIT, create_project, until};
+use common::{DaemonProc, Env, WAIT, create_project, review_every_part, until};
 use standin::{Says, StandIn};
 use x100_client::Client;
 use x100_core::action::AskMeAbout;
@@ -314,6 +314,7 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
 async fn jev_suppresses_fyi_worker_comment_wake() {
     let mut r = Rig::start().await;
     let project = create_project(&r.client, &r.env, "jev-comment").await;
+    review_every_part(&r.client, project).await;
     r.client
         .request(ChangeProjectSetting {
             project,
@@ -387,6 +388,7 @@ async fn jev_suppresses_fyi_worker_comment_wake() {
 async fn jev_auto_retries_flaky_merge_check_once_and_lands() {
     let mut r = Rig::start().await;
     let project = create_project(&r.client, &r.env, "jev-flake").await;
+    review_every_part(&r.client, project).await;
     let marker = r.env.dir.path().join("flake-attempt");
     r.client
         .request(x100_proto::SetDaemonSetting {

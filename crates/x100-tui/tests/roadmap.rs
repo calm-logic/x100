@@ -49,6 +49,7 @@ fn shop() -> Open {
             .await
             .expect("the client holds it");
         seed_request(&client, project).await;
+        review_every_part(&client, project).await;
         client
             .send_chat(project, "Launch the Fernleaf shop", vec![], None)
             .await

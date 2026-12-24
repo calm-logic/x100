@@ -56,8 +56,9 @@ async fn finished_work_is_reviewed_once_and_reads_the_same_after_a_restart() {
     let mut daemon = env.spawn();
     let client = env.client().await;
     let project = create_project(&client, &env, "page").await;
+    let p = caught_up(&client, project).await;
+    assert_eq!(p.agents_review(), AgentsReview::FinishedWork);
     for change in [
-        SettingChange::AgentsReview(AgentsReview::FinishedWork),
         SettingChange::MergeReview(Some(false)),
         SettingChange::Specs(false),
         SettingChange::ReflectAfterAccepted(false),

@@ -2,7 +2,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::{Env, create_project, until};
+use common::{Env, create_project, review_every_part, until};
 use x100_core::id::{AgentId, TaskId};
 use x100_core::task::TaskState;
 
@@ -85,6 +85,7 @@ async fn a_sandbox_for_one_task_shows_nothing_of_the_workers_other_tasks_worktre
     let _daemon = env.spawn();
     let client = env.client().await;
     let project = create_project(&client, &env, "two").await;
+    review_every_part(&client, project).await;
     client
         .send_chat(project, "TWO FEATURES", vec![], None)
         .await

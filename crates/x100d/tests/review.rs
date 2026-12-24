@@ -540,6 +540,7 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
     let mut daemon = env.spawn();
     let client = env.client().await;
     let project = create_project(&client, &env, "fernleaf").await;
+    common::review_every_part(&client, project).await;
     client
         .change_setting(project, SettingChange::MergeReview(Some(false)))
         .await

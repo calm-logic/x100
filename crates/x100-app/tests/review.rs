@@ -225,10 +225,10 @@ fn what_agents_review_is_chosen_from_a_list_in_settings() {
                 .agents
         })
     };
-    assert_eq!(agents(&client), AgentsReview::EveryPart);
+    assert_eq!(agents(&client), AgentsReview::FinishedWork);
     for (option, chosen) in [
-        ("review-agents-finished-work", AgentsReview::FinishedWork),
         ("review-agents-every-part", AgentsReview::EveryPart),
+        ("review-agents-finished-work", AgentsReview::FinishedWork),
     ] {
         click(&mut vcx, "review-agents-switch");
         click(&mut vcx, option);
