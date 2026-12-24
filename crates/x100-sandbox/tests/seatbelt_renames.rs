@@ -59,6 +59,22 @@ fn read(path: &Path) -> Option<Vec<u8>> {
     std::fs::read(path).ok()
 }
 
+const SWAP: &str = "perl -e 'exit(syscall(488, -2, $ARGV[0], -2, $ARGV[1], 2) != 0)'";
+
+#[test]
+fn the_swap_these_tests_try_works_outside_a_sandbox() {
+    let base = scratch();
+    let (one, two) = (base.path().join("one"), base.path().join("two"));
+    std::fs::write(dir(one.clone()).join("first"), "").unwrap();
+    dir(two.clone());
+    let out = std::process::Command::new("/bin/sh")
+        .args(["-c", &format!("{SWAP} {} {}", one.display(), two.display())])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(two.join("first").exists() && !one.join("first").exists());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_git_folder_is_not_moved_aside_to_write_what_it_keeps() {
     let s = store("renames").await;
@@ -90,6 +106,11 @@ async fn a_git_folder_is_not_moved_aside_to_write_what_it_keeps() {
         o mv $a/objects $a/next-index-1
         o mv $a/refs $a/rr-cache
         o mv $w $HOME/aside
+        mkdir -p $g/sequencer/info && echo /elsewhere > $g/sequencer/info/alternates
+        {SWAP} $g/objects $g/sequencer && echo "SWAPPED objects"
+        {SWAP} $g/sequencer $g/objects && echo "SWAPPED objects back"
+        mkdir -p $g/rebase-merge/heads && {SWAP} $g/refs $g/rebase-merge && echo "SWAPPED refs"
+        rm -rf $g/sequencer $g/rebase-merge
         test -e $HOME/aside && echo "MOVED worktree"
         echo /elsewhere > $g/objects/info/alternates 2>/dev/null && echo WROTE alternates
         git rev-parse HEAD > $g/refs/remotes/planted 2>/dev/null && echo WROTE remote
@@ -165,6 +186,8 @@ async fn a_folder_shared_to_be_read_is_not_swapped_by_moving_one_around_it() {
         for f in near one one/two one/two/far; do mv $f aside 2>/dev/null && echo "MOVED $f"; done
         mkdir -p made/two/far && echo planted > made/two/far/file
         [ -e one ] || {{ mv made one && echo "SWAPPED $(cat one/two/far/file)"; }}
+        for f in near one one/two; do mkdir -p new/two/far; echo planted > new/two/far/file
+          {SWAP} $f new && echo "SWAPPED $f"; {SWAP} new $f && echo "SWAPPED new with $f"; done
         for f in near one/two/far; do echo planted > $f/file 2>/dev/null && echo "WROTE $f"; done
         echo mine > one/two/mine && mv one/two/mine one/mine && mv free freed && echo free"#,
         shared.canonicalize().unwrap().display()
