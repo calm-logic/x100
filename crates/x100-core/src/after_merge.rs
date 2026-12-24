@@ -112,9 +112,18 @@ impl AfterMergeRecord {
     }
 
     pub fn due(&self) -> Option<&(CommitId, Timestamp)> {
-        self.merged
-            .as_ref()
-            .filter(|(c, _)| self.covered.as_ref() != Some(c))
+        self.due_unless(|_, _| false)
+    }
+
+    pub fn due_unless(
+        &self,
+        is_ancestor: impl FnOnce(&CommitId, &CommitId) -> bool,
+    ) -> Option<&(CommitId, Timestamp)> {
+        self.merged.as_ref().filter(|(c, _)| match &self.covered {
+            None => true,
+            Some(covered) if covered == c => false,
+            Some(covered) => !is_ancestor(c, covered),
+        })
     }
 }
 
@@ -143,5 +152,24 @@ mod tests {
     fn a_setting_without_its_limits_takes_the_defaults() {
         let a: AfterMerge = serde_json::from_str(r#"{"command": "make"}"#).unwrap();
         assert_eq!(a, AfterMerge::new("make"));
+    }
+
+    #[test]
+    fn a_merge_that_is_an_ancestor_of_a_covered_commit_is_not_due() {
+        let older = CommitId("1111111111111111111111111111111111111111".into());
+        let newer = CommitId("2222222222222222222222222222222222222222".into());
+        let mut record = AfterMergeRecord {
+            merged: Some((older.clone(), Timestamp::from_millis(1000))),
+            ..AfterMergeRecord::default()
+        };
+        assert_eq!(record.due_unless(|_, _| true).map(|(c, _)| c), Some(&older));
+        record.covered = Some(older.clone());
+        assert_eq!(record.due_unless(|_, _| false), None);
+        record.covered = Some(newer.clone());
+        assert_eq!(record.due_unless(|m, c| m == &older && c == &newer), None);
+        assert_eq!(
+            record.due_unless(|_, _| false).map(|(c, _)| c),
+            Some(&older)
+        );
     }
 }
