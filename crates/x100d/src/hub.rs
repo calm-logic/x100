@@ -160,6 +160,7 @@ pub struct Hub {
     pub no_sandbox: Option<String>,
     connections: AtomicUsize,
     stop: watch::Sender<bool>,
+    pub(crate) gateway: crate::gateway::Gateway,
     exe: Option<ExeIdentity>,
     upgrading: OnceLock<PathBuf>,
 }
@@ -201,6 +202,7 @@ impl Hub {
             no_sandbox,
             connections: AtomicUsize::new(0),
             stop,
+            gateway: crate::gateway::Gateway::default(),
             exe: ExeIdentity::current(),
             upgrading: OnceLock::new(),
         }
@@ -209,6 +211,10 @@ impl Hub {
     pub(crate) fn track_connection(self: &Arc<Self>) -> ConnGuard {
         self.connections.fetch_add(1, Ordering::SeqCst);
         ConnGuard(Arc::clone(self))
+    }
+
+    pub(crate) fn stopping(&self) -> watch::Receiver<bool> {
+        self.stop.subscribe()
     }
 
     pub(crate) fn request_stop(&self) {

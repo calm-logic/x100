@@ -458,6 +458,11 @@ fn daemon_facts(s: &DaemonState) -> Value {
             "fired": j.fired,
         })))),
         "cool_offs": s.cool_offs().len(),
+        "devices": keyed(s.devices().map(|(id, d)| (id.to_string(), json!({
+            "name": d.name,
+            "key": serde_json::to_value(&d.key).unwrap(),
+            "paired": d.paired.as_millis(),
+        })))),
     })
 }
 
@@ -632,6 +637,7 @@ fn is_record_map(at: &str) -> bool {
             | "tasks"
             | "messages"
             | "jobs"
+            | "devices"
             | "actions"
             | "specs"
             | "files"

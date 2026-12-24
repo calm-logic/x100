@@ -28,8 +28,8 @@ use crate::Rejected;
 use crate::effort::{Effort, EffortRange};
 use crate::event::Seq;
 use crate::id::{
-    ActionId, AgentId, BranchId, CodebaseId, CredentialRef, EnvironmentId, EvidenceId, FileId,
-    HarnessId, JobId, MachineId, MessageId, ProjectId, RunId, TaskId,
+    ActionId, AgentId, BranchId, CodebaseId, CredentialRef, DeviceId, EnvironmentId, EvidenceId,
+    FileId, HarnessId, JobId, MachineId, MessageId, ProjectId, RunId, TaskId,
 };
 use crate::inbox::InboxError;
 use crate::run::Lease;
@@ -53,6 +53,7 @@ pub enum Record {
     Harness(HarnessId),
     Credential(CredentialRef),
     Project(ProjectId),
+    Device(DeviceId),
 }
 
 impl fmt::Display for Record {
@@ -74,6 +75,7 @@ impl fmt::Display for Record {
             Record::Harness(id) => write!(f, "harness {id}"),
             Record::Credential(id) => write!(f, "credential {id}"),
             Record::Project(id) => write!(f, "project {id}"),
+            Record::Device(id) => write!(f, "device {id}"),
         }
     }
 }

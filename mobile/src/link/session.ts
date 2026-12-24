@@ -26,7 +26,7 @@ export type LinkSnapshot = {
 
 export type LinkDeps = {
   connect: (endpoint: Endpoint) => Promise<GatewayClient>;
-  sign: (challenge: Uint8Array) => Promise<Uint8Array>;
+  sign: (message: Uint8Array) => Promise<Uint8Array>;
   publicKey: Uint8Array;
   now: () => number;
   later: (run: () => void, ms: number) => () => void;
@@ -133,16 +133,16 @@ export class LinkSession {
     this.client = client;
     client.onStatus((status) => this.onStatus(generation, status));
     try {
-      await client.signIn(this.deps.publicKey, (challenge) => this.signWithKey(challenge));
+      await client.signIn(this.deps.publicKey, (message) => this.signWithKey(message));
       await this.open(generation, client);
     } catch (error) {
       this.fail(generation, error);
     }
   }
 
-  private async signWithKey(challenge: Uint8Array): Promise<Uint8Array> {
+  private async signWithKey(message: Uint8Array): Promise<Uint8Array> {
     try {
-      return await this.deps.sign(challenge);
+      return await this.deps.sign(message);
     } catch {
       throw new GatewayError('keystore', 'the device key could not sign');
     }

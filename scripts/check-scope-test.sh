@@ -9,7 +9,7 @@ failed=0
 expect() {
     local name=$1 want="rust=$2 mobile=$3" got
     shift 3
-    got=$("$@" | paste -sd' ')
+    got=$("$@" | paste -sd' ' -)
     if [[ $got == "$want" ]]; then
         echo "ok   $name"
         return

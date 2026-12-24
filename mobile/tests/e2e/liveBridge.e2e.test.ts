@@ -25,7 +25,7 @@ describe('the live bridge behind the gateway', () => {
 
   async function signedIn(): Promise<GatewayClient> {
     const client = await dial();
-    await client.signIn(device.publicKey, async (challenge) => device.sign(challenge));
+    await client.signIn(device.publicKey, async (message) => device.sign(message));
     return client;
   }
 
@@ -74,7 +74,7 @@ describe('the live bridge behind the gateway', () => {
   it('shows the app the real list without the fixture badge', async () => {
     const session = new LinkSession(endpoint(), {
       connect: dial,
-      sign: async (challenge) => device.sign(challenge),
+      sign: async (message) => device.sign(message),
       publicKey: device.publicKey,
       now: Date.now,
       later: () => () => undefined,

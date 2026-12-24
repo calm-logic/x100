@@ -48,7 +48,7 @@ Two rules hold throughout:
 | [Skills and reflection](#skills-and-reflection) | Machine-wide skills library, project overrides, read-only assets and files on disk. |
 | [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button) | What reflection learns from, and when the project lead reflects by itself. |
 | [The project lead reshapes the team](#the-project-lead-reshapes-the-team) | Removed: there is no team to reshape. |
-| [Store](#store), [Protocol](#protocol), [API resources](#api-resources) | Persistence and what clients talk to. |
+| [Store](#store), [Protocol](#protocol), [Gateway](#gateway), [API resources](#api-resources) | Persistence, what clients talk to, and the phone's way in. |
 | [Interface](#interface) | The desktop app and the terminal interface. |
 | [Several machines (later)](#several-machines-later) | After v1: linked daemons, each with its own projects. |
 | [Licence](#licence), [Code from elsewhere](#code-from-elsewhere) | Licensing and provenance. |
@@ -70,10 +70,11 @@ Two rules hold throughout:
 ## Shape
 
 ```
- x100-app (desktop app, GPUI)      x100 (terminal interface)          V2: mobile app
+ x100-app (desktop app, GPUI)      x100 (terminal interface)          mobile app
           │                               │                                   │
-          └────────────── local socket, JSON-RPC + event stream ──────────────┘
-                                          │
+          └── local socket, JSON-RPC + event stream ──┘          gateway: WSS, opt-in
+                                          │                                   │
+                                          ├───────────────────────────────────┘
                                    x100d (daemon, Rust)
         ┌──────────────┬──────────────┬───┴──────────┬──────────────┬──────────────┐
    orchestrator      router          jobs           gate          vault          store
@@ -5806,7 +5807,8 @@ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
 
 ## Protocol
 
-**proposed** JSON-RPC over a Unix domain socket.
+**proposed** JSON-RPC over a Unix domain socket. A paired phone reaches the daemon through the
+[Gateway](#gateway) instead. The daemon opens no network listener unless the builder turns the gateway on.
 
 - One event subscription covers the daemon's log and every project's, with a sequence number per log, so the
   sidebar can show every project live.
@@ -5834,7 +5836,8 @@ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
   flight. A follow interrupted before its first reply resumes on reconnect. The client handles commands between
   retries. A shutdown notice ends the session even during a request. An invalid or out-of-order event makes the
   next session request a fresh snapshot.
-- The same protocol goes over a network transport later, for other devices.
+- The same protocol goes over the [Gateway](#gateway) for phones. Other daemons and desktop clients on other
+  machines are not built.
 
 **decided (owner, 2026-11-14)** A client on Windows reaches a daemon inside WSL2 through a relay. The daemon,
 the sandboxes and the connections stay Linux programs. A Windows process cannot connect to a Unix socket inside the
@@ -5959,6 +5962,43 @@ every platform. What differs is in two small modules: `x100-client`'s `platform`
 desktop app's `platform`. On Windows a project's folder is a WSL path everywhere in the app; a path pasted
 from Windows (`C:\code`, `\\wsl.localhost\Ubuntu\home\ada`) is turned into its WSL form when typed. Turning a
 WSL path into a `\\wsl$` one is needed only to open a file in a Windows program, and nothing does that yet.
+
+## Gateway
+
+**proposed (2026-12-23)** A second transport inside the daemon (`x100d/src/gateway`), for paired phones. The
+protocol's side of it is in the [Gateway section of PROTOCOL.md](../crates/x100-proto/PROTOCOL.md#gateway).
+
+- **Off until asked.** `x100 gateway on --address IPV4` turns it on. It listens on that one address, never on
+  `0.0.0.0`, on port 8443 unless another is set. `x100 gateway off` closes the listener and every session.
+- **Pinned TLS.** The daemon makes a self-signed certificate once and keeps it in its data directory, readable by
+  the builder alone. The pairing address carries its SHA-256 fingerprint and the phone accepts no other. A broken
+  identity file is reported and never replaced.
+- **Device keys.** `x100 pair` makes a one-time secret that lasts two minutes, shown as a QR code. The phone
+  redeems it with a P-256 public key that it keeps. Each later connection signs a fresh challenge
+  together with the certificate's fingerprint, so a sign-in for one gateway is worth nothing at another.
+  `x100 devices revoke` removes the key and ends that phone's connections. Pairings are events in the daemon's log.
+- **Less than the local socket.** A phone reads projects, threads and what waits for the builder, sends chat and
+  comments without files, decides held actions, and pauses or stops work. Settings, machines, credentials,
+  integrations, files, terminals and the gateway itself are refused (`x100d/src/gateway/scope.rs`, which names
+  every method, so a new one does not compile until it is classed). `events.subscribe` shows a phone the project
+  list and each project's log, and nothing else of the daemon.
+- **A phone gives the agents no path.** A chat message from a phone that names a path with `@` is refused, since that
+  would share the folder with the project's agents. So is approving an agent's request for a path. A phone may deny
+  one.
+- **What a phone is worth.** Whoever holds a paired phone can ask a project's agents for anything they are able to do,
+  and approve the other actions they are held for. With `run_without_sandbox` on that is anything the builder can do on
+  the machine, and `x100 pair` says so.
+- **Limits.** 64 KiB in and 8 MiB out per message, 16 connections that have not signed in and 64 in all, 10
+  seconds to sign in, and an address that fails five times in a minute is dropped for a while. A loopback address
+  is not, since a forwarder on this machine brings every phone and every stranger from it. The daemon pings
+  every 30 seconds and closes a connection it has heard nothing from for 45. The 16 places are shared by all
+  addresses, so a stranger who can reach the port can hold them, 10 seconds at a time, and keep phones out.
+- **No build match.** A phone's `hello` checks the protocol version only, since the app is built apart from the
+  daemon.
+
+The address must be one the phone can reach, such as a LAN or VPN address. The gateway does no discovery, relay
+or port forwarding, and under WSL2 the address inside the virtual machine is not reachable from the LAN without
+forwarding it on Windows. That is not checked.
 
 ## API resources
 
