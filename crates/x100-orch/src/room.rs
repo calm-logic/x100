@@ -1,18 +1,13 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use x100_core::capacity::{ByteCount, Room};
 
 pub type RoomProbe = Arc<dyn Fn() -> Option<Room> + Send + Sync>;
 
 pub fn measure_room(paths: Vec<PathBuf>) -> RoomProbe {
-    let system = Mutex::new(sysinfo::System::new());
     Arc::new(move || {
-        let (memory_free, memory_total) = {
-            let mut s = system.lock().expect("room lock");
-            s.refresh_memory();
-            (free_memory(&s), s.total_memory())
-        };
+        let (memory_free, memory_total) = x100_sandbox::memory::memory();
         let disk = paths
             .iter()
             .filter_map(|p| disk_of(p))
@@ -24,13 +19,6 @@ pub fn measure_room(paths: Vec<PathBuf>) -> RoomProbe {
             disk_total: ByteCount(disk.1),
         })
     })
-}
-
-fn free_memory(s: &sysinfo::System) -> u64 {
-    if cfg!(target_os = "macos") {
-        return s.total_memory().saturating_sub(s.used_memory());
-    }
-    s.available_memory()
 }
 
 #[allow(clippy::useless_conversion)]
@@ -55,28 +43,5 @@ mod tests {
         assert!(room.memory_total.0 > 0);
         assert!(room.memory_free.0 > 0, "free memory read as 0");
         assert!(room.memory_free.0 <= room.memory_total.0);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn compressed_memory_is_not_taken_off_twice() {
-        let counted = |name: &str| -> u64 {
-            let out = std::process::Command::new("vm_stat").output().unwrap();
-            let out = String::from_utf8(out.stdout).unwrap();
-            let line = out.lines().find(|l| l.starts_with(name)).expect(name);
-            let pages = line.rsplit(' ').next().unwrap().trim_end_matches('.');
-            pages.parse::<u64>().unwrap()
-        };
-        let page = nix::unistd::sysconf(nix::unistd::SysconfVar::PAGE_SIZE);
-        let page = u64::try_from(page.unwrap().unwrap()).unwrap();
-        let reclaimable = (counted("Pages free") + counted("Pages inactive")) * page;
-        let mut s = sysinfo::System::new();
-        s.refresh_memory();
-        let free = free_memory(&s);
-        let apart = free.abs_diff(reclaimable);
-        assert!(
-            apart < s.total_memory() / 10,
-            "{free} free, {reclaimable} counted"
-        );
     }
 }
