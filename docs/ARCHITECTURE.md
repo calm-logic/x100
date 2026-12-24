@@ -3545,6 +3545,11 @@ passed over with the reason and no connection starts. The daemon setting `run_wi
 marked unsafe in Settings and asked for before it turns on, lets connections run uncontained as the builder.
 Sandboxes end with the daemon.
 
+**As built (2026-12-24, #141).** A file that is open in a process is open in what it starts, whatever a sandbox shows
+of the disk. So `x100d`'s first step at start is to mark every file it was started with, other than its standard input,
+output and error, to close in the programs it starts (`inherited.rs`). It closes none of them itself. If it cannot,
+it does not start. `x100d --test inherited_files` starts a daemon with files open and has an agent try them.
+
 **As built (2026-11-28).** No sandbox shows the daemon's socket or its data directory, so nothing run inside can
 speak the daemon's protocol: the builder's own tools are kept from agents by the tool catalogue, and this is the
 other half. A sandbox's own directory is under the data directory's `sb`, and the proxy's public certificate
