@@ -5,6 +5,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A browser for agents on macOS (2026-12-23, #57 step 6).** The headless Chromium runs in a second Seatbelt sandbox
+  beside the agent's, where only its own program may run, and Playwright is used as it is. Checked by
+  `x100-sandbox/tests/seatbelt_browser.rs`: fourteen uses of Playwright 1.64.1 and its own test runner with four browsers at once, a program and a library of the agent's that
+  are refused, a file of the agent's home that a page can't read, and the end of the browser with its stand-in and with the
+  sandbox. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set `PLAYWRIGHT_BROWSERS_PATH`
+  to `Sandbox::browsers` when it can, and other browsers.
 - **Claude Code runs on a token its agents never hold (2026-12-23, #57 step 5).** A third kind of account beside a login
   directory and an API key: the builder pastes what `claude setup-token` prints, and the proxy puts it in the agent's
   requests in place of a reference. In a sandbox on macOS it is the only way to run Claude Code on a subscription, since
