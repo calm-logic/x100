@@ -117,6 +117,7 @@ const LAST_TURN_CHECK: Duration = Duration::from_millis(100);
 struct Turn {
     given: Vec<InboxItemId>,
     waits_before: usize,
+    owed_look_before: bool,
     last_text: Option<String>,
     prose: prose::Prose,
     accepted: bool,

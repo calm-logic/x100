@@ -184,6 +184,7 @@ impl Actor_ {
         self.turn = Some(Turn {
             given: Vec::new(),
             waits_before: 0,
+            owed_look_before: false,
             last_text: None,
             prose: Default::default(),
             accepted: false,
