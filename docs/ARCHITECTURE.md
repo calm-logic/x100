@@ -3675,6 +3675,8 @@ profile took about 16 ms in the first trial.
 - Listening on, and connecting to, a Unix socket in those writable paths, which the contract's
   `host_reaches_a_socket_inside` needs. Point 5 still decides every other Unix socket.
 - Denying every hidden path, after all of that.
+- Denying `file-write-unlink` on a writable folder that holds a read-only or hidden path, and on each folder between
+  them, after the allows, so that it cannot be renamed or removed. See the write list below.
 
 A path shown from another place (`Source::Host`) is refused with an error that says Seatbelt cannot move a path, and so
 are the network and the host's addresses until step 2. So the orchestration folder, skill assets and a login file,
@@ -3734,6 +3736,17 @@ The rest wait for their step:
   - Never `config`, `config.worktree`, `commondir`, `gitdir`, `hooks/`, `info/` or `objects/info/alternates`, and no
     new name.
   - The worktree's `.git` is read-only, so it cannot be rewritten, removed or renamed (the PC's point 2).
+  - A writable folder that holds a read-only path, such as `objects` around `objects/info` and `refs` around
+    `refs/remotes` and `refs/x100`, cannot be renamed or removed, in both the common and the admin directory. Rules
+    match names, not files, and Seatbelt allows a rename by the rules of both names. So `objects` renamed to
+    `sequencer` left `objects/info` behind its deny, `sequencer/info/alternates` could be written, and renaming it
+    back made the daemon's Git read objects from any path the agent named (security review B, 2026-12-23). The profile
+    denies `file-write-unlink` on the folder's own name and on each folder between it and the read-only path. The
+    worktree holds the read-only `.git` and could be renamed into the writable home the same way, so the same rule
+    covers it. Writing, renaming and removing inside such a folder still works, such as a new pack and a ref's lock.
+    The rule comes from what is shown, whatever it is. So a folder a project shares to be read, inside one it shares to
+    be written, can't be swapped for another by moving the folders between them. On Linux each path of the Git store is
+    a mount of its own, and the PC saw every such rename answer `EBUSY`, in bubblewrap and in Docker (2026-12-24).
   - The repository's objects are read-only, and nothing else of the repository's Git directory is shown.
 - *How rules combine.* Measured: the last matching rule wins. So the profile emits one rule per path, from the
   shallowest to the deepest, as a later, deeper mount wins on Linux. A path that does not exist yet resolves through
@@ -3770,6 +3783,11 @@ The rest wait for their step:
     `config.worktree`, a rewritten `.git`, and a nested repository with its own filter and fsmonitor (the case of
     GHSA-2wv2-5rrf-58wv). Then it runs the builder's plain `git status`, `git add` and `git checkout -b`, and a
     daemon commit, outside, and nothing runs.
+- `tests/seatbelt_renames.rs` renames `objects` and `refs` of both directories, and the worktree, to writable
+  names and plants `alternates`, `refs/remotes` and `refs/x100` by that route. Each rename is refused and nothing is
+  planted. Its second test commits, makes and deletes nested branches and tags, repacks, packs refs, expires reflogs
+  and renames inside the worktree and the home, and the daemon then takes the branch. Without the `file-write-unlink`
+  rule the first test fails: the `alternates` route and every rename succeed.
 - *Shown failing with a rule removed:*
   - With the private common directory writable, both new tests and `everyday_git_that_writes_refs_works_inside`
     fail.
