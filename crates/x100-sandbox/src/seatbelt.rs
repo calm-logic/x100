@@ -507,7 +507,8 @@ impl Seatbelt {
                 Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
                 entries => entries.map_err(io(format!("reading {}", sandboxes.display())))?,
             };
-            for entry in entries.flatten() {
+            for entry in entries {
+                let entry = entry.map_err(io(format!("reading {}", sandboxes.display())))?;
                 if entry.path().join(OWN).is_dir() {
                     marks_in(&entry.path()).end_all()?;
                 }
