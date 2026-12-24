@@ -223,7 +223,7 @@ pub(crate) fn ensure_dir(dir: &Path) -> Result<(), VaultError> {
         .map_err(|e| VaultError::Io(dir.to_owned(), e))
 }
 
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), VaultError> {
+pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), VaultError> {
     let tmp: PathBuf = path.with_extension("tmp");
     let io = |e| VaultError::Io(path.to_owned(), e);
     let _ = fs::remove_file(&tmp);

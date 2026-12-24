@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::action::Risk;
+use crate::bytes::Bytes;
 use crate::capacity::{Account, Backoff, UsageWindow};
 use crate::credential::{Credential, CredentialScope};
 use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine, PassedOver};
-use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
+use crate::id::{CredentialRef, DeviceId, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{DaemonJob, Job, JobEvent};
 use crate::machine::{HostKey, MachineHealth};
 use crate::settings::DaemonSetting;
@@ -99,6 +100,14 @@ pub enum DaemonEvent {
         event: JobEvent,
     },
     Upgrade(Upgrade),
+    DevicePaired {
+        device: DeviceId,
+        name: String,
+        key: Bytes,
+    },
+    DeviceRevoked {
+        device: DeviceId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

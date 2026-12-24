@@ -4,12 +4,13 @@ use serde::{Deserialize, Serialize};
 
 use super::records::JobRecord;
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
+use crate::bytes::Bytes;
 use crate::capacity::{Account, Backoff, UsageWindow};
 use crate::credential::Credential;
 use crate::environment::remote::RemoteOperation;
 use crate::event::{DaemonEvent, Envelope, Seq};
 use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine};
-use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
+use crate::id::{CredentialRef, DeviceId, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{self, DaemonJob, JobEvent};
 use crate::machine::{MachineHealth, Reach, is_machine_name};
 use crate::money::Percent;
@@ -27,6 +28,7 @@ pub enum DaemonPart {
     Settings,
     Jobs,
     Usage,
+    Devices,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +87,13 @@ pub struct ProjectEntry {
     pub archived: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceRecord {
+    pub name: String,
+    pub key: Bytes,
+    pub paired: Timestamp,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DaemonState {
     seq: Option<Seq>,
@@ -97,6 +106,8 @@ pub struct DaemonState {
     projects: BTreeMap<ProjectId, ProjectEntry>,
     settings: DaemonSettings,
     jobs: BTreeMap<JobId, JobRecord<DaemonJob>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    devices: BTreeMap<DeviceId, DeviceRecord>,
 }
 
 type Ch = Changes<DaemonPart>;
@@ -417,6 +428,30 @@ impl DaemonState {
                 ch.part(DaemonPart::Jobs).record(record);
             }
             D::Upgrade(_) => {}
+            D::DevicePaired { device, name, key } => {
+                let record = Record::Device(*device);
+                if e.by != Actor::Builder {
+                    return Err((Some(record), Corrupt::BuildersOnly));
+                }
+                if self.device_with_key(key).is_some() {
+                    return Err((Some(record), Corrupt::Duplicate));
+                }
+                let new = DeviceRecord {
+                    name: name.clone(),
+                    key: key.clone(),
+                    paired: at,
+                };
+                insert_new(&mut self.devices, *device, new, record)?;
+                ch.part(DaemonPart::Devices).record(record);
+            }
+            D::DeviceRevoked { device } => {
+                let record = Record::Device(*device);
+                if e.by != Actor::Builder {
+                    return Err((Some(record), Corrupt::BuildersOnly));
+                }
+                self.devices.remove(device).ok_or(unknown(record))?;
+                ch.part(DaemonPart::Devices).record(record);
+            }
         }
         Ok(())
     }
@@ -599,6 +634,20 @@ impl DaemonState {
 
     pub fn settings(&self) -> &DaemonSettings {
         &self.settings
+    }
+
+    pub fn devices(&self) -> impl Iterator<Item = (DeviceId, &DeviceRecord)> {
+        self.devices.iter().map(|(id, d)| (*id, d))
+    }
+
+    pub fn device(&self, id: DeviceId) -> Option<&DeviceRecord> {
+        self.devices.get(&id)
+    }
+
+    pub fn device_with_key(&self, key: &Bytes) -> Option<DeviceId> {
+        self.devices()
+            .find(|(_, d)| d.key == *key)
+            .map(|(id, _)| id)
     }
 
     pub fn jobs(&self) -> impl Iterator<Item = &JobRecord<DaemonJob>> {

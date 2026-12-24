@@ -63,6 +63,37 @@ pub struct DaemonSettings {
     pub desktop_notifications: bool,
     #[serde(default)]
     pub accounts: Vec<HarnessAccount>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<GatewaySettings>,
+}
+
+pub const GATEWAY_PORT: u16 = 8443;
+
+fn gateway_port() -> u16 {
+    GATEWAY_PORT
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GatewaySettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default = "gateway_port")]
+    pub port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advertise: Option<String>,
+}
+
+impl Default for GatewaySettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            address: None,
+            port: GATEWAY_PORT,
+            advertise: None,
+        }
+    }
 }
 
 fn on() -> bool {
@@ -161,6 +192,7 @@ impl Default for DaemonSettings {
             github: None,
             desktop_notifications: true,
             accounts: Vec::new(),
+            gateway: None,
         }
     }
 }
@@ -208,6 +240,7 @@ pub enum DaemonSetting {
     GitHub(Option<GitHubConnection>),
     DesktopNotifications(bool),
     HarnessAccounts(Vec<HarnessAccount>),
+    Gateway(GatewaySettings),
 }
 
 impl DaemonSettings {
@@ -250,6 +283,7 @@ impl DaemonSettings {
             S::GitHub(v) => self.github = v,
             S::DesktopNotifications(v) => self.desktop_notifications = v,
             S::HarnessAccounts(v) => self.accounts = v,
+            S::Gateway(v) => self.gateway = Some(v),
         }
     }
 

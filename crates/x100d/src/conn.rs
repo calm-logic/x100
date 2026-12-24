@@ -2,28 +2,51 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::stream::{SplitSink, SplitStream};
+use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
-use tokio::net::unix::OwnedWriteHalf;
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
+use tokio_tungstenite::tungstenite;
+use tokio_tungstenite::tungstenite::Message as Frame;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use x100_core::bytes::Bytes;
+use x100_core::id::DeviceId;
 use x100_proto::{
-    BadLine, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Message, Method, Notice, Request,
-    Response, RpcError, Subscribe, SubscribeTerminal, SubscribeThread, Subscribed,
-    SubscriptionClosed, SubscriptionId, TerminalNotice, TerminalSubscribed, ThreadNotice,
-    ThreadSubscribed, Unsubscribe, handshake,
+    BUILD, BadLine, Call, ChallengeRequest, ClosedBecause, ErrorCode, EventNotice, Hello, Id,
+    Message, Method, Notice, PROTOCOL_VERSION, ProveChallenge, RedeemPairing, Request, Response,
+    RpcError, Subscribe, SubscribeTerminal, SubscribeThread, Subscribed, SubscriptionClosed,
+    SubscriptionId, TerminalNotice, TerminalSubscribed, ThreadNotice, ThreadSubscribed,
+    Unsubscribe, Welcome, handshake,
 };
 
+use crate::gateway::auth::CHALLENGE_LEN;
+use crate::gateway::scope::{Scope, scope};
+use crate::gateway::{self, Socket};
 use crate::hub::{Hub, NewProject, Registered};
+use crate::methods::gateway::{Denial, prove, redeem};
 use crate::methods::{self, blocking, store_error};
 
 const RESERVE: usize = 16;
 
 type Active = Arc<Mutex<HashSet<SubscriptionId>>>;
 
+pub(crate) const PHONE_MAX_INBOUND: usize = 64 * 1024;
+
+const PHONE_MAX_OUTBOUND: usize = 8 * 1024 * 1024;
+
+#[allow(clippy::large_enum_variant)]
+enum Outgoing {
+    Message(Message),
+    Close(CloseCode),
+}
+
 struct Queued {
-    message: Message,
+    message: Outgoing,
     _permit: Option<OwnedSemaphorePermit>,
     gates: Vec<watch::Sender<bool>>,
 }
@@ -42,7 +65,7 @@ impl Outbox {
         response: Response,
         gates: Vec<watch::Sender<bool>>,
     ) -> Result<(), ()> {
-        let message = Message::Response(response);
+        let message = Outgoing::Message(Message::Response(response));
         self.queue
             .send(Queued {
                 message,
@@ -61,7 +84,7 @@ impl Outbox {
                 .map_err(drop)?;
             self.queue
                 .send(Queued {
-                    message: Message::Notice(notice),
+                    message: Outgoing::Message(Message::Notice(notice)),
                     _permit: Some(permit),
                     gates: Vec::new(),
                 })
@@ -72,9 +95,17 @@ impl Outbox {
         .map_err(drop)?
     }
 
+    fn close(&self, code: CloseCode) {
+        self.push(Outgoing::Close(code));
+    }
+
     fn urgent(&self, notice: Notice) {
+        self.push(Outgoing::Message(Message::Notice(notice)));
+    }
+
+    fn push(&self, message: Outgoing) {
         let queued = Queued {
-            message: Message::Notice(notice),
+            message,
             _permit: None,
             gates: Vec::new(),
         };
@@ -86,6 +117,7 @@ impl Outbox {
 
 struct Conn {
     hub: Arc<Hub>,
+    peer: Peer,
     out: Outbox,
     active: Active,
     subs: HashMap<SubscriptionId, JoinHandle<()>>,
@@ -97,14 +129,100 @@ struct Conn {
     events: Option<SubscriptionId>,
 }
 
+enum Peer {
+    Local,
+    Phone(Phone),
+}
+
+struct Phone {
+    session: gateway::Session,
+    device: Option<DeviceId>,
+    challenge: Option<(Bytes, [u8; CHALLENGE_LEN])>,
+}
+
+enum Reader {
+    Lines {
+        read: BufReader<OwnedReadHalf>,
+        max: usize,
+    },
+    Frames(SplitStream<Socket>),
+}
+
+#[allow(clippy::large_enum_variant)]
+enum Writer {
+    Lines(OwnedWriteHalf),
+    Frames(SplitSink<Socket, Frame>),
+}
+
+enum Inbound {
+    Message(Vec<u8>),
+    Binary,
+    TooLong,
+    End,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum After {
+    Go,
+    Close,
+}
+
 pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, shutdown: watch::Receiver<bool>) {
     let _conn_guard = hub.track_connection();
-    let hub_stop = Arc::clone(&hub);
     let (read, write) = stream.into_split();
+    let reader = Reader::Lines {
+        read: BufReader::new(read),
+        max: hub.config.max_line,
+    };
+    let writer = Writer::Lines(write);
+    run(
+        hub,
+        Peer::Local,
+        reader,
+        writer,
+        std::future::pending(),
+        shutdown,
+    )
+    .await;
+}
+
+pub(crate) async fn serve_phone(
+    hub: Arc<Hub>,
+    socket: Socket,
+    session: gateway::Session,
+    killed: impl Future<Output = ()> + Send + 'static,
+    shutdown: watch::Receiver<bool>,
+) {
+    let (write, read) = socket.split();
+    let peer = Peer::Phone(Phone {
+        session,
+        device: None,
+        challenge: None,
+    });
+    let reader = Reader::Frames(read);
+    run(hub, peer, reader, Writer::Frames(write), killed, shutdown).await;
+}
+
+async fn run(
+    hub: Arc<Hub>,
+    peer: Peer,
+    mut reader: Reader,
+    write: Writer,
+    killed: impl Future<Output = ()> + Send + 'static,
+    shutdown: watch::Receiver<bool>,
+) {
+    let hub_stop = Arc::clone(&hub);
     let (queue_tx, queue) = mpsc::channel(hub.config.queue_capacity + RESERVE);
     let active: Active = Arc::default();
     let mut writer = JoinSet::new();
-    let task = writer.spawn(write_loop(write, queue, Arc::clone(&active)));
+    let writing = write_loop(write, queue, Arc::clone(&active));
+    let task = writer.spawn(async move {
+        tokio::select! {
+            biased;
+            () = killed => {}
+            () = writing => {}
+        }
+    });
     let out = Outbox {
         writer: task,
         queue: queue_tx,
@@ -113,6 +231,7 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, shutdown: watch::Re
     };
     let mut conn = Conn {
         hub,
+        peer,
         out,
         active,
         subs: HashMap::new(),
@@ -123,9 +242,7 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, shutdown: watch::Re
         replace_shutdown: false,
         events: None,
     };
-    let mut reader = BufReader::new(read);
     let end = conn.read_requests(&mut reader, shutdown).await;
-    let reader = (end == End::TooLong).then_some(reader);
     conn.abort_subscriptions();
     if end == End::WriteStopped {
         writer.abort_all();
@@ -143,10 +260,12 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, shutdown: watch::Re
     if replace_shutdown {
         hub_stop.request_stop();
     }
-    if let Some(mut reader) = reader {
+    if end == End::TooLong
+        && let Reader::Lines { mut read, .. } = reader
+    {
         let _ = tokio::time::timeout(
             Duration::from_secs(1),
-            tokio::io::copy(&mut reader, &mut tokio::io::sink()),
+            tokio::io::copy(&mut read, &mut tokio::io::sink()),
         )
         .await;
     }
@@ -159,8 +278,8 @@ enum End {
     WriteStopped,
 }
 
-enum Read {
-    Line,
+enum Line {
+    Read,
     Eof,
     TooLong,
 }
@@ -169,33 +288,121 @@ async fn read_line<R: AsyncBufRead + Unpin>(
     r: &mut R,
     buf: &mut Vec<u8>,
     max: usize,
-) -> std::io::Result<Read> {
-    buf.clear();
+) -> std::io::Result<Line> {
     loop {
         let chunk = r.fill_buf().await?;
         if chunk.is_empty() {
-            return Ok(Read::Eof);
+            return Ok(Line::Eof);
         }
         let end = chunk.iter().position(|b| *b == b'\n');
         let take = end.unwrap_or(chunk.len());
         if buf.len() + take > max {
-            return Ok(Read::TooLong);
+            return Ok(Line::TooLong);
         }
         buf.extend_from_slice(&chunk[..take]);
         r.consume(take + usize::from(end.is_some()));
         if end.is_some() {
-            return Ok(Read::Line);
+            return Ok(Line::Read);
         }
     }
 }
 
-async fn write_loop(mut write: OwnedWriteHalf, mut queue: mpsc::Receiver<Queued>, active: Active) {
+impl Reader {
+    async fn next(&mut self) -> Inbound {
+        match self {
+            Reader::Lines { read, max } => {
+                let mut buf = Vec::new();
+                match read_line(read, &mut buf, *max).await {
+                    Ok(Line::Read) => Inbound::Message(buf),
+                    Ok(Line::TooLong) => Inbound::TooLong,
+                    Ok(Line::Eof) | Err(_) => Inbound::End,
+                }
+            }
+            Reader::Frames(frames) => loop {
+                return match frames.next().await {
+                    Some(Ok(Frame::Text(text))) => Inbound::Message(text.as_bytes().to_vec()),
+                    Some(Ok(Frame::Binary(_))) => Inbound::Binary,
+                    Some(Ok(Frame::Ping(_) | Frame::Pong(_) | Frame::Frame(_))) => continue,
+                    Some(Err(tungstenite::Error::Capacity(_))) => Inbound::TooLong,
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => Inbound::End,
+                };
+            },
+        }
+    }
+
+    fn max(&self) -> usize {
+        match self {
+            Reader::Lines { max, .. } => *max,
+            Reader::Frames(_) => PHONE_MAX_INBOUND,
+        }
+    }
+}
+
+impl Writer {
+    async fn send(&mut self, message: Message) -> Result<(), ()> {
+        match self {
+            Writer::Lines(write) => {
+                let mut line = message.to_line();
+                line.push('\n');
+                write.write_all(line.as_bytes()).await.map_err(drop)
+            }
+            Writer::Frames(sink) => {
+                let mut text = message.to_line();
+                if text.len() > PHONE_MAX_OUTBOUND {
+                    let Message::Response(response) = message else {
+                        let _ = sink.send(close_frame(CloseCode::Size)).await;
+                        return Err(());
+                    };
+                    let error = RpcError::new(
+                        ErrorCode::TooLarge,
+                        format!("a message is at most {PHONE_MAX_OUTBOUND} bytes"),
+                    );
+                    text = Message::Response(Response::err(response.id, error)).to_line();
+                }
+                sink.send(Frame::text(text)).await.map_err(drop)
+            }
+        }
+    }
+
+    async fn close(&mut self, code: CloseCode) {
+        if let Writer::Frames(sink) = self {
+            let _ = sink.send(close_frame(code)).await;
+        }
+    }
+
+    async fn finish(self) {
+        match self {
+            Writer::Lines(mut write) => {
+                let _ = write.shutdown().await;
+            }
+            Writer::Frames(mut sink) => {
+                let _ = sink.close().await;
+            }
+        }
+    }
+}
+
+fn close_frame(code: CloseCode) -> Frame {
+    Frame::Close(Some(CloseFrame {
+        code,
+        reason: Default::default(),
+    }))
+}
+
+async fn write_loop(mut write: Writer, mut queue: mpsc::Receiver<Queued>, active: Active) {
     while let Some(Queued {
         message,
         _permit,
         gates,
     }) = queue.recv().await
     {
+        let message = match message {
+            Outgoing::Message(message) => message,
+            Outgoing::Close(code) => {
+                write.close(code).await;
+                break;
+            }
+        };
         if let Message::Notice(
             Notice::Event(EventNotice::Daemon { subscription, .. })
             | Notice::Event(EventNotice::Project { subscription, .. })
@@ -206,56 +413,74 @@ async fn write_loop(mut write: OwnedWriteHalf, mut queue: mpsc::Receiver<Queued>
         {
             continue;
         }
-        let mut line = message.to_line();
-        line.push('\n');
-        if write.write_all(line.as_bytes()).await.is_err() {
+        if write.send(message).await.is_err() {
             return;
         }
         for gate in gates {
             let _ = gate.send(true);
         }
     }
-    let _ = write.shutdown().await;
+    write.finish().await;
+}
+
+fn refused() -> RpcError {
+    RpcError::new(ErrorCode::NotFound, "refused")
+}
+
+fn without_not_found(mut error: RpcError) -> RpcError {
+    if error.code == ErrorCode::NotFound {
+        error.code = ErrorCode::WrongState;
+    }
+    error
+}
+
+fn before_hello() -> RpcError {
+    RpcError::new(ErrorCode::InvalidRequest, "the first request must be hello")
 }
 
 impl Conn {
     async fn read_requests(
         &mut self,
-        reader: &mut (impl AsyncBufRead + Unpin),
+        reader: &mut Reader,
         mut shutdown: watch::Receiver<bool>,
     ) -> End {
-        let max_line = self.hub.config.max_line;
-        let mut buf = Vec::new();
+        let max = reader.max();
         loop {
-            let line = tokio::select! {
+            let inbound = tokio::select! {
                 biased;
                 _ = shutdown.changed() => {
                     self.close_all(ClosedBecause::Shutdown);
                     return End::Drain;
                 }
                 () = self.out.queue.closed() => return End::WriteStopped,
-                line = read_line(reader, &mut buf, max_line) => line,
+                inbound = reader.next() => inbound,
             };
-            match line {
-                Ok(Read::Line) => {
-                    if self.handle(&buf).await.is_err() {
-                        return End::WriteStopped;
+            match inbound {
+                Inbound::Message(bytes) => {
+                    match self.handle(&bytes).await {
+                        Err(()) => return End::WriteStopped,
+                        Ok(After::Close) => return End::Drain,
+                        Ok(After::Go) => {}
                     }
                     if self.other_build {
                         return End::Drain;
                     }
                 }
-                Ok(Read::TooLong) => {
+                Inbound::Binary => {
+                    self.out.close(CloseCode::Unsupported);
+                    return End::Drain;
+                }
+                Inbound::TooLong => {
                     let error = RpcError::new(
                         ErrorCode::TooLarge,
-                        format!("a line is at most {max_line} bytes"),
+                        format!("a line is at most {max} bytes"),
                     );
                     return match self.respond(Response::err(None, error)).await {
                         Ok(()) => End::TooLong,
                         Err(()) => End::WriteStopped,
                     };
                 }
-                Ok(Read::Eof) | Err(_) => return End::Drain,
+                Inbound::End => return End::Drain,
             }
         }
     }
@@ -274,11 +499,18 @@ impl Conn {
         .map_err(drop)?
     }
 
-    async fn handle(&mut self, line: &[u8]) -> Result<(), ()> {
+    async fn handle(&mut self, line: &[u8]) -> Result<After, ()> {
+        let mut after = After::Go;
         let parsed = match std::str::from_utf8(line) {
-            Ok(text) => match self.refuse_other_build(text) {
-                Some(refused) => Err(refused),
-                None => Message::parse(text),
+            Ok(text) => match self.refuse_unsigned(text) {
+                Some(refusal) => {
+                    self.respond(refusal).await?;
+                    return Ok(After::Close);
+                }
+                None => match self.refuse_other_build(text) {
+                    Some(refused) => Err(refused),
+                    None => Message::parse(text),
+                },
             },
             Err(e) => Err(BadLine {
                 id: None,
@@ -287,7 +519,8 @@ impl Conn {
         };
         let response = match parsed {
             Ok(Message::Request(Request { id, call })) => {
-                let outcome = self.request(call).await;
+                let (outcome, then) = self.request(call).await;
+                after = then;
                 Response {
                     id: Some(id),
                     outcome,
@@ -299,17 +532,41 @@ impl Conn {
                 RpcError::new(ErrorCode::InvalidRequest, "a client sends requests only"),
             ),
         };
-        self.respond(response).await
+        self.respond(response).await?;
+        Ok(after)
     }
 
-    async fn request(&mut self, call: Call) -> Result<Value, RpcError> {
+    fn refuse_unsigned(&self, line: &str) -> Option<Response> {
+        let Peer::Phone(Phone { device: None, .. }) = self.peer else {
+            return None;
+        };
+        let v: Value = serde_json::from_str(line).ok()?;
+        let method = v["method"].as_str()?;
+        let open = [
+            Hello::NAME,
+            RedeemPairing::NAME,
+            ChallengeRequest::NAME,
+            ProveChallenge::NAME,
+        ];
+        if open.contains(&method) {
+            return None;
+        }
+        let id: Option<Id> = serde_json::from_value(v["id"].clone()).ok();
+        Some(Response::err(id, refused()))
+    }
+
+    async fn request(&mut self, call: Call) -> (Result<Value, RpcError>, After) {
+        match self.peer {
+            Peer::Local => (self.local(call).await, After::Go),
+            Peer::Phone(_) => self.phone(call).await,
+        }
+    }
+
+    async fn local(&mut self, call: Call) -> Result<Value, RpcError> {
         if !self.said_hello {
             return match call {
                 Call::Hello(h) => self.hello(h),
-                _ => Err(RpcError::new(
-                    ErrorCode::InvalidRequest,
-                    "the first request must be hello",
-                )),
+                _ => Err(before_hello()),
             };
         }
         match call {
@@ -317,6 +574,68 @@ impl Conn {
                 ErrorCode::InvalidRequest,
                 "hello was said already",
             )),
+            Call::RedeemPairing(_) | Call::ChallengeRequest(_) | Call::ProveChallenge(_) => {
+                Err(RpcError::new(
+                    ErrorCode::InvalidRequest,
+                    "only a paired phone's connection to the gateway answers this",
+                ))
+            }
+            other => self.dispatch(other).await,
+        }
+    }
+
+    async fn phone(&mut self, call: Call) -> (Result<Value, RpcError>, After) {
+        let Conn {
+            hub,
+            peer: Peer::Phone(phone),
+            said_hello,
+            ..
+        } = self
+        else {
+            unreachable!("a phone's request")
+        };
+        let allowed = scope(&call);
+        let signed_in = match call {
+            Call::Hello(h) => {
+                *said_hello = h.protocol == PROTOCOL_VERSION;
+                return (phone_hello(&h, phone.device.is_some()), After::Go);
+            }
+            Call::RedeemPairing(p) => {
+                let redeemed = redeem(hub, p).await;
+                return phone.settle(redeemed);
+            }
+            Call::ChallengeRequest(p) => {
+                return (phone.challenge(p), After::Go);
+            }
+            Call::ProveChallenge(p) => {
+                let proven = prove(hub, &phone.session, phone.challenge.take(), p);
+                let proven = proven.map(|device| {
+                    phone.device = Some(device);
+                    x100_proto::Done {}
+                });
+                return phone.settle(proven);
+            }
+            call => phone.device.map(|device| (device, call)),
+        };
+        let Some((device, call)) = signed_in else {
+            return (Err(refused()), After::Close);
+        };
+        if !hub.log.with_state(|s| s.device(device).is_some()) {
+            return (Err(refused()), After::Close);
+        }
+        if allowed == Scope::Denied {
+            let denied = RpcError::new(ErrorCode::Rejected, "not allowed from a paired phone");
+            return (Err(denied), After::Go);
+        }
+        if !*said_hello {
+            return (Err(before_hello()), After::Go);
+        }
+        let outcome = self.dispatch(call).await.map_err(without_not_found);
+        (outcome, After::Go)
+    }
+
+    async fn dispatch(&mut self, call: Call) -> Result<Value, RpcError> {
+        match call {
             Call::Subscribe(p) => self.subscribe(p).await,
             Call::Unsubscribe(p) => self.unsubscribe(p),
             Call::SubscribeThread(p) => self.subscribe_thread(p).await,
@@ -326,7 +645,7 @@ impl Conn {
     }
 
     fn refuse_other_build(&mut self, line: &str) -> Option<BadLine> {
-        if self.said_hello {
+        if self.said_hello || matches!(self.peer, Peer::Phone(_)) {
             return None;
         }
         let v: Value = serde_json::from_str(line).ok()?;
@@ -520,6 +839,58 @@ impl Drop for Conn {
     fn drop(&mut self) {
         self.abort_subscriptions();
     }
+}
+
+impl Phone {
+    fn settle(
+        &mut self,
+        outcome: Result<x100_proto::Done, Denial>,
+    ) -> (Result<Value, RpcError>, After) {
+        match outcome {
+            Ok(done) => {
+                self.session.succeeded();
+                (
+                    Ok(serde_json::to_value(done).expect("results serialise")),
+                    After::Go,
+                )
+            }
+            Err(Denial::Refused) => {
+                self.session.failed();
+                (Err(refused()), After::Close)
+            }
+            Err(Denial::Error(error)) => (Err(error), After::Go),
+        }
+    }
+
+    fn challenge(&mut self, p: ChallengeRequest) -> Result<Value, RpcError> {
+        let challenge = methods::gateway::challenge(&p.key)?;
+        self.challenge = Some((p.key, challenge));
+        let issued = x100_proto::ChallengeIssued {
+            challenge: Bytes(challenge.to_vec()),
+        };
+        Ok(serde_json::to_value(issued).expect("results serialise"))
+    }
+}
+
+fn phone_hello(hello: &Hello, signed_in: bool) -> Result<Value, RpcError> {
+    if hello.protocol != PROTOCOL_VERSION {
+        return Err(RpcError::new(
+            ErrorCode::UnsupportedProtocol,
+            format!("this daemon speaks protocol {PROTOCOL_VERSION}"),
+        ));
+    }
+    let welcome = Welcome {
+        protocol: PROTOCOL_VERSION,
+        build: if signed_in {
+            BUILD.into()
+        } else {
+            String::new()
+        },
+        pid: if signed_in { std::process::id() } else { 0 },
+        replacing: false,
+        busy: None,
+    };
+    Ok(serde_json::to_value(welcome).expect("results serialise"))
 }
 
 async fn follow_logs(

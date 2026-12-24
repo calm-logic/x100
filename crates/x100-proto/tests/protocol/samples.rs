@@ -34,6 +34,7 @@ use x100_core::wait::Wait;
 use x100_proto::*;
 
 mod files;
+mod gateway;
 mod parts;
 use parts::{merge_diff, run_rows, thread_info};
 
@@ -1193,6 +1194,7 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
     ];
+    all.extend(gateway::samples());
     let at = all.iter().position(|s| s.name == "jobs.cancel").unwrap();
     all.splice(at..at, files::samples(prj, agt, fil));
     all

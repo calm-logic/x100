@@ -3420,6 +3420,181 @@ Errors: not_found, rejected, wrong_state
 }
 ```
 
+### `gateway.status`
+
+The gateway that paired phones connect to: its settings, whether it listens, why not if it does not, its certificate's fingerprint and how many paired phones are connected.
+
+Params type `GetGateway`, result type `GatewayState`.
+
+Errors: none
+
+```json params
+{}
+```
+
+```json result
+{
+  "address": "192.168.1.20",
+  "connected": 0,
+  "enabled": true,
+  "fingerprint": "9F:86:D0:81:88:4C:7D:65:9A:2F:EA:A0:C5:5A:D0:15:A3:BF:4F:1B:2B:0B:82:2C:D1:5D:6C:15:B0:F0:0A:08",
+  "listening": true,
+  "port": 8443
+}
+```
+
+### `gateway.set`
+
+Turns the gateway on or off and sets where it listens. A field left out keeps its value, and an empty `advertise` clears it. Turning it on needs an IPv4 address that is not `0.0.0.0`, and `rejected` says so. Turning it off closes every phone connection.
+
+Params type `SetGateway`, result type `GatewayState`.
+
+Errors: rejected
+
+```json params
+{
+  "address": "192.168.1.20",
+  "enabled": true,
+  "port": 8443
+}
+```
+
+```json result
+{
+  "address": "192.168.1.20",
+  "connected": 0,
+  "enabled": true,
+  "fingerprint": "9F:86:D0:81:88:4C:7D:65:9A:2F:EA:A0:C5:5A:D0:15:A3:BF:4F:1B:2B:0B:82:2C:D1:5D:6C:15:B0:F0:0A:08",
+  "listening": true,
+  "port": 8443
+}
+```
+
+### `gateway.pair`
+
+Makes a one-time pairing secret, which lasts two minutes and replaces any made before, and the `x100://pair` address a phone scans. `wrong_state` while the gateway is not listening.
+
+Params type `PairGateway`, result type `PairingOffer`.
+
+Errors: wrong_state
+
+```json params
+{}
+```
+
+```json result
+{
+  "expires_at": 1794387720000,
+  "fingerprint": "9F:86:D0:81:88:4C:7D:65:9A:2F:EA:A0:C5:5A:D0:15:A3:BF:4F:1B:2B:0B:82:2C:D1:5D:6C:15:B0:F0:0A:08",
+  "gateway": "wss://192.168.1.20:8443",
+  "name": "laptop",
+  "secret": "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA=",
+  "uri": "x100://pair?gateway=wss%3A%2F%2F192.168.1.20%3A8443"
+}
+```
+
+### `pair.redeem`
+
+A phone pairs its key with the one-time secret. It is the first request of its connection to the gateway, and is `invalid_request` anywhere else. A secret that is wrong, used or expired is `not_found`.
+
+Params type `RedeemPairing`, result type `Done`.
+
+Errors: not_found, invalid_request
+
+```json params
+{
+  "key": "BAECAw==",
+  "name": "Pixel 9",
+  "secret": "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA="
+}
+```
+
+```json result
+{}
+```
+
+### `auth.challenge`
+
+A phone asks for the challenge it signs to sign in. The answer is the same whether or not the key is paired. Only on the gateway.
+
+Params type `ChallengeRequest`, result type `ChallengeIssued`.
+
+Errors: invalid_request
+
+```json params
+{
+  "key": "BAECAw=="
+}
+```
+
+```json result
+{
+  "challenge": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+}
+```
+
+### `auth.prove`
+
+A phone signs in with its signature of the challenge. A key that is not paired, a signature that does not verify and a challenge used already are all `not_found`. Only on the gateway.
+
+Params type `ProveChallenge`, result type `Done`.
+
+Errors: not_found, invalid_request
+
+```json params
+{
+  "key": "BAECAw==",
+  "signature": "MAYCAQECAQE="
+}
+```
+
+```json result
+{}
+```
+
+### `devices.list`
+
+The paired phones.
+
+Params type `ListDevices`, result type `DeviceList`.
+
+Errors: none
+
+```json params
+{}
+```
+
+```json result
+{
+  "devices": [
+    {
+      "connected": true,
+      "device": "dev_01M74XBRM00000000000000001",
+      "name": "Pixel 9",
+      "paired_at": 1794387601000
+    }
+  ]
+}
+```
+
+### `devices.revoke`
+
+Unpairs a phone and closes its connections.
+
+Params type `RevokeDevice`, result type `Done`.
+
+Errors: not_found
+
+```json params
+{
+  "device": "dev_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
 ## Notifications
 
 ### `events.event`
@@ -3589,4 +3764,14 @@ The view closes, and the client ends the thread subscription.
 {"jsonrpc":"2.0","id":5,"result":{}}
 ```
 
+## Gateway
 
+The gateway is a second transport inside the daemon, for paired phones. It is off until `gateway.set` turns it on, and it listens only on the IPv4 address given there, on port 8443 unless another is set. It speaks WebSocket over TLS, one JSON-RPC 2.0 message per text frame. A binary frame closes the connection with code 1003, an upgrade request with an `Origin` header is refused, a message to the daemon is at most 64 KiB, and a message from it is at most 8 MiB. A response over the limit is answered `too_large`, and a notification over it closes the connection.
+
+The certificate is self-signed and kept in the data directory. A phone pins its SHA-256 fingerprint, which the pairing address carries, so the certificate does not name an address.
+
+A phone pairs on one connection with `pair.redeem` as its first request. It signs in on another with `auth.challenge`, then `auth.prove`, then `hello`, which for a phone checks only the protocol version. The key is the DER `SubjectPublicKeyInfo` of a P-256 key, and the signature is DER ECDSA with SHA-256 over the 32 bytes of the challenge.
+
+A phone reads `not_found` as being unpaired and forgets its key. So the gateway answers `not_found` only when it refuses the phone, and then closes the connection: a method other than `hello`, `pair.redeem`, `auth.challenge` and `auth.prove` before signing in, a bad pairing secret, an unknown or revoked key, or a bad signature. A signed-in request for something that does not exist is answered `wrong_state`. A method that a phone may not call is answered `rejected`.
+
+Five failed attempts from one address within a minute make the gateway drop that address's connections for a minute, doubling with each further burst up to 15 minutes. A phone does not count against the daemon being idle.
