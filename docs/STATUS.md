@@ -5,6 +5,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The first project from elsewhere is shown in the app (2026-12-24, issue 136).** An app opened with no project shows
+  the source picker. When a project was then made by another client, the picker stayed over it and took every click on
+  the sidebar. That also made a test of the spinners fail now and then. Checked by `x100-app/tests/window.rs`.
 - **A daemon that could make no sandbox tries again (2026-12-24, issue 158).** The check ran once, at start. When it
   failed on a busy machine, the daemon had no agents until it was restarted, and a rescan kept the old answer. Now a
   rescan checks again, and the daemon does by itself. Checked by `x100d/tests/sandbox_recheck.rs` in bubblewrap.
