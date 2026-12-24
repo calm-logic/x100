@@ -86,12 +86,18 @@ pub fn now() -> Timestamp {
     )
 }
 
+const CLAUDE_LOGIN: &str = "Claude Code keeps its login in the macOS Keychain, which no \
+     sandboxed agent can read, and no login file is shown in a Seatbelt sandbox";
+
 impl Real {
     pub async fn start(program: Program) -> Option<Real> {
         let name = match program {
             Program::Claude => "claude",
             Program::Codex => "codex",
         };
+        if program == Program::Claude && super::available::not_possible_on_macos(CLAUDE_LOGIN) {
+            return None;
+        }
         super::available::installed(name)?;
         if super::available::skip_without_sandbox() {
             return None;
@@ -114,7 +120,7 @@ impl Real {
         let text = |p: &PathBuf| p.display().to_string();
         let port = provider.url().rsplit(':').next().unwrap().to_owned();
         let base = format!("http://{PROVIDER_HOST}:{port}");
-        let env = vec![
+        let mut env: Vec<(String, String)> = vec![
             ("PATH".into(), std::env::var("PATH").unwrap()),
             ("HOME".into(), text(&home)),
             ("LANG".into(), "C.UTF-8".into()),
@@ -129,6 +135,7 @@ impl Real {
                 format!("{PROVIDER_HOST}=127.0.0.1"),
             ),
         ];
+        env.extend(std::env::var(x100d::SANDBOX_ENV).map(|kind| (x100d::SANDBOX_ENV.into(), kind)));
         let daemon = DaemonProc::spawn_in(args(&data), &env);
         let client = connect(&data).await;
         Real {

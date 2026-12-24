@@ -7,7 +7,7 @@ use common::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use x100_core::id::AgentId;
-use x100_sandbox::{Access, Backend, GitPrivate, Mount, git_paths};
+use x100_sandbox::{Access, Backend, GitPrivate, Mount, Placing, git_paths};
 use x100_store::git::{Git, MergeOutcome};
 
 on_both!(
@@ -487,7 +487,7 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
 }
 
 fn private(backend: &dyn Backend, git: &Git, wt: &std::path::Path, branch: &str) -> GitPrivate {
-    let p = if backend.git_in_place() {
+    let p = if backend.placing() == Placing::InPlace {
         git.private_in_place(wt, branch).unwrap()
     } else {
         git.private_for(wt, branch).unwrap()

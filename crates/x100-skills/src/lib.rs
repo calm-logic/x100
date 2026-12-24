@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 pub use assets::{
     AssetMount, BUILTIN_ASSETS, BuiltinAsset, HELPER_FILE, HELPER_SKILL, HELPER_SKILLS,
-    SANDBOX_ASSETS_ROOT, assets_for, install_helper, installed_helper, materialize_assets,
-    prune_assets, sandbox_asset_dir, sandbox_helper_dir,
+    SANDBOX_ASSETS_ROOT, assets_for, host_asset_dir, install_helper, installed_helper,
+    materialize_assets, prune_assets, sandbox_asset_dir, sandbox_helper_dir,
 };
 pub use error::{Error, Result};
 pub use skills::{
@@ -29,6 +29,7 @@ pub struct Skills {
     library: Repo,
     project: Option<Repo>,
     data_dir: Option<PathBuf>,
+    assets_in_place: bool,
 }
 
 impl Skills {
@@ -37,6 +38,7 @@ impl Skills {
             library: Repo::at(library_dir(data_dir)),
             project: None,
             data_dir: Some(data_dir.to_owned()),
+            assets_in_place: false,
         }
     }
 
@@ -45,6 +47,7 @@ impl Skills {
             library: Repo::at(library_dir(data_dir)),
             project: Some(Repo::at(project_skills_dir(project_dir))),
             data_dir: Some(data_dir.to_owned()),
+            assets_in_place: false,
         }
     }
 
@@ -53,6 +56,14 @@ impl Skills {
             library: Repo::at(library),
             project: project.map(Repo::at),
             data_dir: None,
+            assets_in_place: false,
+        }
+    }
+
+    pub fn assets_in_place(self) -> Skills {
+        Skills {
+            assets_in_place: true,
+            ..self
         }
     }
 }

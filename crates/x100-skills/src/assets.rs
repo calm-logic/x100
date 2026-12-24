@@ -52,6 +52,14 @@ pub fn sandbox_asset_dir(skill: &str) -> Option<PathBuf> {
         .then(|| Path::new(SANDBOX_ASSETS_ROOT).join(skill))
 }
 
+pub fn host_asset_dir(data_dir: &Path, skill: &str) -> Option<PathBuf> {
+    if needs_helper(skill) {
+        return installed_helper(data_dir);
+    }
+    let assets = assets_for(skill);
+    (!assets.is_empty()).then(|| assets_root(data_dir).join(skill).join(digest_of(&assets)))
+}
+
 pub fn needs_helper(skill: &str) -> bool {
     HELPER_SKILLS.contains(&skill)
 }

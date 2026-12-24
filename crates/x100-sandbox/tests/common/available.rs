@@ -14,6 +14,16 @@ pub fn missing(need: &str, why: &str) {
     eprintln!("SKIPPED {test}: needs {need}, which X100_SKIP names: {why}");
 }
 
+pub fn not_possible_on_macos(why: &str) -> bool {
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
+    let thread = std::thread::current();
+    let test = thread.name().unwrap_or("this test");
+    eprintln!("SKIPPED {test}: needs Linux, as it is not possible on macOS: {why}");
+    true
+}
+
 pub fn unusable(backend: &str, works: bool) -> bool {
     if works {
         return false;

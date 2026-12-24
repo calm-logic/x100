@@ -4,6 +4,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::git::CommitId;
 use x100_core::party::Actor;
 use x100_core::skill::{SkillName, SkillScope, SkillVersion};
+use x100_sandbox::Placing;
 use x100_skills::{Skill, Skills};
 
 use crate::builder::Refused;
@@ -26,20 +27,22 @@ fn failed(e: x100_skills::Error) -> Refused {
 
 pub(crate) fn skills(
     data_dir: &Path,
+    placing: Placing,
     project_dir: Option<&Path>,
     scope: Option<SkillScope>,
 ) -> Result<Vec<Skill>, Refused> {
-    let repo = open(data_dir, project_dir);
+    let repo = placing.skills(open(data_dir, project_dir));
     repo.list(scope).map_err(failed)
 }
 
 pub(crate) fn read_skill(
     data_dir: &Path,
+    placing: Placing,
     project_dir: Option<&Path>,
     scope: Option<SkillScope>,
     name: &SkillName,
 ) -> Result<Skill, Refused> {
-    let repo = open(data_dir, project_dir);
+    let repo = placing.skills(open(data_dir, project_dir));
     repo.read(scope, name).map_err(failed)
 }
 

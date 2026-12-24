@@ -95,7 +95,7 @@ async fn eval(
     let backend = Bubblewrap::new(&ctx.programs.sandbox_helper);
     let mut paths = vec![Mount::read_only(hidden)];
     paths.extend(
-        x100_sandbox::skill_asset_mounts(ctx.dir)
+        x100_sandbox::skill_asset_mounts(ctx.dir, backend.placing())
             .map_err(|e| format!("the eval's sandbox could not be made: {e}"))?,
     );
     let sandbox = backend

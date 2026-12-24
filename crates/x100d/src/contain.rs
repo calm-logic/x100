@@ -278,7 +278,8 @@ async fn tried_backend(config: &Config, helper: &Path) -> Result<Arc<dyn Backend
 async fn probe(backend: &dyn Backend, config: &Config) -> Result<(), String> {
     let work = dir(config).join("probe-work");
     std::fs::create_dir_all(&work).map_err(|e| format!("making {}: {e}", work.display()))?;
-    let paths = x100_sandbox::skill_asset_mounts(&config.data_dir).map_err(|e| e.to_string())?;
+    let paths = x100_sandbox::skill_asset_mounts(&config.data_dir, backend.placing())
+        .map_err(|e| e.to_string())?;
     let spec = SandboxSpec {
         name: format!("{}-probe", tag(config)),
         dir: probe_dir(config),

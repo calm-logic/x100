@@ -237,6 +237,16 @@ impl Rig {
         events.into_iter().map(|e| (e.seq, e.event)).collect()
     }
 
+    fn assets_seen(&self, skill: &str) -> String {
+        if std::env::var("X100_SANDBOX").as_deref() != Ok("seatbelt") {
+            return format!("/x100/skills/{skill}");
+        }
+        x100_skills::host_asset_dir(&self.env.data, skill)
+            .unwrap()
+            .display()
+            .to_string()
+    }
+
     fn project_dir(&self) -> PathBuf {
         self.env
             .data
@@ -274,14 +284,15 @@ async fn builtin_skills_assets_and_project_shadowing_round_trip() {
     let brand_kit = listed.iter().find(|s| s.name.0 == "brand-kit").unwrap();
     assert_eq!(brand_kit.origin, SkillOrigin::Library);
     assert!(brand_kit.revision.is_some());
+    let brand_kit_seen = r.assets_seen("brand-kit");
     assert_eq!(
         brand_kit.assets_path.as_deref(),
-        Some("/x100/skills/brand-kit")
+        Some(brand_kit_seen.as_str())
     );
 
     let loaded_bk = r.say("LOAD_BRAND_KIT").await;
     assert!(
-        loaded_bk.contains("Assets (read-only): /x100/skills/brand-kit"),
+        loaded_bk.contains(&format!("Assets (read-only): {brand_kit_seen}")),
         "{loaded_bk}"
     );
 
@@ -390,12 +401,13 @@ async fn a_delegating_agent_loads_both_orchestration_skills_and_is_told_where_th
     let r = rig_with_helper("orchestrate", Some(helper)).await;
     let plan = r.say("LOAD_ORCH_PLAN").await;
     let run = r.say("LOAD_ORCH").await;
+    let helper_seen = r.assets_seen("orchestrate");
     for (loaded, heading) in [
         (&plan, "# Orchestrate: plan"),
         (&run, "# Orchestrate: run the plan"),
     ] {
         assert!(
-            loaded.contains("Assets (read-only): /x100/skills/orchestrate"),
+            loaded.contains(&format!("Assets (read-only): {helper_seen}")),
             "{loaded}"
         );
         assert!(loaded.contains(heading), "{loaded}");

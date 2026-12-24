@@ -314,6 +314,16 @@ impl Skills {
         if installed && assets::needs_helper(&skill.name.0) {
             skill.assets_path = Some(assets::sandbox_helper_dir());
         }
+        self.in_place(skill)
+    }
+
+    fn in_place(&self, mut skill: Skill) -> Skill {
+        let Some(data_dir) = self.data_dir.as_deref().filter(|_| self.assets_in_place) else {
+            return skill;
+        };
+        if skill.assets_path.is_some() {
+            skill.assets_path = assets::host_asset_dir(data_dir, &skill.name.0);
+        }
         skill
     }
 

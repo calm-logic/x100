@@ -3662,7 +3662,7 @@ profile took about 16 ms in the first trial.
   not used. Step 1 lands this with tests of a commit of staged work, of `undone_merges` and of the `HEAD` check.
 - *The orchestration folder and skill assets* are at fixed paths on Linux (`/x100/orchestration`, the assets' root).
   On macOS each sandbox gets its own real path, and the agent is told it in its environment and its start pack, where
-  it is told the fixed path today.
+  it is told the fixed path today. *Built (2026-12-24, #57):* see "Paths shown from another place" below.
 - *The home* is a private folder in the sandbox's own directory, with `HOME`, `TMPDIR` and `XDG_*` pointing at it.
   `CARGO_HOME` and `RUSTUP_HOME` point at the shared toolchain, read-only, as on Linux.
 - *Never allowed:*
@@ -3700,6 +3700,36 @@ A path shown from another place (`Source::Host`) is refused with an error that s
 are the network and the host's addresses until step 2. So the orchestration folder, skill assets and a login file,
 all shown from another place on Linux, reach a Seatbelt sandbox only when their steps land.
 
+**Paths shown from another place. built (2026-12-24, #57; decided by the builder)**
+- *The backend says how.* `Backend::placing` answers `Placing::Bound` (bubblewrap and containers, the default) or
+  `Placing::InPlace` (`Seatbelt`). `Placing::mount(from, at, access)` gives a bound mount at `at` or a mount of `from`
+  at its own path, and every caller that shows the skill assets or the orchestration folder makes its mount through it.
+  `Seatbelt` still refuses `Source::Host`, so a caller that binds by mistake fails at `create`. No rule was added to
+  the profile: a path shown in place is read-only or read-write as any shown path is, and its parents get metadata
+  only.
+- *Skill assets* are shown read-only at their real path, `<data dir>/skill-assets/<skill>/<sha256>`, one folder per
+  skill, the orchestration helper's included. Nothing else under `skill-assets` can be read, and the parents can only
+  be looked at, not listed (`skill_assets_are_shown_read_only_where_they_are_in_seatbelt`).
+- *The orchestration folder* of this run, `<data dir>/projects/<project>/orchestration/<run>`, is shown read-write at
+  its real path. No other run's or project's folder can be read, and the `orchestration` folder above them cannot be
+  listed (`a_second_run_cannot_read_or_write_the_first_runs_plan`, which runs on `Seatbelt` on macOS and on bubblewrap
+  on Linux).
+- *What tells the agent uses the real path.* `Skills::assets_in_place` makes the skill list and `load_skill` name
+  `x100_skills::host_asset_dir` rather than `/x100/skills/<skill>`, and `Placing::skills` applies it on `Seatbelt`.
+  The daemon sets `X100_ORCHESTRATION` in the agent's environment when its folder is not at `/x100/orchestration`
+  (`x100_sandbox::orchestration_env`), and the helper's `--dir` defaults to it. Nothing changes on Linux.
+- *The Claude login is not shown on macOS.* Claude Code keeps its login in the Keychain there, which no sandboxed
+  agent can read, and a Claude login is passed over while agents run in a sandbox (point 4, Logins, below). A login
+  file on disk is not shown either: for a Claude harness, `login_view` gives no mount and no login place when the
+  backend places in place, since a login is bound to a place of the sandbox's own and `Seatbelt` cannot bind. A
+  sandbox is made while a login file exists, and the file cannot be read from inside
+  (`a_seatbelt_sandbox_is_made_beside_a_login_file_and_cannot_read_it`). Only the Claude login is passed over this
+  way. Another harness's login, such as Codex's or Antigravity's, is still bound, and `Seatbelt` refuses to make its
+  sandbox with an error that names the login (`a_seatbelt_sandbox_beside_another_harness_login_is_refused_by_name`),
+  until that harness gets its own decision for macOS. The daemon tests that need a Claude login
+  print `SKIPPED ... needs Linux, as it is not possible on macOS` through `available::not_possible_on_macos` and
+  return, so nextest counts them as passed. A run that reports them names each one as not checked.
+
 **The contract on Seatbelt, step 1a.** These pass on the Mac: `contained`, `sandboxes_are_apart`,
 `terminal_reaches_inside`, `host_reaches_a_socket_inside`, `a_path_under_tmp_leaves_nothing_behind`,
 `a_sandbox_with_no_proxy_has_no_way_out` and `real_harnesses_start`. The last checks nothing on a machine without
@@ -3725,8 +3755,8 @@ The rest wait for their step:
   and `refs/remotes` are written straight into the private common directory. The first time, the admin directory
   takes the worktree's `HEAD` and index from the repository's. `private_for` keeps the bound layout of bubblewrap and
   containers unchanged.
-- *The layout is chosen from x100's own records, never from `.git`* (the PC's review on #57). `Backend::git_in_place`
-  says which layout a backend needs. Only `Seatbelt` answers yes. The store's folder records `layout`, `worktree` and
+- *The layout is chosen from x100's own records, never from `.git`* (the PC's review on #57). `Backend::placing`
+  says which layout a backend needs. Only `Seatbelt` answers `Placing::InPlace`. The store's folder records `layout`, `worktree` and
   `repository-admin`, which the agent cannot see.
 - *The daemon's view.* Every Git call the daemon makes in such a worktree runs with `GIT_DIR` set to the repository's
   own administrative directory for that worktree, `GIT_WORK_TREE` set to the worktree, and `GIT_INDEX_FILE` set to the
@@ -3779,9 +3809,10 @@ The rest wait for their step:
     name it and the command that drops it, rather than ending it (the PC's point 5b). One check,
     `nothing_in_progress`, serves both, and looks in the private admin when in place, where the agent's git writes
     those files (`a_daemon_*_waits_for_*` tests).
-- *Not yet:* the orchestrator still asks for the bound layout. These come when `Seatbelt` can be chosen:
-  - choosing the layout from the backend
-  - showing the orchestration folder and skill assets at real paths
+- *Choosing the layout. built (2026-12-24).* The orchestrator's `git_private` asks the store for the layout its
+  backend's `Backend::placing` names: `private_in_place` for `Placing::InPlace`, `private_for` for `Placing::Bound`.
+  On Linux nothing changes.
+- *Not yet:* these come when `Seatbelt` can be chosen:
   - the guide's lines saying that `git config --local` fails inside and `--global` is the way, and what `git branch
     -d` prints when it cannot update the read-only config.
 
@@ -5522,8 +5553,9 @@ materializes embedded skill assets.
 - **Read-only skill assets.** Embedded built-in assets are materialized by the daemon under
   `<data dir>/skill-assets/<skill>/<sha256>/` with `0444` file permissions and mounted read-only into every
   sandbox at `/x100/skills/<skill>` through one shared function, `x100_sandbox::skill_asset_mounts`, called at
-  every `SandboxSpec` construction site (`x100-orch`, `x100d`, `x100-bench`). When a loaded skill has assets,
-  `load_skill` prepends `Assets (read-only): /x100/skills/<skill>\n\n`. The bytes come only from the binary: a
+  every `SandboxSpec` construction site (`x100-orch`, `x100d`, `x100-bench`). On `Seatbelt` they are shown at
+  their own path instead (see [Seatbelt on macOS](#seatbelt-on-macos)). When a loaded skill has assets,
+  `load_skill` prepends `Assets (read-only): <path>\n\n`, where the path is the one the agent's sandbox shows. The bytes come only from the binary: a
   directory that no longer matches is rebuilt at the next mount, and the orchestrator removes directories of
   earlier digests when it starts, when no sandbox of this daemon exists (sandboxes end with the daemon). Project
   skills cannot replace shipped assets or confer sandbox permissions: only the name, description and version in
@@ -5549,7 +5581,7 @@ materializes embedded skill assets.
   `launched id attempt handle`, `mark id attempt done|failed|env-failed|blocked [reason]`,
   `uncertain id attempt [reason]`, `release id attempt [reason]`, `reconcile` and `status`; output is JSON except
   `path`, `brief` and `ok`. A refusal exits 1, a usage error 2. `--dir` names the run's directory and defaults to
-  `/x100/orchestration`.
+  `X100_ORCHESTRATION` when that is set, and to `/x100/orchestration` otherwise.
 - **Plan identity.** `state.json` records `plan_id` and the SHA-256 `plan_digest` of `orchestration.yml`. Changing
   `orchestration.yml` while attempts are outstanding refuses `validate`, `claim` and `reset` until those attempts
   are reconciled and settled (or `replan` explicitly adopts the edited graph while keeping finished nodes and
@@ -5580,7 +5612,8 @@ materializes embedded skill assets.
   does not authenticate.
 - **Where plan and state live.** `<data dir>/projects/<project id>/orchestration/<agent>[-<task>]/`, one
   directory per agent sandbox key under the project's data directory, mounted read-write at `/x100/orchestration`
-  in that run's sandbox only (`x100_sandbox::orchestration_mount`, called where the agent's sandbox is made). It
+  in that run's sandbox only (`x100_sandbox::orchestration_mount`, called where the agent's sandbox is made). On
+  `Seatbelt` it is shown read-write at its own path, which `X100_ORCHESTRATION` names. It
   is outside every checkout, so a clean tree stays clean, and outside `SandboxSpec.dir`, so a coordinator that
   restarts finds its plan and attempts. Deleting a project removes its orchestration directories with it;
   destroying a finished task slot removes that slot's directory unless `state.json` still has outstanding
@@ -5589,7 +5622,7 @@ materializes embedded skill assets.
   is found), or at `--orchestrate-helper` / `X100_ORCHESTRATE_HELPER`, and `x100_skills::install_helper` copies it
   at start to `<data dir>/skill-assets/orchestrate/<sha256>/orchestrate-helper` (mode `0555`, earlier digests
   removed). `skill_asset_mounts` binds that directory read-only at `/x100/skills/orchestrate` with the other
-  assets. The skills `orchestrate` and `orchestrate-plan` both report that path; a project skill of either name
+  assets, or shows it at its own path on `Seatbelt`. The skills `orchestrate` and `orchestrate-plan` both report that path; a project skill of either name
   changes the text and nothing else. On non-Linux hosts using a container backend (`docker` or `podman`), the host
   binary beside `x100d` is withheld unless `--orchestrate-helper` / `X100_ORCHESTRATE_HELPER` supplies a Linux
   binary. If no binary is installed, no asset is mounted, the daemon says so, and `load_skill` begins with

@@ -9,6 +9,7 @@ use crate::schedule;
 use crate::state::{State, Store};
 
 pub const DEFAULT_DIR: &str = "/x100/orchestration";
+pub const DIR_ENV: &str = "X100_ORCHESTRATION";
 
 const USAGE: &str = "usage: x100-orchestrate [--dir DIR] COMMAND\n\
     path\n\
