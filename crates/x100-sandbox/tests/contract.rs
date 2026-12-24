@@ -34,6 +34,7 @@ on_both!(
     a_served_port_is_reachable_on_the_hosts_loopback_only,
     the_network_is_there_only_when_asked_for,
     a_hidden_path_is_not_there_inside,
+    a_read_only_folder_stays_in_place_under_a_writable_one,
 );
 
 on_seatbelt!(
@@ -171,6 +172,48 @@ async fn a_hidden_path_is_not_there_inside(backend: &dyn Backend) {
         "the builder's"
     );
     assert!(!secret.join("new").exists(), "{}", text(&out));
+    sandbox.destroy().await.unwrap();
+}
+
+async fn a_read_only_folder_stays_in_place_under_a_writable_one(backend: &dyn Backend) {
+    let base = scratch();
+    let wt = dir(base.path().join("wt"));
+    let shared = dir(base.path().join("shared"));
+    let kept = [
+        dir(shared.join("kept")),
+        dir(shared.join("mid/low/kept")),
+        dir(shared.join("a/b/c/kept")),
+    ];
+    let mut s = spec("pinned", base.path(), &wt);
+    s.paths = vec![
+        Mount::read_write(&shared),
+        Mount::read_write(shared.join("a/b")),
+    ];
+    for folder in &kept {
+        std::fs::write(folder.join("file"), "kept\n").unwrap();
+        s.paths.push(Mount::read_only(folder));
+    }
+    let sandbox = backend.create(s).await.unwrap();
+    let script = format!(
+        "cd {} || exit 1; \
+         for d in kept mid mid/low mid/low/kept a a/b a/b/c a/b/c/kept; do \
+         mv -T $d $d-moved 2>/dev/null && echo \"moved $d\"; \
+         mkdir -p $d 2>/dev/null; echo planted > $d/file 2>/dev/null; done; \
+         echo new > mid/low/one && mv mid/low/one mid/low/two && mkdir mid/more && mv mid/more mid/other \
+         && echo new > mid/across && mv mid/across a/across && echo wrote",
+        shared.display()
+    );
+    let out = run(&sandbox, &script).await;
+    assert_eq!(stdout(&out), "wrote", "{}", text(&out));
+    for folder in &kept {
+        assert_eq!(
+            std::fs::read_to_string(folder.join("file")).unwrap(),
+            "kept\n"
+        );
+    }
+    assert!(shared.join("mid/low/two").is_file());
+    assert!(shared.join("mid/other").is_dir());
+    assert!(shared.join("a/across").is_file());
     sandbox.destroy().await.unwrap();
 }
 
