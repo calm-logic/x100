@@ -4079,11 +4079,45 @@ The Apple event was tried only without a line to `launchd`, so no prompt could a
 - A command inside cannot make a pseudo-terminal, as `script` does, or a named POSIX semaphore, as Python's
   `multiprocessing` does. Neither is allowed yet.
 
-**A browser.** Since step 4 no process in an agent's sandbox can reach the window server or any other service, so a
-browser that needs them must run in a sandbox of its own. In the first trial Chrome would not start, because it could not load its own framework. Chrome also
-needs WindowServer, GPU and font services. The first step is to try headless Chrome inside with those allowed. If the
-list grows to cover the desktop, the recorder runs the browser in a sandbox of its own, with only the network route of
-the page it records, and agents reach it only through x100's tools. The pull request says which.
+**A browser. built (step 6, 2026-12-23)** The headless Chromium of x100's Playwright runs in a second sandbox beside the
+agent's. Agents use Playwright as it is.
+
+*Why not in the agent's own.* Chromium's processes find each other through `launchd`, which an agent's sandbox can't
+reach (point 5). *Measured* with Playwright 1.64.1 and Chromium 156: as one process (`--single-process`) it runs there
+with nothing opened, but a second browser context fails, even after the first is closed, and Playwright's test runner
+makes a context for each test. It fails so outside a sandbox too. In a sandbox that keeps the line to `launchd` and may use
+only names that start with `org.chromium.Chromium.MachPortRendezvousServer.`, everything tried works.
+
+*How it is reached.*
+- `Seatbelt::browsers` names the installed browsers. The sandbox then has a folder of its own (`Sandbox::browsers`), for
+  `PLAYWRIGHT_BROWSERS_PATH`, in which the browser's program is a stand-in.
+- The stand-in hands its arguments, its standard files and Playwright's two pipes over a socket to a server of x100's,
+  outside the sandbox (`x100-sandbox browsers`). A process the server starts puts the files in their places and becomes
+  the browser, so nothing copies what passes through them. The stand-in keeps its own copies until it is told they were
+  taken. *Measured:* on a busy machine macOS cut a pipe that was closed too early about once in 90 starts, and in none
+  of 360 since.
+- The stand-in passes on the signals it can catch, and ends with the browser's status. When it is killed, its end of the
+  socket closes, and the server kills the browser.
+- Full Chromium, with a window, is refused with a message that says to use the headless one.
+
+*What the browser may do.*
+- *Run only its own program.* The line to `launchd` can start and disable the user's own jobs (point 5), so nothing of an
+  agent's may run beside it. *Measured:* `--browser-subprocess-path` ran a script there until the profile allowed only the
+  browser. Switches that name another program are refused as well, with a message.
+- *Load only the system's libraries and its own.* `file-map-executable` is denied everywhere else, so a library an agent
+  wrote can't be loaded. Its environment is made by x100 and holds nothing of the agent's.
+- *Read* the worktree, for `file://` pages, less what is hidden from the agent, and *write* only the sandbox's `tmp`, where
+  Playwright keeps profiles and downloads. The agent's home, Git store and programs are not shown. So a profile kept in
+  the worktree (`launchPersistentContext`) can't be written.
+- *Reach* the same ports as the agent. A debugging port the system chooses is refused, so a tool that asks for one, as
+  Puppeteer does by default, must use a pipe or name one of the agent's ports.
+
+*It ends with the agent's sandbox.* It carries the same marks. The server is closed first, so no browser is starting while
+the members are ended, and it ends by itself when the daemon does.
+
+*What is left.* Whoever takes over Chromium through a page holds a line to `launchd`. The security review looks at that
+first. Two sandboxes' browsers may register names under the same prefix, so one could take the name another needs and
+keep it from starting. The recorder still starts its browser outside this sandbox, which is a step of its own.
 
 **If Apple removes it, or `sandbox_check` changes.** The startup probe makes a sandbox, runs the membership test above
 and destroys it. If `sandbox_init_with_parameters` is missing, refuses the profile, or the membership test fails, every

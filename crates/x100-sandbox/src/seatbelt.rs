@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
+use crate::browser::{self, Browsers, Place};
 use crate::expose::Ways;
 use crate::marks::Marks;
 use crate::ports::{AGENT_PORTS, DAEMON_PORTS, Ports};
@@ -50,7 +51,7 @@ const SYSTEM_LINKS: &[&str] = &["/tmp", "/var", "/etc"];
 
 const DEVICES_WRITTEN: &[&str] = &["/dev/null", "/dev/tty", "/dev/dtracehelper"];
 
-const CLOSED: &str = r##"(deny mach-lookup
+pub(crate) const CLOSED: &str = r##"(deny mach-lookup
   (global-name-prefix "")
   (local-name-prefix "")
   (xpc-service-name-prefix ""))
@@ -89,13 +90,14 @@ const PROGRAMS_NEED: &[&str] = &[
     "/usr/local/etc/openssl@",
 ];
 
-const SEARCH_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+pub(crate) const SEARCH_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 #[derive(Debug, Clone)]
 pub struct Seatbelt {
     pub helper: PathBuf,
     pub daemon_ports: usize,
     pub agent_ports: usize,
+    pub browsers: Option<PathBuf>,
 }
 
 impl Seatbelt {
@@ -104,6 +106,7 @@ impl Seatbelt {
             helper: helper.into(),
             daemon_ports: DAEMON_PORTS,
             agent_ports: AGENT_PORTS,
+            browsers: None,
         }
     }
 }
@@ -114,14 +117,22 @@ pub(crate) struct Profile {
     pub params: Vec<(String, String)>,
 }
 
+impl Profile {
+    pub(crate) fn defined(&self) -> impl Iterator<Item = String> {
+        self.params
+            .iter()
+            .flat_map(|(k, v)| ["-D".into(), format!("{k}={v}")])
+    }
+}
+
 #[derive(Default)]
-struct Rules {
-    text: String,
+pub(crate) struct Rules {
+    pub text: String,
     params: Vec<(String, String)>,
 }
 
 impl Rules {
-    fn rule(&mut self, verdict: &str, ops: &str, filter: &str, paths: &[PathBuf]) {
+    pub(crate) fn rule(&mut self, verdict: &str, ops: &str, filter: &str, paths: &[PathBuf]) {
         if paths.is_empty() {
             return;
         }
@@ -146,9 +157,28 @@ impl Rules {
         self.text
             .push_str(&format!("(allow {ops}\n  {})\n", filters.join("\n  ")));
     }
+
+    pub(crate) fn marked(&mut self, marks: &Marks) {
+        self.rule("allow", "file-read*", "(literal {})", &[marks.sandbox()]);
+        self.text
+            .push_str("(allow file-read*\n  (literal (param \"MARK\")))\n");
+    }
+
+    pub(crate) fn reach(&mut self, net: &Net) {
+        self.ports("network-outbound", "remote", net.daemon);
+        self.ports("network-bind network-inbound", "local", net.agent);
+        self.ports("network-outbound", "remote", net.agent);
+    }
+
+    pub(crate) fn done(self) -> Profile {
+        Profile {
+            text: self.text,
+            params: self.params,
+        }
+    }
 }
 
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     if let Ok(found) = path.canonicalize() {
         return found;
     }
@@ -158,7 +188,7 @@ fn real(path: &Path) -> PathBuf {
     }
 }
 
-fn ancestors<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
+pub(crate) fn ancestors<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = paths
         .into_iter()
         .flat_map(|p| p.ancestors().skip(1).map(Path::to_path_buf))
@@ -168,7 +198,7 @@ fn ancestors<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
     out
 }
 
-fn existing(paths: &[&str]) -> Vec<PathBuf> {
+pub(crate) fn existing(paths: &[&str]) -> Vec<PathBuf> {
     paths
         .iter()
         .map(PathBuf::from)
@@ -179,6 +209,7 @@ fn existing(paths: &[&str]) -> Vec<PathBuf> {
 pub(crate) struct Net<'a> {
     pub daemon: &'a [u16],
     pub agent: &'a [u16],
+    pub browser: Option<&'a Path>,
 }
 
 pub(crate) fn profile(
@@ -283,22 +314,21 @@ pub(crate) fn profile(
         "(subpath {})",
         &[real(marks.dir())],
     );
-    r.rule("allow", "file-read*", "(literal {})", &[marks.sandbox()]);
-    r.text
-        .push_str("(allow file-read*\n  (literal (param \"MARK\")))\n");
+    r.marked(marks);
     r.rule(
         "allow",
         "file-read-metadata",
         "(literal {})",
         &[marks.gate()],
     );
-    r.ports("network-outbound", "remote", net.daemon);
-    r.ports("network-bind network-inbound", "local", net.agent);
-    r.ports("network-outbound", "remote", net.agent);
-    Profile {
-        text: r.text,
-        params: r.params,
-    }
+    r.rule(
+        "allow",
+        "network-outbound",
+        "(remote unix-socket (literal {}))",
+        &net.browser.map(real).into_iter().collect::<Vec<_>>(),
+    );
+    r.reach(net);
+    r.done()
 }
 
 fn refuse(spec: &SandboxSpec) -> Result<(), Error> {
@@ -345,11 +375,7 @@ fn developer_bin() -> Option<PathBuf> {
 }
 
 fn prefix(profile: &Profile, gate: &Path, tmp: &Path, developer: Option<&Path>) -> Vec<OsString> {
-    let mut a: Vec<OsString> = Vec::new();
-    for (k, v) in &profile.params {
-        a.push("-D".into());
-        a.push(format!("{k}={v}").into());
-    }
+    let mut a: Vec<OsString> = profile.defined().map(OsString::from).collect();
     let path = match developer {
         Some(_) => format!(" PATH=\"$3:${{PATH:-{SEARCH_PATH}}}\""),
         None => String::new(),
@@ -390,16 +416,36 @@ impl Backend for Seatbelt {
             )));
         }
         let layout = Layout::make(&spec)?;
+        let socket = browser::socket_in(&spec.dir);
         let ports = Arc::new(Ports::open(self.daemon_ports, self.agent_ports).await?);
         let net = Net {
             daemon: ports.daemon(),
             agent: ports.agent(),
+            browser: self.browsers.is_some().then_some(socket.as_path()),
         };
         let own = spec.dir.join(OWN);
         std::fs::create_dir_all(&own).map_err(io(format!("making {}", own.display())))?;
         let marks = marks_in(&spec.dir);
         marks.make()?;
-        let made = profile(&spec, &layout, &self.helper, &marks, &net);
+        let browsers = match &self.browsers {
+            Some(installed) => Some(Browsers::open(
+                &Place {
+                    installed,
+                    own: &own,
+                    helper: &self.helper,
+                    marks: &marks,
+                    net: &net,
+                },
+                &spec,
+                &layout,
+            )?),
+            None => None,
+        };
+        let mut shown = spec.clone();
+        shown
+            .paths
+            .extend(browsers.iter().map(|b| Mount::read_only(b.shown())));
+        let made = profile(&shown, &layout, &self.helper, &marks, &net);
         let file = own.join("profile.sb");
         std::fs::write(&file, &made.text).map_err(io(format!("writing {}", file.display())))?;
         let (watcher, held) = self.watch(&marks).await?;
@@ -414,6 +460,7 @@ impl Backend for Seatbelt {
             ),
             marks,
             held: Mutex::new(Some(held)),
+            browsers,
         };
         let sandbox = Sandbox::assemble(
             spec,
@@ -556,6 +603,7 @@ struct Enterer {
     prefix: Vec<OsString>,
     marks: Marks,
     held: Mutex<Option<ChildStdin>>,
+    browsers: Option<Browsers>,
 }
 
 impl Enter for Enterer {
@@ -586,12 +634,22 @@ impl Enter for Enterer {
     }
 
     fn end(&self) -> Result<(), Error> {
+        if let Some(browsers) = &self.browsers {
+            browsers.close();
+        }
         self.marks.end_all()
+    }
+
+    fn browsers(&self) -> Option<&Path> {
+        self.browsers.as_ref().map(Browsers::shown)
     }
 
     fn let_go(&self, _anchor: u32) {
         if let Ok(mut held) = self.held.lock() {
             held.take();
+        }
+        if let Some(browsers) = &self.browsers {
+            browsers.let_go();
         }
     }
 }
@@ -603,6 +661,7 @@ mod tests {
     const NO_NET: Net = Net {
         daemon: &[],
         agent: &[],
+        browser: None,
     };
 
     fn spec_in(base: &Path) -> SandboxSpec {
@@ -819,6 +878,7 @@ mod tests {
         let net = Net {
             daemon: &[41001, 41002],
             agent: &[21001],
+            browser: None,
         };
         let made = profile(
             &spec,
