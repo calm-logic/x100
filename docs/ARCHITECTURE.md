@@ -3996,6 +3996,12 @@ removed in turn:
   service can be reached (point 5).
 - If both the daemon and the watcher are killed, the agent's processes run until a daemon ends the leftovers.
 
+*A mark that is gone (2026-12-24).* macOS answers "refused" for a path that does not exist. So once the canary is
+removed, every sandboxed program that may read files looks like a member. This paused 18 of a Mac's own services, the
+keychain's among them, when a sandbox's folder was removed while its watcher was ending it. So each look at the
+processes ends by checking that the canary and the sandbox's mark are still the same files. If not, the ending fails and
+says so, before anything is signalled. Whatever was paused and not ended is resumed when the ending returns.
+
 *Not yet, for when the daemon can choose `Seatbelt`:* its start must call `end_leftovers` on the sandboxes' folder
 before it removes that folder.
 

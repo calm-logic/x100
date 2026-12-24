@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Ending a Seatbelt sandbox touches only its own processes (2026-12-24, #57).** With the sandbox's folder removed in
+  the middle of an ending, programs of the Mac itself were taken for members and paused. The ending now fails instead,
+  and resumes what it paused and did not end. Checked by the unit tests in `x100-sandbox/src/marks.rs`, and by 300
+  endings with the canary removed at different moments, none of which paused anything.
 - **Homebrew's Node starts in the macOS sandbox (2026-12-24, issue 150).** The profile hides Homebrew's `etc` but for
   what programs need of it. Those exceptions never applied, since macOS puts a rule for one operation above a rule for
   the whole family. They do now, and OpenSSL's folder for keys stays hidden. Checked by
