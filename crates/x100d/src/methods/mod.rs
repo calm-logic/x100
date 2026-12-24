@@ -6,6 +6,7 @@ mod daemon;
 mod decision;
 mod files;
 mod folders;
+pub(crate) mod gateway;
 mod harnesses;
 mod history;
 mod integrations;
@@ -18,6 +19,8 @@ mod steer;
 pub(crate) use daemon::terminal_of;
 pub(crate) use harnesses::without as harness_without;
 pub(crate) use integrations::without as integration_without;
+
+use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -59,7 +62,7 @@ fn out<T: Serialize>(result: Result<T, RpcError>) -> Result<Value, RpcError> {
     result.map(|v| serde_json::to_value(v).expect("results serialise"))
 }
 
-pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
+pub async fn call(hub: &Arc<Hub>, call: Call) -> Result<Value, RpcError> {
     match call {
         Call::ReadLog(p) => out(daemon::read_log(hub, p).await),
         Call::TaskThroughput(p) => out(daemon::task_throughput(hub, p).await),
@@ -167,7 +170,15 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ReadSkill(p) => out(shelf::read_skill(hub, p).await),
         Call::WriteSkill(p) => out(shelf::write_skill(hub, p).await),
         Call::Reflect(p) => out(shelf::reflect(hub, p).await),
+        Call::GetGateway(_) => out(Ok(gateway::status(hub))),
+        Call::SetGateway(p) => out(gateway::set(hub, p).await),
+        Call::PairGateway(p) => out(gateway::pair(hub, p)),
+        Call::ListDevices(p) => out(Ok(gateway::devices(hub, p))),
+        Call::RevokeDevice(p) => out(gateway::revoke(hub, p).await),
         Call::Hello(_)
+        | Call::RedeemPairing(_)
+        | Call::ChallengeRequest(_)
+        | Call::ProveChallenge(_)
         | Call::Subscribe(_)
         | Call::Unsubscribe(_)
         | Call::SubscribeThread(_)

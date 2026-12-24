@@ -104,6 +104,14 @@ fn every_method_is_real_and_listed_here() {
         "environments.withdraw_machine",
         "environments.set_http",
         "environments.reconcile_http",
+        "gateway.status",
+        "gateway.set",
+        "gateway.pair",
+        "pair.redeem",
+        "auth.challenge",
+        "auth.prove",
+        "devices.list",
+        "devices.revoke",
     ];
     let mut named: Vec<&str> = real.to_vec();
     named.sort_unstable();

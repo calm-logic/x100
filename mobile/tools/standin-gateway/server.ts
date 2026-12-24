@@ -18,6 +18,7 @@ import {
   type RpcErrorBody,
   type Welcome,
 } from '../../src/gateway/protocol';
+import { signInMessage } from '../../src/gateway/signIn';
 import { FIXTURE_EVENT, FIXTURE_PROJECTS, FIXTURE_SNAPSHOT } from './fixtures';
 
 const PAIRING_TTL_MS = 2 * 60 * 1000;
@@ -105,10 +106,10 @@ function isP256PublicKey(key: string): boolean {
   }
 }
 
-function proofIsValid(key: string, challenge: Uint8Array, signature: string): boolean {
+function proofIsValid(key: string, message: Uint8Array, signature: string): boolean {
   try {
     const publicKey = createPublicKey({ key: Buffer.from(base64.decode(key)), format: 'der', type: 'spki' });
-    return verify('sha256', challenge, publicKey, Buffer.from(base64.decode(signature)));
+    return verify('sha256', message, publicKey, Buffer.from(base64.decode(signature)));
   } catch {
     return false;
   }
@@ -208,7 +209,7 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
         pending !== null &&
         pending.key === key &&
         devices.has(key) &&
-        proofIsValid(key, pending.bytes, signature);
+        proofIsValid(key, signInMessage(fingerprint256, pending.bytes), signature);
       if (!proven) {
         throw refused();
       }

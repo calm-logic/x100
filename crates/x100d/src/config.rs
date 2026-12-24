@@ -6,6 +6,8 @@ use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_jobs::SystemClock;
 
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
+const PHONE_PING_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+const PHONE_PONG_WITHIN: std::time::Duration = std::time::Duration::from_secs(15);
 
 pub const QUEUE_CAPACITY: usize = 4096;
 
@@ -82,6 +84,8 @@ pub struct Config {
     pub queue_capacity: usize,
     pub lag_after: std::time::Duration,
     pub subscribe_response_timeout: std::time::Duration,
+    pub phone_ping_every: std::time::Duration,
+    pub phone_pong_within: std::time::Duration,
     pub clock: Arc<dyn Clock>,
     pub fake_clock: Option<FakeClock>,
     pub wait_hold: std::time::Duration,
@@ -119,6 +123,8 @@ impl Config {
             queue_capacity: QUEUE_CAPACITY,
             lag_after: LAG_AFTER,
             subscribe_response_timeout: SUBSCRIBE_RESPONSE_TIMEOUT,
+            phone_ping_every: PHONE_PING_EVERY,
+            phone_pong_within: PHONE_PONG_WITHIN,
             clock: Arc::new(SystemClock),
             fake_clock: None,
             wait_hold: x100_orch::WAIT_HOLD,

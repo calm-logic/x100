@@ -6,6 +6,7 @@ use x100_core::action::{
     Request, Risk, RoutineEgress,
 };
 use x100_core::agent::{Agent, AgentEvent};
+use x100_core::bytes::Bytes;
 use x100_core::capacity::{Account, Backoff, UsageWindow};
 use x100_core::comment::{Comment, Target};
 use x100_core::credential::{
@@ -1130,6 +1131,14 @@ fn daemon_events() -> Vec<DaemonEvent> {
             build: "0123456789ab".into(),
         }),
         D::Upgrade(Upgrade::Draining { turns: 2 }),
+        D::DevicePaired {
+            device: DeviceId::from_u128(1),
+            name: "Pixel".into(),
+            key: Bytes(vec![4; 91]),
+        },
+        D::DeviceRevoked {
+            device: DeviceId::from_u128(1),
+        },
         D::Upgrade(Upgrade::Started {
             from: "0123456789ab".into(),
             to: "ba9876543210".into(),
@@ -1262,6 +1271,8 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::JobScheduled(_) => "JobScheduled",
         D::Job { .. } => "Job",
         D::Upgrade(_) => "Upgrade",
+        D::DevicePaired { .. } => "DevicePaired",
+        D::DeviceRevoked { .. } => "DeviceRevoked",
     }
 }
 
@@ -1367,7 +1378,7 @@ fn only_the_builder_turns_code_mode_on_and_a_project_reads_it_off_until_then() {
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 29);
+    round_trip(&daemon_events(), daemon_variant, 31);
 }
 
 #[test]

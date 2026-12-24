@@ -376,6 +376,10 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             });
             rows.iter().try_for_each(|r| out(r))
         }
+        Command::Gateway(what) => crate::gateway::gateway(&client, what).await,
+        Command::Pair => crate::gateway::pair(&client).await,
+        Command::Devices => crate::gateway::devices(&client).await,
+        Command::RevokeDevice(device) => crate::gateway::revoke(&client, device).await,
         Command::ReleaseWindow { account, window } => {
             let held = client
                 .request(x100_proto::ReleaseWindow {

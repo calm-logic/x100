@@ -641,6 +641,37 @@ methods! {
     /// Writes a skill, new or changed, to the library or a project override as the builder, guarded by base_revision.
     WriteSkill, "skills.write", WriteSkill => SkillWritten, [NotFound, Rejected, WrongState];
 
+    /// The gateway that paired phones connect to: its settings, whether it listens, why not if it
+    /// does not, its certificate's fingerprint and how many paired phones are connected.
+    GetGateway, "gateway.status", GetGateway => GatewayState, [];
+
+    /// Turns the gateway on or off and sets where it listens. A field left out keeps its value, and
+    /// an empty `advertise` clears it. Turning it on needs an IPv4 address that is not `0.0.0.0`,
+    /// and `rejected` says so. Turning it off closes every phone connection.
+    SetGateway, "gateway.set", SetGateway => GatewayState, [Rejected];
+
+    /// Makes a one-time pairing secret, which lasts two minutes and replaces any made before, and
+    /// the `x100://pair` address a phone scans. `wrong_state` while the gateway is not listening.
+    PairGateway, "gateway.pair", PairGateway => PairingOffer, [WrongState];
+
+    /// A phone pairs its key with the one-time secret. It is the first request of its connection to
+    /// the gateway, and is `invalid_request` anywhere else. A secret that is wrong, used or expired
+    /// is `not_found`.
+    RedeemPairing, "pair.redeem", RedeemPairing => Done, [NotFound, InvalidRequest];
+
+    /// A phone asks for the challenge it signs to sign in. The answer is the same whether or not the
+    /// key is paired. Only on the gateway.
+    ChallengeRequest, "auth.challenge", ChallengeRequest => ChallengeIssued, [InvalidRequest];
+
+    /// A phone signs in with its signature of the challenge. A key that is not paired, a signature
+    /// that does not verify and a challenge used already are all `not_found`. Only on the gateway.
+    ProveChallenge, "auth.prove", ProveChallenge => Done, [NotFound, InvalidRequest];
+
+    /// The paired phones.
+    ListDevices, "devices.list", ListDevices => DeviceList, [];
+
+    /// Unpairs a phone and closes its connections.
+    RevokeDevice, "devices.revoke", RevokeDevice => Done, [NotFound];
 }
 
 macro_rules! notices {
