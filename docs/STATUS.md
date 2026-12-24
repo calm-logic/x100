@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The installer waits longer for a daemon that is starting (2026-12-24, issue 144).** On a busy machine a good build was
+  put back, because the time its daemon took to start counted as silence. Starting now has its own limit, five times as
+  long. The daemon also opens its socket only once it can answer. Checked by `x100d/tests/upgrade.rs`, whose installer
+  tests also allow 10 seconds of silence instead of 3, since one write to a busy disk can take longer than that.
 - **New projects have agents review the finished work (2026-12-24, issue 132).** The daemon stores that choice with a
   project when it makes one, so a project from before keeps what it had. Checked by `x100d/tests/agents_review.rs`,
   which no longer sets it, and by the settings tests of the app, the terminal interface and the MCP server.
