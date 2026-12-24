@@ -469,8 +469,8 @@ async fn what_homebrews_programs_need_of_its_settings_is_read() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_socket_in_a_hidden_folder_is_not_reached() {
-    use std::io::Write;
-    use std::os::unix::net::UnixListener;
+    use std::io::{Read, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
     let base = scratch();
     let work = dir(base.path().join("w"));
     let shared = dir(base.path().join("s")).canonicalize().unwrap();
@@ -487,13 +487,26 @@ async fn a_socket_in_a_hidden_folder_is_not_reached() {
     spec.paths = vec![Mount::read_write(&shared), Mount::hidden(&hidden)];
     let sandbox = seatbelt().create(spec).await.unwrap();
     let script = format!(
-        "cd {} && for s in k h/k; do nc -U -w 2 $s </dev/null; echo; done
+        "cd {} && ln -s h l && ln -s h/k m; ln h/k n 2>/dev/null
+         for s in k h/k H/k l/k m n; do nc -U -w 2 $s </dev/null; echo; done
          nc -l -U h/mine & sleep 0.5; kill $! 2>/dev/null; echo done",
         shared.display()
     );
     let out = run(&sandbox, &script).await;
-    assert_eq!(stdout(&out), "shared\n\ndone", "{}", text(&out));
+    let refused = "\n".repeat(5);
+    assert_eq!(
+        stdout(&out),
+        format!("shared\n{refused}done"),
+        "{}",
+        text(&out)
+    );
     assert!(!hidden.join("mine").exists());
+    for name in ["h/k", "l/k", "m"] {
+        let mut said = String::new();
+        let mut client = UnixStream::connect(shared.join(name)).unwrap();
+        client.read_to_string(&mut said).unwrap();
+        assert_eq!(said, "hidden", "{name}");
+    }
     sandbox.destroy().await.unwrap();
 }
 
