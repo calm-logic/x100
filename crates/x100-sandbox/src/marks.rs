@@ -36,7 +36,7 @@ struct Kept {
 }
 
 #[derive(Default)]
-struct Paused(Vec<Process>);
+struct Paused(Vec<(i32, u64)>);
 
 #[derive(Debug, Default)]
 struct Found {
@@ -67,16 +67,22 @@ impl Kept {
 
 impl Paused {
     fn pause(&mut self, process: Process) {
+        let Some(unique) = process.unique_id() else {
+            return;
+        };
         if process.signal(Signal::SIGSTOP as i32).is_ok() {
-            self.0.push(process);
+            self.0.push((process.pid(), unique));
         }
     }
 }
 
 impl Drop for Paused {
     fn drop(&mut self) {
-        for process in &self.0 {
-            let _ = process.signal(Signal::SIGCONT as i32);
+        for (pid, unique) in &self.0 {
+            let now = Process::now(*pid).filter(|p| p.unique_id() == Some(*unique));
+            if let Some(process) = now {
+                let _ = process.signal(Signal::SIGCONT as i32);
+            }
         }
     }
 }
@@ -220,7 +226,7 @@ impl Marks {
 
 impl Search {
     fn is_member(&self, process: Process) -> bool {
-        process.is_sandboxed() && process.may_read(&self.mark) && !process.may_read(&self.canary)
+        process.is_refused(&self.canary) && process.is_sandboxed() && process.may_read(&self.mark)
     }
 
     fn could_tell(&self) -> Result<(), Error> {
@@ -396,6 +402,36 @@ mod tests {
         let (reader, process) = Reader::new("(version 1)(allow default)");
         let mut paused = Paused::default();
         paused.pause(process);
+        assert!(reader.is_paused());
+        drop(paused);
+        assert!(!reader.is_paused());
+    }
+
+    #[test]
+    fn a_paused_process_that_became_another_program_goes_on() {
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "read go; exec /bin/sleep 60"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut go = child.stdin.take().unwrap();
+        let reader = Reader(child);
+        let pid = reader.0.id().cast_signed();
+        let before = Process::now(pid).unwrap();
+        let mut paused = Paused::default();
+        paused.pause(before);
+        before.signal(Signal::SIGCONT as i32).unwrap();
+        go.write_all(b"go\n").unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        let after = loop {
+            match Process::now(pid) {
+                Some(now) if now.name().as_deref() == Some("sleep") => break now,
+                _ => assert!(Instant::now() < until, "it never became sleep"),
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_ne!(before, after);
+        after.signal(Signal::SIGSTOP as i32).unwrap();
         assert!(reader.is_paused());
         drop(paused);
         assert!(!reader.is_paused());
