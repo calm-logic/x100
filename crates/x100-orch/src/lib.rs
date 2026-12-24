@@ -699,6 +699,14 @@ impl Orchestrator {
         self.reconsider();
     }
 
+    pub fn no_sandbox(&self) -> Option<String> {
+        self.shared.sandboxes.backend().err()
+    }
+
+    pub fn set_backend(&self, backend: Result<Arc<dyn x100_sandbox::Backend>, String>) {
+        self.shared.sandboxes.set_backend(backend);
+    }
+
     pub fn set_toolchain(&self, toolchain: x100_sandbox::Toolchain) {
         self.shared.sandboxes.set_toolchain(toolchain);
     }

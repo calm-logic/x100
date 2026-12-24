@@ -5,6 +5,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A daemon that could make no sandbox tries again (2026-12-24, issue 158).** The check ran once, at start. When it
+  failed on a busy machine, the daemon had no agents until it was restarted, and a rescan kept the old answer. Now a
+  rescan checks again, and the daemon does by itself. Checked by `x100d/tests/sandbox_recheck.rs` in bubblewrap.
 - **Ending a Seatbelt sandbox touches only its own processes (2026-12-24, #57).** With the sandbox's folder removed in
   the middle of an ending, programs of the Mac itself were taken for members and paused. The ending now fails instead,
   and resumes what it paused and did not end. Checked by the unit tests in `x100-sandbox/src/marks.rs`, and by 300

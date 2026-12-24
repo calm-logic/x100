@@ -3544,6 +3544,9 @@ without asking, because the sandbox is what contains it. The desk still gates x1
 passed over with the reason and no connection starts. The daemon setting `run_without_sandbox`, off by default,
 marked unsafe in Settings and asked for before it turns on, lets connections run uncontained as the builder.
 Sandboxes end with the daemon.
+The check can also fail because the machine was busy as the daemon started. So a daemon that could make no sandbox
+tries again after 30 seconds, then with pauses that double up to an hour, and at every rescan. Once a sandbox can be
+made, it looks for its agent programs again and work starts, in sandboxes, without a restart.
 
 **As built (2026-12-24, #141).** A file that is open in a process is open in what it starts, whatever a sandbox shows
 of the disk. So `x100d`'s first step at start is to mark every file it was started with, other than its standard input,

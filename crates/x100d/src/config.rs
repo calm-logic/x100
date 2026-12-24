@@ -12,6 +12,7 @@ pub const QUEUE_CAPACITY: usize = 4096;
 pub const LAG_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
 pub const SUBSCRIBE_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 pub const UPGRADE_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+pub const SANDBOX_RECHECK: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub const DATA_DIR_ENV: &str = "X100_DATA_DIR";
 pub const PROJECTS_ROOT_ENV: &str = "X100_PROJECTS_ROOT";
@@ -86,6 +87,7 @@ pub struct Config {
     pub fake_clock: Option<FakeClock>,
     pub wait_hold: std::time::Duration,
     pub upgrade_check: std::time::Duration,
+    pub sandbox_recheck: std::time::Duration,
     pub upgraded_from: Option<String>,
     pub claude_login: Option<PathBuf>,
     pub codex_login: Option<PathBuf>,
@@ -123,6 +125,7 @@ impl Config {
             fake_clock: None,
             wait_hold: x100_orch::WAIT_HOLD,
             upgrade_check: UPGRADE_CHECK,
+            sandbox_recheck: SANDBOX_RECHECK,
             upgraded_from: None,
             claude_login: home_dir(".claude", |k| std::env::var_os(k)),
             codex_login: home_dir(".codex", |k| std::env::var_os(k)),

@@ -55,6 +55,7 @@ pub enum Ended {
 }
 
 const HANDOVER: Duration = Duration::from_secs(30);
+const LONGEST_SANDBOX_RECHECK: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone)]
 pub struct Stop(watch::Sender<bool>);
@@ -91,6 +92,19 @@ fn ssh(config: &Config) -> Result<x100_remote::Ssh, String> {
         Some(folder) => ssh.with_programs(x100_remote::Programs::in_folder(folder)),
         None => ssh,
     })
+}
+
+async fn recheck_sandbox(hub: Arc<Hub>) {
+    let mut pause = hub.config.sandbox_recheck;
+    while hub.orch.no_sandbox().is_some() {
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(LONGEST_SANDBOX_RECHECK);
+        if hub.check_sandbox_again().await.is_none()
+            && let Err(e) = methods::daemon::rediscover(&hub).await
+        {
+            eprintln!("x100d: looking for agent programs again: {}", e.message);
+        }
+    }
 }
 
 impl Daemon {
@@ -152,7 +166,7 @@ impl Daemon {
             .await
             .expect("checking the vault panicked")?;
         contain::install_orchestrate_helper(&config);
-        let backend = contain::backend(&config).await;
+        let backend = contain::first_backend(&config).await;
         let no_sandbox = backend.as_ref().err().cloned();
         if let Some(why) = &no_sandbox {
             eprintln!("x100d: no sandbox can be made on this machine: {why}");
@@ -236,7 +250,6 @@ impl Daemon {
             daemon_jobs,
             opened.vault,
             integrations,
-            no_sandbox,
             stop.clone(),
         ));
         hub.keep(reports);
@@ -259,6 +272,7 @@ impl Daemon {
             hub.start_project(id, store);
         }
         hub.start_daemon_jobs();
+        hub.keep(tokio::spawn(recheck_sandbox(Arc::clone(&hub))));
         hub.keep(tokio::spawn(upgrade::watch(Arc::clone(&hub))));
 
         let socket = config.socket_path();

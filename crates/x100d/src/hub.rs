@@ -157,7 +157,7 @@ pub struct Hub {
     daemon_jobs: Scheduler<DaemonState>,
     pub vault: Vault,
     pub integrations: Arc<x100_integrations::Integrations>,
-    pub no_sandbox: Option<String>,
+    checking_sandbox: tokio::sync::Mutex<()>,
     connections: AtomicUsize,
     stop: watch::Sender<bool>,
     exe: Option<ExeIdentity>,
@@ -181,7 +181,6 @@ impl Hub {
         daemon_jobs: Scheduler<DaemonState>,
         vault: Vault,
         integrations: Arc<x100_integrations::Integrations>,
-        no_sandbox: Option<String>,
         stop: watch::Sender<bool>,
     ) -> Self {
         Self {
@@ -198,12 +197,23 @@ impl Hub {
             daemon_jobs,
             vault,
             integrations,
-            no_sandbox,
+            checking_sandbox: tokio::sync::Mutex::new(()),
             connections: AtomicUsize::new(0),
             stop,
             exe: ExeIdentity::current(),
             upgrading: OnceLock::new(),
         }
+    }
+
+    pub(crate) async fn check_sandbox_again(&self) -> Option<String> {
+        let _checking = self.checking_sandbox.lock().await;
+        self.orch.no_sandbox()?;
+        let backend = crate::contain::backend_again(&self.config).await;
+        if backend.is_ok() {
+            eprintln!("x100d: a sandbox can be made on this machine now");
+        }
+        self.orch.set_backend(backend);
+        self.orch.no_sandbox()
     }
 
     pub(crate) fn track_connection(self: &Arc<Self>) -> ConnGuard {
