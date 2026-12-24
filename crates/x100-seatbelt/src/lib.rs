@@ -10,6 +10,8 @@ use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use kernel::Verdict;
+
 pub const PORT_LIBRARY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/x100-ports.dylib"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,11 +74,19 @@ impl Process {
     }
 
     pub fn is_sandboxed(self) -> bool {
-        kernel::denied(self.pid, self.version, None)
+        kernel::verdict(self.pid, self.version, None) == Verdict::Refused
     }
 
     pub fn may_read(self, file: &File) -> bool {
-        !kernel::denied(self.pid, self.version, Some(&file.name))
+        kernel::verdict(self.pid, self.version, Some(&file.name)) == Verdict::Allowed
+    }
+
+    pub fn is_refused(self, file: &File) -> bool {
+        kernel::verdict(self.pid, self.version, Some(&file.name)) == Verdict::Refused
+    }
+
+    pub fn unique_id(self) -> Option<u64> {
+        unique_id(self.pid)
     }
 
     pub fn name(self) -> Option<String> {

@@ -4001,6 +4001,10 @@ removed, every sandboxed program that may read files looks like a member. This p
 keychain's among them, when a sandbox's folder was removed while its watcher was ending it. So each look at the
 processes ends by checking that the canary and the sandbox's mark are still the same files. If not, the ending fails and
 says so, before anything is signalled. Whatever was paused and not ended is resumed when the ending returns.
+*Measured:* it answers the same for an ended process, for one that has become another program since, and for a name it
+can't resolve, so a refusal alone proves nothing. The canary is asked about first and the mark last: a "may read" for the
+mark then shows that the process was still the one asked about. A paused process is found again by the identity that it
+keeps when it becomes another program.
 
 *Not yet, for when the daemon can choose `Seatbelt`:* its start must call `end_leftovers` on the sandboxes' folder
 before it removes that folder.

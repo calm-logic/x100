@@ -5,6 +5,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{ExitCode, Stdio};
+use std::thread::Scope;
 use std::time::Duration;
 
 use nix::errno::Errno;
@@ -67,12 +68,14 @@ fn confine(p: &Parsed) -> ExitCode {
 }
 
 fn watch(marks: Marks) -> ExitCode {
-    let watched = watch_until_let_go(&marks);
-    let ended = marks.end_all();
-    match watched.and(ended) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => fail(&format!("watch: {e}")),
-    }
+    std::thread::scope(|endings| {
+        let watched = watch_until_let_go(&marks, endings);
+        let ended = marks.end_all();
+        match watched.and(ended) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => fail(&format!("watch: {e}")),
+        }
+    })
 }
 
 fn reading(fd: &impl AsRawFd) -> KEvent {
@@ -97,7 +100,7 @@ fn exiting(pid: i32) -> KEvent {
     )
 }
 
-fn watch_until_let_go(marks: &Marks) -> Result<(), Error> {
+fn watch_until_let_go<'a>(marks: &'a Marks, endings: &'a Scope<'a, '_>) -> Result<(), Error> {
     let watching = |e: Errno| io("watching the sandbox")(e.into());
     let queue = Kqueue::new().map_err(watching)?;
     let gate = marks.gate();
@@ -134,7 +137,7 @@ fn watch_until_let_go(marks: &Marks) -> Result<(), Error> {
                     return Ok(());
                 }
                 for (_, name) in running.extract_if(.., |(pid, _)| *pid == from) {
-                    end(marks, name);
+                    end(marks, endings, name);
                 }
             } else if from == stdin.as_raw_fd() {
                 return Ok(());
@@ -150,7 +153,7 @@ fn watch_until_let_go(marks: &Marks) -> Result<(), Error> {
             if watched && x100_seatbelt::unique_id(pid) == Some(unique) {
                 running.push((pid, name));
             } else {
-                end(marks, name);
+                end(marks, endings, name);
             }
         }
     }
@@ -185,9 +188,8 @@ fn command(line: &str) -> Option<(String, i32, u64)> {
     ))
 }
 
-fn end(marks: &Marks, name: String) {
-    let marks = marks.clone();
-    std::thread::spawn(move || {
+fn end<'a>(marks: &'a Marks, endings: &'a Scope<'a, '_>, name: String) {
+    endings.spawn(move || {
         if let Err(e) = marks.end_command(&name) {
             eprintln!("x100-sandbox: ending what {name} left: {e}");
         }
