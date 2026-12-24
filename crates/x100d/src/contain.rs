@@ -30,7 +30,7 @@ elif [ -x "$helper" ]; then
 fi
 memory() {
   if [ -r /proc/meminfo ]; then
-    awk '/^MemTotal:/ {t = $2 * 1024} /^MemAvailable:/ {a = $2 * 1024} END {if (t) print t, a}' /proc/meminfo
+    awk '/^MemTotal:/ {t = $2 * 1024} /^MemAvailable:/ {a = $2 * 1024} END {if (t) printf "%.0f %.0f\n", t, a}' /proc/meminfo
   elif [ -x "$helper" ]; then
     "$helper" memory
   fi
@@ -335,6 +335,10 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         })
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
 
 #[cfg(test)]
 mod slot_tests {
@@ -732,6 +736,18 @@ mod slot_tests {
 
     #[test]
     fn a_build_waits_in_its_slot_for_the_memory_floor() {
+        waits_for_the_floor(None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_build_waits_for_the_memory_floor_where_awk_is_mawk() {
+        if let Some(mawk) = super::available::installed("mawk") {
+            waits_for_the_floor(Some(&mawk));
+        }
+    }
+
+    fn waits_for_the_floor(awk: Option<&Path>) {
         let groups = Groups::default();
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
@@ -742,7 +758,14 @@ mod slot_tests {
         let (_, total) = x100_sandbox::memory::memory();
         let floor = total - 1024;
         let err = d.join("err");
+        let tools = d.join("tools");
+        std::fs::create_dir(&tools).unwrap();
+        if let Some(awk) = awk {
+            std::os::unix::fs::symlink(awk, tools.join("awk")).unwrap();
+        }
+        let path = std::env::var("PATH").unwrap();
         let child = shim(&at, &at, 1, floor)
+            .env("PATH", format!("{}:{path}", tools.display()))
             .args(["build", "quick"])
             .stdout(Stdio::null())
             .stderr(std::fs::File::create(&err).unwrap())

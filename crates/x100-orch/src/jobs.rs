@@ -85,7 +85,11 @@ pub(crate) fn fired(
         }
         ProjectJob::Routine(ProjectRoutine::Watchdog) => {
             let limits = crate::watchdog::Limits::of(daemon.settings());
-            out.extend(crate::watchdog::tick(state, clock, limits));
+            let found = crate::watchdog::tick(state, clock, limits);
+            if found.is_empty() {
+                out.extend(crate::watchdog::armed(state, clock, limits));
+            }
+            out.extend(found);
         }
         ProjectJob::Routine(ProjectRoutine::Reflect) => {
             let reflection = crate::reflect::scheduled(state, clock, &out);

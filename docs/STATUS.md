@@ -5,12 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
-- **A gateway for paired phones (2026-12-23).** The daemon serves JSON-RPC over WebSocket and TLS to phones with a
-  paired P-256 key, off until `x100 gateway on` (see ARCHITECTURE, "Gateway"). `x100 gateway`, `x100 pair` and
-  `x100 devices` manage it. Checked by `x100d/tests/gateway.rs`, `x100-tui/tests/gateway.rs` and the stored-log
-  fixture `gateway`. The mobile app's own `GatewayClient`, through its Node dialer, paired with a real `x100d`,
-  signed in, listed projects and was refused after revocation, on loopback under Linux. The app itself is in a
-  separate repository. Not checked: a physical phone, a LAN or VPN address, WSL2 port forwarding, and macOS.
+- **A read-only shared folder stays in place under a writable one (2026-12-24, issue 130).** With a folder shared for
+  writing and another two or more levels below it shared read-only, an agent could rename a folder between them and put
+  its own files where the read-only ones belong. Those folders are now mounted on themselves. Checked on Linux by
+  `x100-sandbox/tests/contract.rs` in bubblewrap and in Docker, where the test fails without the fix. Not checked: macOS.
 - **Build slots, the build lock and the memory floor on macOS (2026-12-23, issue 88).** The cargo shim used the
   `flock` program and `/proc/meminfo`, which macOS lacks, so there it took no slot, held no lock and never waited.
   Where `flock` is missing it now uses the sandbox's helper: `x100d-sandbox lock` takes the same `flock(2)` locks and
@@ -18,12 +16,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   A failing slot test kills the process groups it started. Checked on macOS by the seven x100d `contain::slot_tests`,
   each of the four that take a lock or wait for memory failing when its part of the fix is taken out. Not checked
   here: Linux, and the shim inside a Seatbelt sandbox through the daemon.
-- **A browser for agents on macOS (2026-12-23, #57 step 6).** The headless Chromium runs in a second Seatbelt sandbox
-  beside the agent's, where only its own program may run, and Playwright is used as it is. Checked by
-  `x100-sandbox/tests/seatbelt_browser.rs`: fourteen uses of Playwright 1.64.1 and its own test runner with four browsers at once, a program and a library of the agent's that
-  are refused, a file of the agent's home that a page can't read, and the end of the browser with its stand-in and with the
-  sandbox. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set `PLAYWRIGHT_BROWSERS_PATH`
-  to `Sandbox::browsers` when it can, and other browsers.
+- **A browser for agents on macOS (2026-12-23, #57 step 6).** The headless Chromium runs in the agent's own Seatbelt
+  sandbox, and Playwright is used as it is. A small library of x100's (`x100-seatbelt/ports/ports.c`), loaded into the
+  browser, passes Chromium's rendezvous port from parent to child without `launchd`; it replaced a second sandbox with
+  its own line to `launchd`. Checked by `x100-sandbox/tests/seatbelt_browser.rs`: fourteen uses of Playwright 1.64.1 and
+  its own test runner with four browsers at once, the end of the browser with its stand-in and with the sandbox, no
+  reach to `launchd` from a sandbox with a browser, and no reach to another sandbox's rendezvous port. The seatbelt unit
+  test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
+  launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
+  `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+- **A gateway for paired phones (2026-12-23).** The daemon serves JSON-RPC over WebSocket and TLS to phones with a
+  paired P-256 key, off until `x100 gateway on` (see ARCHITECTURE, "Gateway"). `x100 gateway`, `x100 pair` and
+  `x100 devices` manage it. Checked by `x100d/tests/gateway.rs`, `x100-tui/tests/gateway.rs` and the stored-log
+  fixture `gateway`. The mobile app's own `GatewayClient`, through its Node dialer, paired with a real `x100d`,
+  signed in, listed projects and was refused after revocation, on loopback under Linux. The app itself is in a
+  separate repository. Not checked: a physical phone, a LAN or VPN address, WSL2 port forwarding, and macOS.
 - **Claude Code runs on a token its agents never hold (2026-12-23, #57 step 5).** A third kind of account beside a login
   directory and an API key: the builder pastes what `claude setup-token` prints, and the proxy puts it in the agent's
   requests in place of a reference. In a sandbox on macOS it is the only way to run Claude Code on a subscription, since
