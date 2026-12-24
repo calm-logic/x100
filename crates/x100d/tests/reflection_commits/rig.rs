@@ -107,6 +107,7 @@ impl Rig {
         let daemon = DaemonProc::spawn_adding(args(&env), extra);
         let client = env.client().await;
         let project = create_project(&client, &env, name).await;
+        review_every_part(&client, project).await;
         let lead = client.project(project).unwrap().project().unwrap().lead;
         client
             .send_chat(project, "BRIEF", vec![], None)

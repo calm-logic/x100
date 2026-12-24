@@ -1,6 +1,6 @@
 mod common;
 
-use common::{DaemonProc, Env, create_project, until};
+use common::{DaemonProc, Env, create_project, review_every_part, until};
 use x100_core::fold::ProjectState;
 use x100_core::id::TaskId;
 use x100_core::task::{Outcome, TaskState};
@@ -86,6 +86,7 @@ async fn a_done_builder_task_has_its_work_on_main_when_waits_are_answered_inside
     ))));
     let client = env.client().await;
     let project = create_project(&client, &env, "ship").await;
+    review_every_part(&client, project).await;
     client
         .request(x100_proto::SetDaemonSetting {
             setting: x100_core::settings::DaemonSetting::TurnsWithoutProgress(3),
