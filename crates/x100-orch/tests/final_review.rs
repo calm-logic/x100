@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use x100_core::agent::AgentEvent;
+use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ChatItem, Key, ProjectState, RunRecord};
 use x100_core::id::{AgentId, RunId, TaskId};
@@ -644,6 +644,7 @@ async fn a_final_reviewer_that_stays_busy_is_noticed_and_left_to_the_builder() {
     let script: &'static str = Box::leak(script(&[BUSY]).into_boxed_str());
     let mut setup = Setup::new(script);
     setup.settings.stuck_review_after = limit;
+    setup.settings.stall_timeout = 24 * limit;
     let w = World::new(setup).await;
     w.send("Make both halves").await;
     w.until("the builder's task is open", |s| whole(s).is_some())
@@ -652,17 +653,22 @@ async fn a_final_reviewer_that_stays_busy_is_noticed_and_left_to_the_builder() {
     w.until("the final review runs", |s| s.in_final_review(task))
         .await;
     let run = finals(&w.state(), task)[0].run.id;
-    let opened = finals(&w.state(), task)[0].opened;
     w.until("the reviewer is at work", |s| reviewer_works(s, run))
         .await;
+    let s = w.state();
+    let started = s
+        .live_lease_of(run)
+        .and_then(|l| s.lease(l))
+        .and_then(|l| l.turn_started)
+        .expect("reviewer turn started");
 
-    w.clock_to(opened + limit - minute).await;
+    w.clock_to(started + limit - minute).await;
     assert!(
         w.state().cannot_see_on(task).is_none(),
         "not noticed before stuck_review_after"
     );
 
-    w.clock_to(opened + limit).await;
+    w.clock_to(started + limit).await;
     w.until("the stalled final review waits on the builder", |s| {
         s.cannot_see_on(task).is_some()
     })
@@ -787,5 +793,134 @@ async fn a_final_reviewer_that_posts_its_first_half_and_stops_resets_the_silent_
         s.task(task).unwrap().verdict_by,
         Some(Party::Agent(runs[0].run.agent))
     );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_reviewer_waiting_for_room_is_not_marked_stalled() {
+    const ACCEPT_AFTER_RESET: Final = (
+        r#", input_contains = "What you had been given waits for you again""#,
+        ACCEPT.1,
+    );
+    const HIT_LIMIT_ONCE: Final = (
+        "",
+        r#"steps = [{ fail = "usage_limit", detail = "You've hit your usage limit · try again in 4 hours" }]"#,
+    );
+    let limit = std::time::Duration::from_secs(3600);
+    const LEAD_HEARS_THE_VERDICT_AFRESH: &str = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Make " }
+steps = [{ text = "The whole is ready." }]
+"#;
+    let script = script(&[ACCEPT_AFTER_RESET, HIT_LIMIT_ONCE]);
+    let (top, turns) = script.split_once("[[turn]]").unwrap();
+    let script: &'static str = Box::leak(
+        format!("{top}{LEAD_HEARS_THE_VERDICT_AFRESH}\n[[turn]]{turns}").into_boxed_str(),
+    );
+    let mut setup = Setup::new(script);
+    setup.logins = &[(0, "/home/builder/.claude")];
+    setup.settings.stuck_review_after = limit;
+    let w = World::new(setup).await;
+    w.send("Make both halves").await;
+    w.until("the builder's task is open", |s| whole(s).is_some())
+        .await;
+    let task = whole(&w.state()).unwrap();
+    w.until("the final review runs", |s| s.in_final_review(task))
+        .await;
+    let reviewer = finals(&w.state(), task)[0].run.agent;
+    w.until("the final reviewer waits for the usage limit reset", |s| {
+        s.agent(reviewer)
+            .is_some_and(|a| matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
+    })
+    .await;
+    let waited = w.clock.now();
+
+    w.clock_to(waited + 2 * limit).await;
+    w.settle().await;
+    assert!(
+        w.state().cannot_see_on(task).is_none(),
+        "waiting for room past stuck_review_after does not raise a stalled-review card"
+    );
+
+    w.clock_to(waited + 4 * limit + std::time::Duration::from_secs(1))
+        .await;
+    let s = done(&w, task).await;
+    assert_eq!(
+        s.task(task).unwrap().verdict_by,
+        Some(Party::Agent(reviewer)),
+        "after the reset the final reviewer runs and accepts"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paused_project_does_not_count_pause_time_against_a_final_review() {
+    let limit = std::time::Duration::from_secs(3600);
+    let minute = std::time::Duration::from_secs(60);
+    let script: &'static str = Box::leak(script(&[BUSY]).into_boxed_str());
+    let mut setup = Setup::new(script);
+    setup.settings.stuck_review_after = limit;
+    setup.settings.stall_timeout = 24 * limit;
+    let w = World::new(setup).await;
+    w.send("Make both halves").await;
+    w.until("the builder's task is open", |s| whole(s).is_some())
+        .await;
+    let task = whole(&w.state()).unwrap();
+    w.until("the final review runs", |s| s.in_final_review(task))
+        .await;
+    let run = finals(&w.state(), task)[0].run.id;
+    w.until("the reviewer is at work", |s| reviewer_works(s, run))
+        .await;
+    let s = w.state();
+    let started = s
+        .live_lease_of(run)
+        .and_then(|l| s.lease(l))
+        .and_then(|l| l.turn_started)
+        .expect("reviewer turn started");
+
+    w.clock_to(started + limit / 2).await;
+    w.orch.pause(w.project).await.expect("pause project");
+
+    w.clock_to(started + 8 * limit).await;
+    assert!(
+        w.state().cannot_see_on(task).is_none(),
+        "no card while paused"
+    );
+
+    w.orch.resume(w.project).await.expect("resume project");
+    let resumed = w.state().resumed_at().expect("resume timestamp recorded");
+    assert_eq!(
+        w.state().leases_of_run(run).count(),
+        1,
+        "same live lease spans the pause"
+    );
+    w.clock_to(resumed + minute).await;
+    assert!(
+        w.state().cannot_see_on(task).is_none(),
+        "pause time does not trigger a card at resume"
+    );
+
+    w.clock_to(resumed + limit - minute).await;
+    assert!(
+        w.state().cannot_see_on(task).is_none(),
+        "still within stuck_review_after since resume"
+    );
+    w.clock_to(resumed + limit).await;
+    w.until("the stalled final review is noticed after resume", |s| {
+        s.cannot_see_on(task).is_some()
+    })
+    .await;
+
+    w.orch
+        .review(w.project, task, x100_orch::BuilderVerdict::Approve)
+        .await
+        .expect("the builder decides");
+    w.until("the whole is done", |s| {
+        s.task(task)
+            .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    w.until("the busy reviewer stops", |s| !reviewer_works(s, run))
+        .await;
     w.finish().await;
 }

@@ -24,6 +24,10 @@ impl ProjectState {
         self.paused_since().is_some()
     }
 
+    pub fn resumed_at(&self) -> Option<Timestamp> {
+        self.project.as_ref()?.resumed
+    }
+
     pub fn stops(&self) -> &BTreeMap<StopTarget, StopRecord> {
         &self.stops
     }
@@ -60,6 +64,7 @@ impl ProjectState {
     pub(super) fn resumed(&mut self, s: Stamp, ch: &mut Ch) -> Result<(), Fail> {
         let project = self.project_mut()?;
         let since = project.paused.take().ok_or((None, Corrupt::NotPaused))?;
+        project.resumed = Some(s.at);
         let mut moved = Vec::new();
         for j in self.jobs.values_mut() {
             let JobState::Scheduled { due, every } = j.state else {

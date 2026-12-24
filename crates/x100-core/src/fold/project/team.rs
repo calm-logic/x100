@@ -179,6 +179,7 @@ impl ProjectState {
                 started: s.at,
                 ended: None,
                 turns: 0,
+                turn_started: None,
                 context: None,
                 spent: Spent::default(),
                 background: false,
@@ -439,6 +440,7 @@ impl ProjectState {
             LeaseEvent::TurnStarted { .. } => {
                 rec.background = false;
                 rec.turns += 1;
+                rec.turn_started = Some(at);
                 rec.task = run::acts_for(rec.run.task, current);
                 turn_on = rec.task;
             }

@@ -164,7 +164,19 @@ fn final_review_deadlines(
         }
         let Some(run) = state
             .open_review_of(t.task.id)
-            .filter(|r| r.cannot_see.is_none())
+            .filter(|r| r.cannot_see.is_none() && state.stop_holding(r.run.agent).is_none())
+        else {
+            continue;
+        };
+        let Some(lease) = state
+            .live_lease_of(run.run.id)
+            .and_then(|id| state.lease(id))
+        else {
+            continue;
+        };
+        let Some(started) = lease
+            .turn_started
+            .or_else(|| (lease.turns > 0).then_some(lease.started))
         else {
             continue;
         };
@@ -177,11 +189,16 @@ fn final_review_deadlines(
                     .is_some_and(|c| c.by == Party::Agent(run.run.agent))
             })
             .map(|e| e.at);
-        let since = [Some(run.opened), run.looked_again, commented]
-            .into_iter()
-            .flatten()
-            .max()
-            .unwrap_or(run.opened);
+        let since = [
+            Some(started),
+            run.looked_again,
+            commented,
+            state.resumed_at(),
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .unwrap_or(started);
         out.push((run.run.agent, run.run.id, since + limits.review));
     }
     out
@@ -822,6 +839,97 @@ mod tests {
         assert_eq!(
             b.state().retires_at(docs, 1000 * HOUR, 2),
             Some(quiet + 1000 * HOUR)
+        );
+    }
+
+    #[test]
+    fn a_final_reviewer_without_a_live_turn_is_never_marked_stalled() {
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let task = b.open_delegated(
+            x100_core::party::Party::Builder,
+            f.lead,
+            "Whole",
+            "Ship it.",
+            x100_core::effort::Effort::Low,
+        );
+        let live = b
+            .state()
+            .live_leases()
+            .find(|d| d.run.agent == f.lead)
+            .map(|d| d.lease);
+        let lead_lease = live.unwrap_or_else(|| {
+            b.grant_lease(
+                f.lead,
+                x100_core::testing::sonnet(),
+                x100_core::effort::Effort::Low,
+                x100_core::run::LeaseStart::Wake,
+            )
+        });
+        b.report(lead_lease, task, "Done.");
+        let reviewer = loose(&mut b, f.lead);
+        let run_id = b.id(x100_core::id::RunId::new);
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::RunOpened(x100_core::run::Run {
+                id: run_id,
+                agent: reviewer,
+                purpose: x100_core::run::RunPurpose::Review,
+                task: Some(task),
+                parent: None,
+                continues: None,
+            }),
+        );
+        let item = b.deliver(reviewer, x100_core::inbox::InboxItem::Report { task });
+        waits(
+            &mut b,
+            reviewer,
+            vec![Incompatible::MachineFull {
+                machine: MachineId::from_u128(1),
+            }],
+        );
+        let live = Limits {
+            review: HOUR,
+            ..limits()
+        };
+        assert!(
+            sweep(b.state(), b.now() + 10 * HOUR, live)
+                .stalled_finals
+                .is_empty(),
+            "a final reviewer with no live lease is not marked stalled"
+        );
+        let lease = b.grant_in(
+            run_id,
+            x100_core::testing::grant(
+                x100_core::testing::sonnet(),
+                x100_core::effort::Effort::Low,
+                x100_core::run::LeaseStart::NewTask { task },
+            ),
+        );
+        assert!(
+            sweep(b.state(), b.now() + 10 * HOUR, live)
+                .stalled_finals
+                .is_empty(),
+            "a final reviewer whose lease has not started a turn is not marked stalled"
+        );
+        b.advance(MINUTE);
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::Lease {
+                lease,
+                event: x100_core::run::LeaseEvent::TurnStarted { given: vec![item] },
+            },
+        );
+        let started = b.now();
+        assert_eq!(b.state().lease(lease).unwrap().turn_started, Some(started));
+        assert!(
+            sweep(b.state(), started + HOUR - MINUTE, live)
+                .stalled_finals
+                .is_empty()
+        );
+        assert_eq!(
+            sweep(b.state(), started + HOUR, live).stalled_finals,
+            vec![(reviewer, run_id)]
         );
     }
 }

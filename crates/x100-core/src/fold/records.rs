@@ -118,6 +118,8 @@ pub struct LeaseRecord {
     pub started: Timestamp,
     pub ended: Option<Timestamp>,
     pub turns: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_started: Option<Timestamp>,
     pub context: Option<ContextFill>,
     pub spent: Spent,
     pub task: Option<TaskId>,
