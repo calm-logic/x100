@@ -226,7 +226,10 @@ impl Marks {
 
 impl Search {
     fn is_member(&self, process: Process) -> bool {
-        process.is_refused(&self.canary) && process.is_sandboxed() && process.may_read(&self.mark)
+        process.is_refused(&self.canary)
+            && process.is_sandboxed()
+            && process.may_read(&self.mark)
+            && process.is_refused(&self.canary)
     }
 
     fn could_tell(&self) -> Result<(), Error> {
@@ -310,6 +313,8 @@ fn names(members: &[Process]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
     use super::*;
 
     fn found(vanished: &[i32], others: &[i32]) -> Found {
@@ -410,11 +415,14 @@ mod tests {
     #[test]
     fn a_paused_process_that_became_another_program_goes_on() {
         let mut child = std::process::Command::new("/bin/sh")
-            .args(["-c", "read go; exec /bin/sleep 60"])
+            .args(["-c", "echo up; read go; exec /bin/sleep 60"])
             .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         let mut go = child.stdin.take().unwrap();
+        let mut up = [0u8; 3];
+        child.stdout.take().unwrap().read_exact(&mut up).unwrap();
         let reader = Reader(child);
         let pid = reader.0.id().cast_signed();
         let before = Process::now(pid).unwrap();
