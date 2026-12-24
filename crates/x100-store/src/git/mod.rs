@@ -8,9 +8,10 @@ mod snapshot;
 mod stage;
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -470,10 +471,79 @@ pub(crate) const LEFT_OUT: &[&str] = &[
     "**/.claude/routines/.state/**",
 ];
 
+const UNBORN_NESTED: &str = "does not have a commit checked out";
+
 fn add_all(dir: &Path, env: &[(&str, &OsStr)]) -> Result<()> {
-    let mut args = vec!["add".to_owned(), "-A".into(), "--".into(), ".".into()];
-    args.extend(LEFT_OUT.iter().map(|p| format!(":(exclude,glob){p}")));
+    match add_all_excluding(dir, env, &[]) {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            let empty = unborn_nested(dir, env, &err)?;
+            if empty.is_empty() {
+                return Err(err);
+            }
+            add_all_excluding(dir, env, &empty)
+        }
+    }
+}
+
+fn add_all_excluding(dir: &Path, env: &[(&str, &OsStr)], exclude: &[Vec<u8>]) -> Result<()> {
+    let mut args: Vec<OsString> = vec!["add".into(), "-A".into(), "--".into(), ".".into()];
+    args.extend(
+        LEFT_OUT
+            .iter()
+            .map(|p| OsString::from(format!(":(exclude,glob){p}"))),
+    );
+    for path in exclude {
+        let mut spec = b":(exclude,literal)".to_vec();
+        spec.extend(path);
+        args.push(OsStr::from_bytes(&spec).to_owned());
+    }
     run(dir, &args, env).map(drop)
+}
+
+fn unborn_nested(dir: &Path, env: &[(&str, &OsStr)], err: &Error) -> Result<Vec<Vec<u8>>> {
+    if !matches!(err, Error::Git { said, .. } if said.contains(UNBORN_NESTED)) {
+        return Ok(Vec::new());
+    }
+    let mut args: Vec<OsString> = vec![
+        "ls-files".into(),
+        "--others".into(),
+        "--exclude-standard".into(),
+        "-z".into(),
+        "--".into(),
+        ".".into(),
+    ];
+    args.extend(
+        LEFT_OUT
+            .iter()
+            .map(|p| OsString::from(format!(":(exclude,glob){p}"))),
+    );
+    let listed = run(dir, &args, env)?.stdout;
+    let mut empty = Vec::new();
+    for entry in listed.split(|b| *b == 0) {
+        let Some(path) = entry.strip_suffix(b"/") else {
+            continue;
+        };
+        if path.is_empty() {
+            continue;
+        }
+        let mut spec = b":(literal)".to_vec();
+        spec.extend(path);
+        let check = run_raw(
+            dir,
+            [
+                OsStr::new("add"),
+                OsStr::new("-n"),
+                OsStr::new("--"),
+                OsStr::from_bytes(&spec),
+            ],
+            env,
+        )?;
+        if !check.status.success() && said(&check).contains(UNBORN_NESTED) {
+            empty.push(path.to_vec());
+        }
+    }
+    Ok(empty)
 }
 
 fn unmerged(dir: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<String>> {

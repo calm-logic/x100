@@ -4282,6 +4282,9 @@ that run reads the nested repository's own configuration, which the agent writes
 own git, outside the sandbox. No flag stops it for `git add`. So the daemon stages in an index of its own under
 `.x100/index`, which no sandbox shows, and takes nested repositories out of it first. Git then adds each again at its
 current commit without running anything in it (`Git::stage`, `a_nested_repository_runs_nothing_outside_the_sandbox`). A
+nested repository with no commit checked out (for instance after `git init`) cannot be added by `git add -A`, so
+`add_all` leaves it out of staging with a literal exclude pathspec while still staging the rest of the worktree and
+running nothing inside any nested repository (`a_nested_repository_with_no_commit_is_left_out_of_staging`). A
 submodule that is not checked out keeps its entry. For a commit the daemon holds the worktree's `index.lock` from before
 it stages until its index has replaced the worktree's. It reads the files of a conflict from the index, not with
 `git diff`. This covers x100's own git only. The builder's plain `git status` in an agent's worktree still runs what a
