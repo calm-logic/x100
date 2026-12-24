@@ -21,6 +21,10 @@ fn main() -> ExitCode {
         println!("{}", x100_proto::BUILD);
         return ExitCode::SUCCESS;
     }
+    if let Err(e) = x100d::keep_open_files_from_children() {
+        eprintln!("x100d: could not keep the files it was started with from its agents: {e}");
+        return ExitCode::FAILURE;
+    }
     if args.first().is_some_and(|a| a == "relay") {
         args.remove(0);
         return relay(args);
