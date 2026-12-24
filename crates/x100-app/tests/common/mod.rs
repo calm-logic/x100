@@ -17,7 +17,7 @@ pub mod program;
 #[path = "../../../x100d/tests/common/commit.rs"]
 mod commit;
 #[allow(unused_imports)]
-pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, git, seed_request};
+pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, git, review_every_part, seed_request};
 #[path = "../../../x100d/tests/common/dump.rs"]
 mod dump;
 #[allow(unused_imports)]
@@ -34,8 +34,8 @@ mod until;
 pub use until::{HUNG, until, until_while, working};
 
 use gpui::{
-    Bounds, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, TestAppContext,
-    VisualTestContext, WindowHandle,
+    Bounds, InputEvent, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton,
+    MouseDownEvent, MouseUpEvent, Pixels, Point, TestAppContext, VisualTestContext, WindowHandle,
 };
 use x100_app::shell::Shell;
 use x100_client::{Client, Options};
@@ -732,8 +732,18 @@ pub fn new_from_picker(vcx: &mut VisualTestContext, name: &str) {
     click(vcx, "project-source-New project");
     vcx.simulate_input(name);
     vcx.simulate_keystrokes("enter");
-    pump_until(vcx, "the new project opens", |vcx| {
-        bounds(vcx, "composer-input").is_some()
+    pump_until(vcx, "the new project is loaded and open", |vcx| {
+        if bounds(vcx, "project-picker").is_some() || bounds(vcx, "composer-input").is_none() {
+            return false;
+        }
+        vcx.update(|window, cx| {
+            let shell = window.root::<Shell>().flatten()?;
+            let session = shell.read(cx).session().read(cx);
+            let project = session.selected()?;
+            session.project(project, |state, daemon| {
+                daemon.project(project).is_some() && state.project().is_some()
+            })
+        }) == Some(true)
     });
 }
 
@@ -852,8 +862,30 @@ pub fn click(vcx: &mut VisualTestContext, selector: &'static str) {
         pump(vcx);
     }
     let b = drawn(vcx);
-    vcx.simulate_click(b.center(), Modifiers::none());
+    click_at(vcx, b.center());
     pump(vcx);
+}
+
+pub fn click_at(vcx: &mut VisualTestContext, position: Point<Pixels>) {
+    let (button, modifiers) = (MouseButton::Left, Modifiers::none());
+    let down = MouseDownEvent {
+        position,
+        modifiers,
+        button,
+        click_count: 1,
+        first_mouse: false,
+    };
+    let up = MouseUpEvent {
+        position,
+        modifiers,
+        button,
+        click_count: 1,
+    };
+    vcx.update(|window, cx| {
+        window.dispatch_event(down.to_platform_input(), cx);
+        window.dispatch_event(up.to_platform_input(), cx);
+    });
+    vcx.run_until_parked();
 }
 
 const WINDOW_HEIGHT: Pixels = gpui::px(900.);

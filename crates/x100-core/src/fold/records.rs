@@ -84,6 +84,8 @@ pub struct RunRecord {
     pub generations: u32,
     pub checkpoint: Option<CommitId>,
     pub cannot_see: Option<CannotSee>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looked_again: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,9 +118,13 @@ pub struct LeaseRecord {
     pub started: Timestamp,
     pub ended: Option<Timestamp>,
     pub turns: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_started: Option<Timestamp>,
     pub context: Option<ContextFill>,
     pub spent: Spent,
     pub task: Option<TaskId>,
+    #[serde(default)]
+    pub background: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

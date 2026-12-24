@@ -14,7 +14,10 @@ use x100_core::run::{
 use x100_core::task::TaskState;
 use x100_core::tool::{TaskOp, ToolCall};
 
-fn turns(word: &str, work: &str) -> String {
+const NEEDS_MORE: &str = r#"  { call = { task = { update = { task = "{{input:Task}}", progress = { note = "EFFORT-MORE: this needs more.", done = 30 }, effort = "max" } } } },"#;
+const BACKGROUND: &str = "  { background = true },";
+
+fn turns(word: &str, work: &str, last_of_all: &str) -> String {
     format!(
         r#"{set_up}
 [[turn]]
@@ -22,6 +25,7 @@ when = {{ input_contains = "HAND OFF" }}
 repeat = true
 steps = [
   {{ call = {{ task = {{ update = {{ task = "{{{{input:Task}}}}", progress = {{ note = "{word}-HANDOFF-NOTE: the work is half done; next, finish it.", done = 60 }} }} }} }} }},
+{last_of_all}
 ]
 
 [[turn]]
@@ -52,7 +56,17 @@ async fn planned(
     reason: PlannedReason,
     change: Option<fn(&Rig) -> Change<'_>>,
 ) -> (Rig, TaskId, x100_core::fold::LeaseRecord) {
-    let rig = Rig::start(&word.to_lowercase(), &turns(word, work)).await;
+    planned_ending(word, work, reason, change, "").await
+}
+
+async fn planned_ending(
+    word: &str,
+    work: &str,
+    reason: PlannedReason,
+    change: Option<fn(&Rig) -> Change<'_>>,
+    last_of_all: &str,
+) -> (Rig, TaskId, x100_core::fold::LeaseRecord) {
+    let rig = Rig::start(&word.to_lowercase(), &turns(word, work, last_of_all)).await;
     rig.client
         .change_setting(rig.project, SettingChange::Effort(EffortRange::FULL))
         .await
@@ -144,8 +158,7 @@ async fn planned(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connection_below_its_tasks_new_effort_hands_off() {
-    let work = r#"  { call = { task = { update = { task = "{{input:Task}}", progress = { note = "EFFORT-MORE: this needs more.", done = 30 }, effort = "max" } } } },"#;
-    let (rig, task, new) = planned("EFFORT", work, PlannedReason::EffortChanged, None).await;
+    let (rig, task, new) = planned("EFFORT", NEEDS_MORE, PlannedReason::EffortChanged, None).await;
     let needs = rig
         .state()
         .task(task)
@@ -155,6 +168,14 @@ async fn a_connection_below_its_tasks_new_effort_hands_off() {
         .unwrap()
         .effort;
     assert_eq!(needs, Effort::Max);
+    assert_eq!(new.grant.effort, Effort::Max);
+    rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_last_turn_that_leaves_work_in_the_background_still_hands_off() {
+    let reason = PlannedReason::EffortChanged;
+    let (rig, _, new) = planned_ending("EFFORT", NEEDS_MORE, reason, None, BACKGROUND).await;
     assert_eq!(new.grant.effort, Effort::Max);
     rig.finish().await;
 }

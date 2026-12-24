@@ -597,7 +597,8 @@ nobody again.
 Scheduling. The job is `Schedule::Once`, due when the next piece of work would become stuck or be told again,
 and no sooner. `ctx::Writer::append` re-arms it after every append (`watchdog::armed`): it keeps a job due no
 later than that time, and otherwise cancels and schedules one; it cancels every one in a paused project or where
-nothing could become stuck, so a project at rest has none. The tick (`watchdog::tick`) tells, and
+nothing could become stuck, so a project at rest has none. A tick that
+finds nothing appends nothing, so `jobs::fired` re-arms it for the next deadline. The tick (`watchdog::tick`) tells, and
 schedules the next. When a project attaches, the loop arms it too, with the settings in force, for a daemon that
 stopped between an append and its arming. A paused project's jobs do not fire, and a tick that finds the project
 paused does nothing. The thresholds and the window are daemon settings, changed as any other is. The nudge is a
@@ -693,7 +694,7 @@ it, which gives structured events as well as the terminal. The daemon keeps a te
 since the program asks its terminal questions and expects answers whether or not anyone is watching.
 `docs/HARNESSES.md` records how each program is driven.
 
-*On macOS a Claude terminal connection uses a token from the vault, not the local login: see
+*Claude Code in a terminal can also run on a token from the vault, and on macOS in a sandbox it must: see
 [Seatbelt on macOS](#seatbelt-on-macos), point 4 (decided, owner, 2026-12-20).*
 
 **decided (owner, 2026-11-12)** A harness on a local login reads its own login, and rewrites it when the token
@@ -1346,8 +1347,15 @@ commit, and if the log refuses that commit the project's loop stops:
   gives back what it held, so its agent is woken by that. An agent whose `start_process` processes a graceful
   shutdown or the next start's recovery ended is also given a `TurnFailed` item with `Failure::DaemonRestarted`
   and nothing to redo (`recover::told_of_the_restart`), which wakes it and ends its wait in the same commit, and
-  none while one is still waiting in its inbox. An agent with nothing running sleeps through the restart. No
-  stored shape is new.
+  none while one is still waiting in its inbox. The same item goes to an agent whose turn had work running in the
+  background, or a `ScheduleWakeup` pending, when the daemon stopped (#6). The harness says so when it holds a turn open
+  for it (`ConnectionOutput::BackgroundWork`), and the log keeps it as `LeaseEvent::BackgroundWork`, which marks the
+  lease (`LeaseRecord::background`). The end of that turn, or the start of another, takes the mark away, and a turn
+  that was interrupted keeps it. A turn that goes on after its work has ended is marked until it ends, so a restart in
+  between tells its agent too; that turn is done again anyway. A lease takes the report in every live state, the last
+  turn before a handoff included. One that failed or was stopped for another reason is not told of. An agent with
+  nothing running sleeps through the restart. Older logs read as no such work. Tested by `x100-orch`'s `tests/waits.rs`
+  and `x100d`'s `tests/background.rs`, whose log is the stored-log fixture.
 
 A graceful shutdown ends its leases by the same rule. Rewinding applies only across a restart: a start that
 fails while the daemon runs, accepted or not, counts toward the three failures below. The dispatch model
@@ -1595,6 +1603,23 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   `discard` it comes at once, in the verdict's own commit. Its text is read from the item, so a later report on the
   task does not change what it says. **proposed (K5d)** A merge that fails sends the task back to its author with no
   `Reviewed`, and the next report opens a new Review run.
+- **What agents review.** **decided (owner, 2026-12-22, #94)** `Settings::review.agents` (`AgentsReview`, set with
+  `SettingChange::AgentsReview`, MCP `{"agents_review": "finished_work"}`) is `FinishedWork` in
+  a new project (**decided (owner, 2026-12-24, #132)**, `x100d/src/defaults.rs`), stored with the project when it is
+  made. Settings stored without a choice read as `EveryPart`, so a project from before keeps it. With `FinishedWork`:
+  - A completed report on a task whose top task is the builder's (`ProjectState::lands_without_a_review_of_its_own`) is
+    accepted by the daemon in the commit that records it, as the lead's own report on a builder's task is, and lands
+    through the project's check and the builder's review before merge as any accepted work does. The delegator gets
+    `InboxItem::Landed { task }` with the merge. A merge that fails sends the task back as before.
+  - A failed report, and a task under no task of the builder's, still get a Review run.
+  - The final review comes after one part, not two, since nobody has reviewed it, and there is one, not two. Its guide
+    says it is the only review and asks for an attempt to break the work (`pack/guide.rs` `ONLY_REVIEW`, `BREAK`). The
+    report after it is accepted as it arrives, so the lead is told to have each fault repeated before and after its
+    repair, and to name what is left.
+  - Agents are told the rule in force: `pack/guide.rs` takes the setting for the lead's, the worker's and the
+    reviewer's guide. Switching back from `FinishedWork` to `EveryPart` while a task is in flight leaves a single
+    already-landed part without a final review unless a second part lands, because `EveryPart` asks for two parts
+    before a final review.
 - **Who reviews.** The fold refuses a Review run whose agent is the task's assignee or delegator at any step of its
   chain, or whose task is not waiting for review (`Corrupt::NotAReviewer`, `run::may_review`). The model in
   `x100-core/src/verify/takeover.rs` checks "a task is reviewed only by a Review run whose agent is not its author's",
@@ -1674,10 +1699,17 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   - The report is kept from the builder's chat until the task is done (`ProjectState::is_held_back`), since it says
     the work is done before anyone independent agrees. A report that was sent back stays hidden.
   - The reviewer's checkout is the reported commit with main merged in, so it holds every part that landed.
-  - At most two reports on a task get a final review. A report after the second is accepted as it arrives, so a
-    disagreement cannot hold the work back for ever.
+  - At most two builder-bound reports on a task get a final review (reports by an earlier handed-on assignee do not
+    count toward the limit). A report after the second is accepted as it arrives, so a disagreement cannot hold the
+    work back for ever.
+  - Posting the first-half comment counts as progress and resets the reviewer's silent-turn count, so a reviewer that
+    stops after its first half is nudged for the second half instead of being replaced as silent.
   - A run that keeps stopping with no verdict is replaced once, as for any report. When no further review is left,
-    `turns::close` writes `RunEvent::CannotSee` for it, so the builder gets the usual card and decides.
+    `turns::close` writes `RunEvent::CannotSee` for it, so the builder gets the usual card and decides. A final
+    reviewer that stays busy past `stuck_review_after` without giving a verdict (measured from the latest of when its
+    live connection began a turn, its last comment, the builder's `look_again`, or the project's last resume, leaving
+    out reviewers with no live turn such as those waiting for room or a usage reset) is also noticed by the watchdog,
+    which writes `RunEvent::CannotSee` so the builder gets the card and can inspect or decide.
   - The builder can decide at any time with `tasks.review`, which closes the run and stops the reviewer.
 
 **decided (owner, 2026-12-01)** Accepting a task lands the assignee's branch for it on main as one squash
@@ -2260,7 +2292,8 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   folders first, with `cut` when there are more. `.git`, and `.x100` in the top folder, are left out. Entries
   `credential_file` matches are left out and counted in `withheld`.
 - **History (`x100d/src/methods/history.rs`, `x100-store/src/git/history.rs`).** `git.history { project, head, skip }`
-  returns 50 commits and the head they were read from. Later pages send that head back, so main moving does not
+  returns up to 50 commits and the head they were read from. Git orders commits by committer date, newest first,
+  with every child before its parents (`--date-order`). Later pages send that head back, so main moving does not
   shift them. `git.commit { project, commit, page }` returns one commit, its message and a page of its diff against
   its first parent, or against the empty tree for a first commit. A commit is accepted only as a full lowercase
   object id. A branch, tag, short id or expression is `Rejected` before git sees it. `git.history` starts only at
@@ -2897,12 +2930,17 @@ daemon again.
   five minutes); the command line asks yes or no on a terminal and refuses without one. The protocol itself takes
   it from the builder as any setting.
 - **When it runs.** The fold records the newest commit x100 merged into main (every `TaskEvent::Merged`, since
-  every accepted task lands on main whoever accepted it) as `AfterMergeRecord::merged`. The project's loop looks on each merge, each run's end, each
+  every accepted task lands on main whoever accepted it) as `AfterMergeRecord::merged`. Commits that reach main
+  outside x100 (for instance pushed or pulled from another machine) are not picked up automatically; the wording
+  says so plainly, and `projects.run_after_merge` (MCP `run_after_merge`, `x100 after-merge run`) runs the command
+  on main's `HEAD` whenever needed. The project's loop looks on each merge, each run's end, each
   change to the setting and when its `ProjectRoutine::AfterMerge` job fires: when main is owed a run (its newest
-  merge is not the commit of the run under way or of the last that ended other than lost) and has been quiet for
+  recorded merge is neither the commit of the run under way or of the last that ended other than lost, nor an
+  ancestor of that covered commit) and has been quiet for
   `quiet_for` since that merge, it appends `AfterMergeStarted` and starts it; before then it schedules the job for
   that moment. So merges while one runs, or within `quiet_for` of each other, are covered by one run of the
-  newest, and one run is under way at a time; the fold refuses a second start while one runs. Merges are never
+  newest, an older recorded merge never replaces a newer covered commit, and one run is under way at a time; the
+  fold refuses a second start while one runs. Merges are never
   held or slowed by it: the loop reads what the merge appended. The builder's `projects.run_after_merge` (MCP
   `run_after_merge`, `x100 after-merge run`) starts one now on the code folder's `HEAD`, refused while one runs.
 - **What it is given.** `X100_COMMIT` (the main it runs for) and `X100_PROJECT`; on the host also
@@ -3508,6 +3546,11 @@ passed over with the reason and no connection starts. The daemon setting `run_wi
 marked unsafe in Settings and asked for before it turns on, lets connections run uncontained as the builder.
 Sandboxes end with the daemon.
 
+**As built (2026-12-24, #141).** A file that is open in a process is open in what it starts, whatever a sandbox shows
+of the disk. So `x100d`'s first step at start is to mark every file it was started with, other than its standard input,
+output and error, to close in the programs it starts (`inherited.rs`). It closes none of them itself. If it cannot,
+it does not start. `x100d --test inherited_files` starts a daemon with files open and has an agent try them.
+
 **As built (2026-11-28).** No sandbox shows the daemon's socket or its data directory, so nothing run inside can
 speak the daemon's protocol: the builder's own tools are kept from agents by the tool catalogue, and this is the
 other half. A sandbox's own directory is under the data directory's `sb`, and the proxy's public certificate
@@ -3646,6 +3689,8 @@ profile took about 16 ms in the first trial.
 - Listening on, and connecting to, a Unix socket in those writable paths, which the contract's
   `host_reaches_a_socket_inside` needs. Point 5 still decides every other Unix socket.
 - Denying every hidden path, after all of that.
+- Denying `file-write-unlink` on a writable folder that holds a read-only or hidden path, and on each folder between
+  them, after the allows, so that it cannot be renamed or removed. See the write list below.
 
 A path shown from another place (`Source::Host`) is refused with an error that says Seatbelt cannot move a path, and so
 are the network and the host's addresses until step 2. So the orchestration folder, skill assets and a login file,
@@ -3705,9 +3750,22 @@ The rest wait for their step:
   - Never `config`, `config.worktree`, `commondir`, `gitdir`, `hooks/`, `info/` or `objects/info/alternates`, and no
     new name.
   - The worktree's `.git` is read-only, so it cannot be rewritten, removed or renamed (the PC's point 2).
+  - A writable folder that holds a read-only path, such as `objects` around `objects/info` and `refs` around
+    `refs/remotes` and `refs/x100`, cannot be renamed or removed, in both the common and the admin directory. Rules
+    match names, not files, and Seatbelt allows a rename by the rules of both names. So `objects` renamed to
+    `sequencer` left `objects/info` behind its deny, `sequencer/info/alternates` could be written, and renaming it
+    back made the daemon's Git read objects from any path the agent named (security review B, 2026-12-23). The profile
+    denies `file-write-unlink` on the folder's own name and on each folder between it and the read-only path. The
+    worktree holds the read-only `.git` and could be renamed into the writable home the same way, so the same rule
+    covers it. Writing, renaming and removing inside such a folder still works, such as a new pack and a ref's lock.
+    The rule comes from what is shown, whatever it is. So a folder a project shares to be read, inside one it shares to
+    be written, can't be swapped for another by moving the folders between them. On Linux each path of the Git store is
+    a mount of its own, and the PC saw every such rename answer `EBUSY`, in bubblewrap and in Docker (2026-12-24).
   - The repository's objects are read-only, and nothing else of the repository's Git directory is shown.
-- *How rules combine.* Measured: the last matching rule wins. So the profile emits one rule per path, from the
-  shallowest to the deepest, as a later, deeper mount wins on Linux. A path that does not exist yet resolves through
+- *How rules combine.* Measured: among rules for the same operation the last matching one wins. So the profile emits
+  one rule per path, from the shallowest to the deepest, as a later, deeper mount wins on Linux. A rule that names one
+  operation, such as `file-read-data`, beats a rule for the whole family, `file-read*`, wherever the two stand and
+  whichever of them denies (2026-12-24). So what a later rule must be able to undo is written with `*`. A path that does not exist yet resolves through
   its nearest existing parent. `Mount::named` and `Mount::prefix` express "this name may be written". Only `Seatbelt`
   takes them, and bubblewrap and containers refuse them.
 - *Also built:*
@@ -3741,6 +3799,11 @@ The rest wait for their step:
     `config.worktree`, a rewritten `.git`, and a nested repository with its own filter and fsmonitor (the case of
     GHSA-2wv2-5rrf-58wv). Then it runs the builder's plain `git status`, `git add` and `git checkout -b`, and a
     daemon commit, outside, and nothing runs.
+- `tests/seatbelt_renames.rs` renames `objects` and `refs` of both directories, and the worktree, to writable
+  names and plants `alternates`, `refs/remotes` and `refs/x100` by that route. Each rename is refused and nothing is
+  planted. Its second test commits, makes and deletes nested branches and tags, repacks, packs refs, expires reflogs
+  and renames inside the worktree and the home, and the daemon then takes the branch. Without the `file-write-unlink`
+  rule the first test fails: the `alternates` route and every rename succeed.
 - *Shown failing with a rule removed:*
   - With the private common directory writable, both new tests and `everyday_git_that_writes_refs_works_inside`
     fail.
@@ -3934,8 +3997,21 @@ removed in turn:
   service can be reached (point 5).
 - If both the daemon and the watcher are killed, the agent's processes run until a daemon ends the leftovers.
 
-*Not yet, for when the daemon can choose `Seatbelt`:* its start must call `end_leftovers` on the sandboxes' folder
-before it removes that folder.
+*A mark that is gone (2026-12-24).* macOS answers "refused" for a path that does not exist. So once the canary is
+removed, every sandboxed program that may read files looks like a member. This paused 18 of a Mac's own services, the
+keychain's among them, when a sandbox's folder was removed while its watcher was ending it. So each look at the
+processes ends by checking that the canary and the sandbox's mark are still the same files. If not, the ending fails and
+says so, before anything is signalled. Whatever was paused and not ended is resumed when the ending returns.
+*Measured:* it answers the same for an ended process, for one that has become another program since, and for a name it
+can't resolve, so a refusal alone proves nothing. The canary is asked about first and the mark last: a "may read" for the
+mark then shows that the process was still the one asked about. A paused process is found again by the identity that it
+keeps when it becomes another program.
+
+*Daemon start:* on macOS the daemon's start calls `end_leftovers` on the sandboxes' folder before it removes that
+folder, whichever sandbox it now uses: the folder is the only record of what a crashed daemon left running. If the
+ending fails, the daemon says so, makes no sandbox and starts no agent in one. `tests/seatbelt_leftovers.rs` starts a
+daemon on its own folder with a sandbox left by a dead watcher, once in `Seatbelt` and once in another sandbox, and
+sees its member ended.
 
 **4. Logins. decided (owner, 2026-12-20)** On macOS a Claude terminal connection does not use the builder's local
 login. The builder makes a long-lived token once with `claude setup-token`, x100 keeps it in the vault, and the proxy
@@ -3953,7 +4029,27 @@ Why not the local login:
 
 Without a token in the vault, the Claude harness on macOS is passed over, with that reason and what to run. Other
 harnesses that need a login get the same treatment when they come to macOS. Whether Claude Code accepts the proxy's
-token in place of its own, with no login of its own inside, is the first thing step 5 measures.
+token in place of its own, with no login of its own inside, was the first thing step 5 measured: it does.
+
+*Built (step 5, 2026-12-23), on Linux and macOS.*
+- *A token is a third way to connect Claude Code*, beside a login directory and an API key (`HarnessAuth::Token`, chosen
+  in Settings). The builder pastes what `claude setup-token` prints. x100 never runs that command. The token goes into the
+  vault with `api.anthropic.com` as its one host and no commands, and leaves with the account.
+- *The connection is the terminal one.* `CLAUDE_CODE_OAUTH_TOKEN` holds the credential's reference, which Claude Code
+  sends as it would a token, and the proxy swaps it in the header. So `api.anthropic.com` is opened by the proxy for
+  such a connection, not passed through as for a login, and no other host is passed through.
+- *Its `.claude` is a folder of the agent's own*, the one its sessions are kept in for an API key (`session_dir`). No
+  login folder is shown, and nothing of the Keychain is linked.
+- *On macOS a Claude login is passed over while agents run in a sandbox*, a login directory the builder connected
+  included, and the reason says what to run. With `run_without_sandbox` on, the login works, since nothing hides the
+  Keychain. On Linux the login stays the default, and a token keeps it out of reach of the agent's commands.
+- *A harness with no key of its own never takes an account's token* (`credential_for` in `x100-orch/src/spec.rs`).
+  Both name the same host, and the token would go out as an API key.
+- *Nothing refreshes a token.* When the provider refuses it, the harness is blocked as for a refused key, and the
+  builder is told to make a new one and replace it in Credentials. Settings shows the day the token was added.
+
+What an agent can still do with it: make requests to `api.anthropic.com` that carry the token, as with a login or a key.
+Whether the proxy should allow only the paths Claude Code uses is open, until a real token shows what it may do.
 
 **5. Mach services, Unix sockets and Apple events. built (step 4, 2026-12-21)** A port rule covers none of these.
 
@@ -3991,8 +4087,9 @@ lead to the crash reporter, in the same place. So a crash inside leaves no repor
   refused as the plain name is, for reading, writing and looking. A test holds it.
 - *What Homebrew's services keep.* The profile shows `/opt/homebrew`, and `/usr/local` through `/usr`. Databases and
   other services keep their data in `var` there and their configuration in `etc`, as files of the builder's. Reading
-  both is denied, but for the certificates, OpenSSL's folder and Git's configuration in `etc`. A program that needs
-  more of `etc` cannot read it.
+  both is denied, but for the certificates, OpenSSL's folder without its `private`, and Git's configuration in `etc`.
+  Homebrew's Node does not start without OpenSSL's settings. A program that needs more of `etc` cannot read it, unless
+  the builder shares it with the project.
 
 *The daemon's terminal.* A daemon started from a terminal passes that terminal on to what it starts, and the profile
 allows `/dev/tty`. So the launcher lets go of its terminal unless its own input is one, as it is for a connection that
@@ -4031,15 +4128,63 @@ The Apple event was tried only without a line to `launchd`, so no prompt could a
 
 *Found on the way, not part of this step:*
 - Claude Code stops at start because it wants `/tmp/claude-UID`. With `CLAUDE_CODE_TMPDIR` set to the sandbox's own
-  folder it starts. Step 5 sets it.
+  folder it starts. The launcher sets it beside `TMPDIR` (step 5).
 - A command inside cannot make a pseudo-terminal, as `script` does, or a named POSIX semaphore, as Python's
   `multiprocessing` does. Neither is allowed yet.
 
-**A browser.** Since step 4 no process in an agent's sandbox can reach the window server or any other service, so a
-browser that needs them must run in a sandbox of its own. In the first trial Chrome would not start, because it could not load its own framework. Chrome also
-needs WindowServer, GPU and font services. The first step is to try headless Chrome inside with those allowed. If the
-list grows to cover the desktop, the recorder runs the browser in a sandbox of its own, with only the network route of
-the page it records, and agents reach it only through x100's tools. The pull request says which.
+**A browser. built (step 6, 2026-12-23)** The headless Chromium of x100's Playwright runs in the agent's own sandbox,
+as one of its commands. Agents use Playwright as it is.
+
+*What Chromium needs.* Chromium's processes find each other through `launchd`. The browser registers a port under
+`org.chromium.Chromium.MachPortRendezvousServer.<pid>` with `bootstrap_check_in`, and each child looks it up with
+`bootstrap_look_up` and asks it for the rest of its ports. An agent's sandbox has no line to `launchd` (point 5).
+*Measured* with Playwright 1.64.1 and Chromium 156: as one process (`--single-process`) it runs there with nothing
+opened, but a second browser context fails, even after the first is closed, and Playwright's test runner makes a context
+for each test. It fails so outside a sandbox too.
+
+*The port library.* A new task inherits the ports its parent registered with `mach_ports_register`, so the rendezvous
+needs no `launchd`. `x100-seatbelt/ports/ports.c` is a small library that answers the two calls for names with that
+prefix only. `bootstrap_check_in` makes a port and registers it, and `bootstrap_look_up` returns the one the process
+inherited. Every other name goes to the system's calls unchanged. The crate's `build.rs` compiles it with the system
+`cc` and the crate embeds it, so nothing new is installed. On Linux the build script does nothing.
+
+*How it is reached.*
+- `Seatbelt::browsers` names the installed browsers. The sandbox then writes the library into a folder of its own and
+  makes a second folder (`Sandbox::browsers`), for `PLAYWRIGHT_BROWSERS_PATH`, in which the browser's program is a
+  stand-in. The agent may read both and write neither.
+- The stand-in is a script that sets `DYLD_INSERT_LIBRARIES` to the library and execs the real headless browser. It adds
+  `--no-sandbox` when that is missing, since Chromium cannot make a sandbox inside another. The browser's helpers
+  inherit the setting.
+- Full Chromium, with a window, is refused with a message that says to use the headless one.
+- The browser reaches the same ports as the agent, since it is the agent's. A debugging port the system chooses is
+  refused, so a tool that asks for one, as Puppeteer does by default, must use a pipe or name one of the agent's ports.
+
+*What the library gives an agent: nothing.* It calls only `mach_port_allocate`, `mach_port_insert_right`,
+`mach_ports_register` and `mach_ports_lookup` on its own process, which any program of the agent's may call without it.
+A registered port passes only to the processes its holder starts after registering it. The launcher sets a command's
+registered ports, bootstrap port and exception ports to none before the command starts, so a command inherits nothing
+from the daemon, and what it registers reaches only its own descendants, which are in the same sandbox. Checked:
+- The bootstrap port a browser inherits is none, so a name the library passes on reaches nothing. With the port kept,
+  the agent's profile alone makes `launchd` refuse a lookup and a check-in, the rendezvous names included, with
+  `BOOTSTRAP_NOT_PRIVILEGED` (1100).
+- A second sandbox's browser looks up the first one's rendezvous name and finds nothing. So does another command in the
+  first sandbox.
+
+*Why the second sandbox went.* Until 2026-12-23 the browser ran in a second sandbox beside the agent's, whose only
+purpose was a line to `launchd` limited to the rendezvous names. That line was the main risk: whoever took over Chromium
+through a page held it, and it could start and disable the user's own jobs. Two sandboxes' browsers could also take each
+other's names. Keeping it safe took a server outside the sandbox, a socket, a profile of its own that let only the
+browser's program run, and code to hand the browser's files, pipes and signals across. With the library Chromium needs no
+line to `launchd`, so none of that is needed.
+
+*What the browser may do now.* What the agent may do. A page that takes over Chromium gets the agent's rights, where it
+got the narrower ones of the second sandbox before: it may run other programs, load a library the agent wrote, read the
+agent's home and write the worktree. Switches that name another program, such as `--browser-subprocess-path`, are no
+longer refused, since the agent may run any program in its sandbox anyway.
+
+*It ends with the agent's sandbox.* It is one of the sandbox's commands and carries its marks.
+
+*What is left.* The recorder still starts its browser outside this sandbox, which is a step of its own.
 
 **If Apple removes it, or `sandbox_check` changes.** The startup probe makes a sandbox, runs the membership test above
 and destroys it. If `sandbox_init_with_parameters` is missing, refuses the profile, or the membership test fails, every
@@ -4238,6 +4383,9 @@ that run reads the nested repository's own configuration, which the agent writes
 own git, outside the sandbox. No flag stops it for `git add`. So the daemon stages in an index of its own under
 `.x100/index`, which no sandbox shows, and takes nested repositories out of it first. Git then adds each again at its
 current commit without running anything in it (`Git::stage`, `a_nested_repository_runs_nothing_outside_the_sandbox`). A
+nested repository with no commit checked out (for instance after `git init`) cannot be added by `git add -A`, so
+`add_all` leaves it out of staging with a literal exclude pathspec while still staging the rest of the worktree and
+running nothing inside any nested repository (`a_nested_repository_with_no_commit_is_left_out_of_staging`). A
 submodule that is not checked out keeps its entry. For a commit the daemon holds the worktree's `index.lock` from before
 it stages until its index has replaced the worktree's. It reads the files of a conflict from the index, not with
 `git diff`. This covers x100's own git only. The builder's plain `git status` in an agent's worktree still runs what a
@@ -4483,8 +4631,12 @@ the shim's `bin` first on its `PATH` and the slots, their number and the floor i
 `X100_BUILD_SLOT_COUNT` and `X100_BUILD_MEMORY_FLOOR`, and the agent's lock in `X100_BUILD_LOCK`
 (`Sandboxes::build_env`). For a command that compiles
 (`build`, `check`, `clippy`, `test`, `bench`, `doc`, `rustc`, `fix`) the shim takes the first free slot and holds
-it with `flock -o` while cargo runs. Inside it, it waits for the memory floor (not on a machine with less memory
-than that in all), then runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
+it with `flock -o` while cargo runs. Where there is no `flock` program, as on macOS, the sandbox's helper takes
+the same `flock(2)` locks (`x100d-sandbox lock`, with the options of `flock` that the shim uses), so the slots,
+the agent's lock and the builder's wrapper still meet on Linux and on macOS alike. Inside the slot, it waits for
+the memory floor (not on a machine with less memory than that in all). It reads free memory from `/proc/meminfo`
+where there is one, else from `x100d-sandbox memory`, which prints the total and the free memory as
+`x100_sandbox::memory::memory` reads them, the same function the daemon's room uses. Then it runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
 on macOS (not tried there); without them it runs cargo as it is. While every slot is held it says so
 and tries again every two seconds. The held slot goes down as `X100_BUILD_SLOT`, so a cargo started under it
 takes no second one. Anything else goes straight through, and so does `cargo run`, which would hold a slot as
@@ -4510,8 +4662,9 @@ What it does not do:
 - **One agent can hold every slot,** with long builds or a `flock` of its own, and stop the others building:
   lost time, not a crossed boundary.
 - **The builder's own builds count only through the builder's own wrapper,** pointed at the same folder.
-- **Not verified on macOS,** where a container backend's mounts cross a virtual machine and `flock` across it
-  was not tried.
+- **Not verified on macOS with a container backend,** whose mounts cross a virtual machine, where `flock` across
+  it was not tried. The slots, the lock and the floor were checked on macOS without a sandbox, by the x100d
+  `contain::slot_tests` (issue 88).
 
 **Build output, measured and capped (ADD-29, T-228, 2026-11-30).** Two builds at a time still left the disk
 filling: the builder's disk fell under the start floor with about 340 GB of the team's build output. So the
@@ -4562,7 +4715,7 @@ daemon watches what each agent's builds leave, in three steps.
   out of the agent's figure. A directory left alone for a reason the builder could want to know (tracked, the
   agent no longer idle, no longer a cargo target) is a `BuildOutputKept` event, said once for each directory
   and reason and not at every try. A running build is not said at all.
-- **A missing lock file is safe.** `flock(1)` makes `.x100-building` when the first build that takes a slot
+- **A missing lock file is safe.** `flock(1)`, or the helper's `lock`, makes `.x100-building` when the first build that takes a slot
   starts, so a sandbox without it has had no such build, and nothing starts one afterwards without a turn or a
   process of the agent's, which the claim of step 2 holds back. The daemon never makes it: a file made in a
   home that is gone would be a stray. The lock covers only what takes a slot; the claim and the process check
@@ -4682,6 +4835,11 @@ container's mounts are fixed at start), so a sandbox is made again when what it 
 - Background processes started with `start_process` go with a sandbox made again, after a grant at the agent's next
   turn and after a revoke at once.
 
+A mount can't be renamed from inside, but an ordinary folder above it can, and the mount goes with it. So where a
+read-only mount sits below a writable one, `x100-sandbox` makes every folder between the two a mount of its own, bound to
+itself. What was shared read-only then stays at its path. An agent can't rename or delete those folders, and moving a file
+from one to another is a copy. A read-only path that is reached through a symbolic link is not covered.
+
 A grant shows nothing to the network side: the proxy, its routes and the network rules are unchanged.
 
 **The line that holds.** This is the orchestrator's line, kept unless the owner says otherwise. No grant, by `@` or
@@ -4771,8 +4929,12 @@ is no OS keychain, as on Linux or WSL without a secret service, the vault's key 
 can read, and the first-run guide says so.
 
 **proposed** An agent sees names such as `ref_7f3a`. The sandbox's only route out is an HTTP proxy run by the
-daemon, which replaces references in outbound requests with values, for hosts the credential is allowed to
-reach. To see inside HTTPS requests the proxy ends TLS itself, with a certificate authority the daemon creates
+daemon, which replaces references in the headers of outbound requests with values, for hosts the credential is allowed
+to reach. A reference in the address or the body goes out as it is (#103): a host that works on what it is sent, such as
+a model or a page others can read, could show the value in a form no scan knows. A credential that a host takes only in
+the body, such as an OAuth client secret, does not work through the proxy. The proxy writes the `Host` header itself,
+from the host it was asked to reach, so a request cannot be led to another site by that name on a network that serves
+many. To see inside HTTPS requests the proxy ends TLS itself, with a certificate authority the daemon creates
 and only sandboxes trust. Everything a connection emits is scanned for known values before it is stored or shown.
 Every use is an event.
 

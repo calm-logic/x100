@@ -48,14 +48,16 @@ fn cards_show_numbered_options_and_accept_number_then_text() {
     screen.press(KeyCode::Enter);
     for (i, expected) in ["Later", "free-form: Tomorrow"].iter().enumerate() {
         run.rt
-            .block_on(until::until(&run.client, project, "the card answer", |p| {
+            .block_on(run.client.wait_for(WAIT, |s| {
+                let p = s.projects.get(&project)?;
                 let m = p.messages().find(|m| {
                     m.message.route == Route::BuilderToLead
                         && m.message.in_reply_to == Some(original[i].id)
                 })?;
                 assert_eq!(&m.message.body, expected);
                 Some(())
-            }));
+            }))
+            .expect("the card answer");
         if i == 0 {
             screen.wait_for("the next card", |t| t.contains("Decision · 1 of 2"));
             screen.wait_for("the post says what was answered", |t| {

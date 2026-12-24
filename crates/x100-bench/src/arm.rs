@@ -135,6 +135,7 @@ pub fn review() -> Review {
     Review {
         merges: Some(false),
         check: None,
+        agents: x100_core::review::AgentsReview::default(),
     }
 }
 
@@ -168,6 +169,7 @@ mod tests {
         let stated = Review {
             merges: Some(false),
             check: None,
+            agents: x100_core::review::AgentsReview::default(),
         };
         let (fixed, mut evolving) = (
             settings(Arm::Fixed).unwrap(),

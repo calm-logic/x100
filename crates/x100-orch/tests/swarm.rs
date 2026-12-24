@@ -4,8 +4,10 @@ use std::collections::BTreeSet;
 
 use common::*;
 use x100_core::codebase::BranchStatus;
+use x100_core::comment::Target;
 use x100_core::environment::{EnvironmentKind, EnvironmentPurpose};
 use x100_core::evidence::EvidenceKind;
+use x100_core::run::LeaseState;
 use x100_core::task::TaskState;
 
 const SCRIPT: &str = r#"
@@ -85,19 +87,22 @@ repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Strategy" }
-repeat = true
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Summarize the three verdicts." }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Strategy B won at 11ms p99 and is merged; A and C discarded.", coverage = [{ requirement = "P99 query latency under 20ms", spec = "specs/perf.md#perf-1", met = true, how = "benchmarked the three strategies", ran = { command = "cargo bench", result = "B at 11ms p99" } }] } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Strategies still landing.", done = 60 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "ended with your task neither reported nor waited on" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Current task: " }
 repeat = true
 steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Strategy B won at 11ms p99 and is merged; A and C discarded.", coverage = [{ requirement = "P99 query latency under 20ms", spec = "specs/perf.md#perf-1", met = true, how = "benchmarked the three strategies", ran = { command = "cargo bench", result = "B at 11ms p99" } }] } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Received a strategy verdict.", done = 60 } } } },
 ]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Strategy" }
+repeat = true
+steps = [{ thinking = "The strategy verdict is in." }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Optimize query engine: accepted." }
@@ -125,10 +130,43 @@ async fn three_fresh_agents_run_parallel_strategies_and_the_winner_is_accepted_a
     setup.files = &[("specs/perf.md", PERF)];
     let w = World::new(setup).await;
     let epic = w.send("Optimize the query engine").await;
+    w.until("Tech reads all three strategy verdicts", |s| {
+        let Some(optimization) = s
+            .task(epic)
+            .and_then(|t| t.children.first())
+            .and_then(|id| s.task(*id))
+        else {
+            return false;
+        };
+        optimization.children.len() == 3
+            && optimization
+                .children
+                .iter()
+                .all(|id| s.task(*id).is_some_and(|t| t.state.is_finished()))
+            && quiet(s)
+    })
+    .await;
+    let optimization = w.state().task(epic).unwrap().children[0];
+    w.orch
+        .comment(
+            w.project,
+            Target::Task(optimization),
+            "Summarize the three verdicts.".into(),
+            None,
+            None,
+        )
+        .await
+        .expect("Tech is asked to report after the strategy verdicts");
     w.settle().await;
 
     let s = w.state();
     let tech = agent(&s, "Tech");
+    assert!(
+        s.leases()
+            .all(|lease| !matches!(lease.state, LeaseState::Failed(_))),
+        "a swarm connection failed\n{}",
+        w.summary()
+    );
     let optimizers: Vec<_> = s.agents().filter(|a| a.name == "Optimizer").collect();
     assert_eq!(optimizers.len(), 3, "each strategy goes to a fresh agent");
     assert!(
@@ -205,10 +243,7 @@ async fn three_fresh_agents_run_parallel_strategies_and_the_winner_is_accepted_a
         ));
     }
 
-    let optimize = s
-        .tasks()
-        .find(|t| t.task.title == "Optimize query engine")
-        .expect("the delegated task");
+    let optimize = s.task(optimization).expect("the delegated task");
     assert_eq!(
         optimize.task.specs,
         [x100_core::spec::SpecLink::parse("specs/perf.md#perf-1").unwrap()]

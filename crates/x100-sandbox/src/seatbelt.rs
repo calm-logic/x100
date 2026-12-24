@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::io::ErrorKind;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -9,6 +10,7 @@ use async_trait::async_trait;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
+use crate::browser::Browsers;
 use crate::expose::Ways;
 use crate::marks::Marks;
 use crate::ports::{AGENT_PORTS, DAEMON_PORTS, Ports};
@@ -89,13 +91,16 @@ const PROGRAMS_NEED: &[&str] = &[
     "/usr/local/etc/openssl@",
 ];
 
-const SEARCH_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+const OPENSSL_KEYS: &str = "^/(opt/homebrew|usr/local)/etc/openssl@[^/]*/private(/|$)";
+
+pub(crate) const SEARCH_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 #[derive(Debug, Clone)]
 pub struct Seatbelt {
     pub helper: PathBuf,
     pub daemon_ports: usize,
     pub agent_ports: usize,
+    pub browsers: Option<PathBuf>,
 }
 
 impl Seatbelt {
@@ -104,6 +109,7 @@ impl Seatbelt {
             helper: helper.into(),
             daemon_ports: DAEMON_PORTS,
             agent_ports: AGENT_PORTS,
+            browsers: None,
         }
     }
 }
@@ -114,14 +120,22 @@ pub(crate) struct Profile {
     pub params: Vec<(String, String)>,
 }
 
+impl Profile {
+    pub(crate) fn defined(&self) -> impl Iterator<Item = String> {
+        self.params
+            .iter()
+            .flat_map(|(k, v)| ["-D".into(), format!("{k}={v}")])
+    }
+}
+
 #[derive(Default)]
-struct Rules {
-    text: String,
+pub(crate) struct Rules {
+    pub text: String,
     params: Vec<(String, String)>,
 }
 
 impl Rules {
-    fn rule(&mut self, verdict: &str, ops: &str, filter: &str, paths: &[PathBuf]) {
+    pub(crate) fn rule(&mut self, verdict: &str, ops: &str, filter: &str, paths: &[PathBuf]) {
         if paths.is_empty() {
             return;
         }
@@ -146,9 +160,28 @@ impl Rules {
         self.text
             .push_str(&format!("(allow {ops}\n  {})\n", filters.join("\n  ")));
     }
+
+    pub(crate) fn marked(&mut self, marks: &Marks) {
+        self.rule("allow", "file-read*", "(literal {})", &[marks.sandbox()]);
+        self.text
+            .push_str("(allow file-read*\n  (literal (param \"MARK\")))\n");
+    }
+
+    pub(crate) fn reach(&mut self, net: &Net) {
+        self.ports("network-outbound", "remote", net.daemon);
+        self.ports("network-bind network-inbound", "local", net.agent);
+        self.ports("network-outbound", "remote", net.agent);
+    }
+
+    pub(crate) fn done(self) -> Profile {
+        Profile {
+            text: self.text,
+            params: self.params,
+        }
+    }
 }
 
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     if let Ok(found) = path.canonicalize() {
         return found;
     }
@@ -158,7 +191,7 @@ fn real(path: &Path) -> PathBuf {
     }
 }
 
-fn ancestors<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
+pub(crate) fn ancestors<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = paths
         .into_iter()
         .flat_map(|p| p.ancestors().skip(1).map(Path::to_path_buf))
@@ -168,7 +201,35 @@ fn ancestors<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
     out
 }
 
-fn existing(paths: &[&str]) -> Vec<PathBuf> {
+fn covers(m: &Mount, at: &Path, path: &Path) -> bool {
+    match m.source {
+        Source::Prefix => path
+            .as_os_str()
+            .as_bytes()
+            .starts_with(at.as_os_str().as_bytes()),
+        _ => path.starts_with(at),
+    }
+}
+
+fn holding_kept(shown: &[(Mount, PathBuf)]) -> Vec<PathBuf> {
+    let writable = |path: &Path| {
+        shown.iter().any(|(m, at)| {
+            m.access == Access::ReadWrite && m.source != Source::Nothing && covers(m, at, path)
+        })
+    };
+    let kept = shown.iter().filter(|(m, _)| {
+        m.source == Source::Nothing || (m.access == Access::ReadOnly && m.source != Source::Prefix)
+    });
+    let mut out: Vec<PathBuf> = kept
+        .flat_map(|(_, at)| at.ancestors().skip(1).take_while(|a| writable(a)))
+        .map(Path::to_path_buf)
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+pub(crate) fn existing(paths: &[&str]) -> Vec<PathBuf> {
     paths
         .iter()
         .map(PathBuf::from)
@@ -217,18 +278,16 @@ pub(crate) fn profile(
     metadata.dedup();
 
     r.rule("allow", "file-read*", "(subpath {})", &trees);
-    r.rule(
-        "deny",
-        "file-read-data file-read-xattr",
-        "(subpath {})",
-        &SERVICES_KEEP.iter().map(PathBuf::from).collect::<Vec<_>>(),
-    );
+    let kept: Vec<PathBuf> = SERVICES_KEEP.iter().map(PathBuf::from).collect();
+    r.rule("deny", "file-read*", "(subpath {})", &kept);
+    r.rule("allow", "file-read-metadata", "(subpath {})", &kept);
     r.rule(
         "allow",
         "file-read*",
         "(prefix {})",
         &PROGRAMS_NEED.iter().map(PathBuf::from).collect::<Vec<_>>(),
     );
+    r.rule("deny", "file-read*", "(regex {})", &[OPENSSL_KEYS.into()]);
     r.rule("allow", "file-read*", "(literal {})", &files);
     r.rule(
         "allow",
@@ -244,6 +303,7 @@ pub(crate) fn profile(
         &[real(&spec.dir.join("processes"))],
     );
     r.rule("allow", "file-read*", "(literal {})", &[real(helper)]);
+    let unmovable = holding_kept(&shown);
     for (m, at) in shown {
         let at = [at];
         if m.source == Source::Prefix {
@@ -255,7 +315,21 @@ pub(crate) fn profile(
             continue;
         }
         match (&m.source, m.access) {
-            (Source::Nothing, _) => r.rule("deny", "file-read* file-write*", "(subpath {})", &at),
+            (Source::Nothing, _) => {
+                r.rule("deny", "file-read* file-write*", "(subpath {})", &at);
+                r.rule(
+                    "deny",
+                    "network-bind network-inbound",
+                    "(local unix-socket (subpath {}))",
+                    &at,
+                );
+                r.rule(
+                    "deny",
+                    "network-outbound",
+                    "(remote unix-socket (subpath {}))",
+                    &at,
+                );
+            }
             (_, Access::ReadOnly) => {
                 r.rule("allow", "file-read*", "(subpath {})", &at);
                 r.rule("deny", "file-write*", "(subpath {})", &at);
@@ -277,28 +351,22 @@ pub(crate) fn profile(
             }
         }
     }
+    r.rule("deny", "file-write-unlink", "(literal {})", &unmovable);
     r.rule(
         "deny",
         "file-read* file-write*",
         "(subpath {})",
         &[real(marks.dir())],
     );
-    r.rule("allow", "file-read*", "(literal {})", &[marks.sandbox()]);
-    r.text
-        .push_str("(allow file-read*\n  (literal (param \"MARK\")))\n");
+    r.marked(marks);
     r.rule(
         "allow",
         "file-read-metadata",
         "(literal {})",
         &[marks.gate()],
     );
-    r.ports("network-outbound", "remote", net.daemon);
-    r.ports("network-bind network-inbound", "local", net.agent);
-    r.ports("network-outbound", "remote", net.agent);
-    Profile {
-        text: r.text,
-        params: r.params,
-    }
+    r.reach(net);
+    r.done()
 }
 
 fn refuse(spec: &SandboxSpec) -> Result<(), Error> {
@@ -345,11 +413,7 @@ fn developer_bin() -> Option<PathBuf> {
 }
 
 fn prefix(profile: &Profile, gate: &Path, tmp: &Path, developer: Option<&Path>) -> Vec<OsString> {
-    let mut a: Vec<OsString> = Vec::new();
-    for (k, v) in &profile.params {
-        a.push("-D".into());
-        a.push(format!("{k}={v}").into());
-    }
+    let mut a: Vec<OsString> = profile.defined().map(OsString::from).collect();
     let path = match developer {
         Some(_) => format!(" PATH=\"$3:${{PATH:-{SEARCH_PATH}}}\""),
         None => String::new(),
@@ -357,7 +421,7 @@ fn prefix(profile: &Profile, gate: &Path, tmp: &Path, developer: Option<&Path>) 
     let shown = if developer.is_some() { 3 } else { 2 };
     let setup = format!(
         "[ -e \"$1\" ] || {{ echo 'x100: this sandbox has ended' >&2; exit 125; }}; \
-         export TMPDIR=\"$2\"{path}; shift {shown}; exec \"$@\""
+         export TMPDIR=\"$2\" CLAUDE_CODE_TMPDIR=\"$2\"{path}; shift {shown}; exec \"$@\""
     );
     a.extend([
         "/bin/sh".into(),
@@ -399,7 +463,16 @@ impl Backend for Seatbelt {
         std::fs::create_dir_all(&own).map_err(io(format!("making {}", own.display())))?;
         let marks = marks_in(&spec.dir);
         marks.make()?;
-        let made = profile(&spec, &layout, &self.helper, &marks, &net);
+        let browsers = self
+            .browsers
+            .as_deref()
+            .map(|installed| Browsers::open(installed, &own))
+            .transpose()?;
+        let mut shown = spec.clone();
+        shown
+            .paths
+            .extend(browsers.iter().flat_map(Browsers::mounts));
+        let made = profile(&shown, &layout, &self.helper, &marks, &net);
         let file = own.join("profile.sb");
         std::fs::write(&file, &made.text).map_err(io(format!("writing {}", file.display())))?;
         let (watcher, held) = self.watch(&marks).await?;
@@ -414,6 +487,7 @@ impl Backend for Seatbelt {
             ),
             marks,
             held: Mutex::new(Some(held)),
+            browsers: browsers.map(|b| b.shown),
         };
         let sandbox = Sandbox::assemble(
             spec,
@@ -447,7 +521,8 @@ impl Seatbelt {
                 Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
                 entries => entries.map_err(io(format!("reading {}", sandboxes.display())))?,
             };
-            for entry in entries.flatten() {
+            for entry in entries {
+                let entry = entry.map_err(io(format!("reading {}", sandboxes.display())))?;
                 if entry.path().join(OWN).is_dir() {
                     marks_in(&entry.path()).end_all()?;
                 }
@@ -556,6 +631,7 @@ struct Enterer {
     prefix: Vec<OsString>,
     marks: Marks,
     held: Mutex<Option<ChildStdin>>,
+    browsers: Option<PathBuf>,
 }
 
 impl Enter for Enterer {
@@ -587,6 +663,10 @@ impl Enter for Enterer {
 
     fn end(&self) -> Result<(), Error> {
         self.marks.end_all()
+    }
+
+    fn browsers(&self) -> Option<&Path> {
+        self.browsers.as_deref()
     }
 
     fn let_go(&self, _anchor: u32) {
@@ -709,6 +789,64 @@ mod tests {
     }
 
     #[test]
+    fn a_writable_folder_around_a_kept_path_cannot_be_moved_or_removed() {
+        let base = tempfile::tempdir().unwrap();
+        let mut spec = spec_in(base.path());
+        let marker = spec.worktree.join(".git");
+        std::fs::write(&marker, "gitdir: elsewhere\n").unwrap();
+        let store = base.path().join("store");
+        let (objects, refs, logs) = (
+            store.join("objects"),
+            store.join("refs"),
+            store.join("logs"),
+        );
+        let settled = refs.join("x100/settled");
+        for d in [&objects, &settled, &logs] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        spec.paths = vec![
+            Mount::read_only(&store),
+            Mount::named(&objects, Access::ReadWrite),
+            Mount::named(objects.join("info"), Access::ReadOnly),
+            Mount::named(&refs, Access::ReadWrite),
+            Mount::named(&settled, Access::ReadOnly),
+            Mount::named(&logs, Access::ReadWrite),
+            Mount::read_only(&marker),
+        ];
+        let layout = Layout::make(&spec).unwrap();
+        let made = profile(
+            &spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        );
+        let unlink = "deny file-write-unlink";
+        let between = refs.join("x100");
+        for (holder, mount) in [
+            (&objects, &objects),
+            (&refs, &refs),
+            (&between, &refs),
+            (&spec.worktree, &spec.worktree),
+        ] {
+            let allowed = rule_at(&made, mount, "allow file-read* file-write*");
+            assert!(
+                rule_at(&made, holder, unlink) > allowed,
+                "{}",
+                holder.display()
+            );
+        }
+        for free in [&store, &logs, &layout.home, &settled] {
+            let named = rules_naming(&made, free);
+            assert!(
+                !named.iter().any(|r| r.starts_with(unlink)),
+                "{}",
+                free.display()
+            );
+        }
+    }
+
+    #[test]
     fn a_name_that_does_not_exist_yet_is_allowed_where_it_would_be() {
         let base = tempfile::tempdir().unwrap();
         let mut spec = spec_in(base.path());
@@ -772,7 +910,7 @@ mod tests {
         );
         let programs = rule_at(&made, Path::new("/usr"), "allow file-read*");
         for kept in SERVICES_KEEP {
-            let denied = rule_at(&made, Path::new(kept), "deny file-read-data");
+            let denied = rule_at(&made, Path::new(kept), "deny file-read*");
             assert!(denied > programs, "{kept}");
             for needed in PROGRAMS_NEED.iter().filter(|p| p.starts_with(kept)) {
                 assert!(
@@ -864,7 +1002,11 @@ mod tests {
             let started = || {
                 let out = std::process::Command::new(&line[0])
                     .args(&line[1..])
-                    .args(["/bin/sh", "-c", "echo \"$TMPDIR $PATH\""])
+                    .args([
+                        "/bin/sh",
+                        "-c",
+                        "echo \"$TMPDIR $CLAUDE_CODE_TMPDIR $PATH\"",
+                    ])
                     .env_clear()
                     .env("PATH", "/bin")
                     .output()
@@ -875,14 +1017,63 @@ mod tests {
                 )
             };
             let path = match developer {
-                Some(_) => "/own/tmp/ /developer/bin:/bin",
-                None => "/own/tmp/ /bin",
+                Some(_) => "/own/tmp/ /own/tmp/ /developer/bin:/bin",
+                None => "/own/tmp/ /own/tmp/ /bin",
             };
             assert_eq!(started(), (Some(0), path.to_owned()));
             std::fs::remove_file(&gate).unwrap();
             assert_eq!(started(), (Some(125), String::new()));
             std::fs::write(&gate, "").unwrap();
         }
+    }
+
+    #[test]
+    fn the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept() {
+        let base = tempfile::tempdir().unwrap();
+        let base = base.path().canonicalize().unwrap();
+        let mut spec = spec_in(&base);
+        let programs = base.join("programs");
+        std::fs::create_dir_all(&programs).unwrap();
+        let source = programs.join("probe.c");
+        std::fs::write(&source, include_str!("../tests/ports_probe.c")).unwrap();
+        let probe = programs.join("probe");
+        let built = std::process::Command::new("cc")
+            .arg("-o")
+            .args([&probe, &source])
+            .status()
+            .unwrap();
+        assert!(built.success());
+        spec.programs = vec![programs];
+        let layout = Layout::make(&spec).unwrap();
+        let made = profile(
+            &spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        );
+        let name = "com.apple.system.notification_center";
+        let said = |command: &mut std::process::Command, what: &str| {
+            let out = command.args([what, name]).output().unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let asked = |sandboxed: bool, what: &str| {
+            if !sandboxed {
+                return said(&mut std::process::Command::new(&probe), what);
+            }
+            let mut command = std::process::Command::new(SANDBOX_EXEC);
+            command
+                .args(["-p", &made.text])
+                .args(made.defined())
+                .args(["-D", "MARK=/dev/null"])
+                .arg(&probe);
+            said(&mut command, what)
+        };
+        assert!(asked(false, "launchd").contains(&format!("{name} found")));
+        let inside = asked(true, "launchd");
+        assert!(inside.starts_with("bootstrap some"), "{inside}");
+        assert!(inside.contains(&format!("{name} refused")), "{inside}");
+        assert!(asked(true, "serve").starts_with("unserved"));
     }
 
     #[test]

@@ -491,9 +491,13 @@ async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_c
     let w = world_on(Some(allowed), Money::from_dollars(50), &[(0, LOGIN)], one).await;
     w.send("Start: first\nLevel: low").await;
     w.until("the task is done", |s| done(s, "first")).await;
+    let lead = w.state().project().unwrap().lead;
+    w.until("the project lead has its slot back", |s| {
+        leases(s, lead).len() > 1
+    })
+    .await;
     w.settle().await;
     let s = w.state();
-    let lead = s.project().unwrap().lead;
     let dev = agent(&s, "Dev");
     let lead_ds = leases(&s, lead);
     let dev_ds = leases(&s, dev);

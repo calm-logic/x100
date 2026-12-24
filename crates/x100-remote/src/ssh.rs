@@ -324,6 +324,7 @@ impl Ssh {
         let session = Session {
             config: &self.config().map_err(|e| ssh_said(e.to_string()))?,
             log: log.path(),
+            log_level: "ERROR",
             knows_gssapi_key_exchange: self.ssh_knows_gssapi_key_exchange().await?,
             known_hosts: &hosts,
             sockets: &self.sockets,
@@ -435,6 +436,7 @@ impl Ssh {
         let session = Session {
             config: &config,
             log: log.path(),
+            log_level: "VERBOSE",
             knows_gssapi_key_exchange,
             known_hosts: Path::new("/dev/null"),
             sockets: &self.sockets,

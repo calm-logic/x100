@@ -67,6 +67,9 @@ pub fn harness_account(daemon: &DaemonState, h: &x100_core::harness::Harness) ->
         }
         return base.to_owned();
     }
+    if h.is_on_token() {
+        return format!("{base} \u{b7} token");
+    }
     if h.credential.is_some() {
         return format!("{base} \u{b7} API key");
     }
@@ -326,6 +329,14 @@ pub fn ask_me_about(level: AskMeAbout) -> &'static str {
     }
 }
 
+pub fn agents_review(review: x100_core::review::AgentsReview) -> &'static str {
+    use x100_core::review::AgentsReview;
+    match review {
+        AgentsReview::EveryPart => "Every part",
+        AgentsReview::FinishedWork => "The finished work",
+    }
+}
+
 pub fn merge_review(review: Option<bool>) -> &'static str {
     match review {
         None => "as Ask me about says",
@@ -438,6 +449,11 @@ pub fn when(at: Timestamp, now: Timestamp, zone: &jiff::tz::TimeZone) -> String 
     )
 }
 
+pub fn day(at: Timestamp, zone: &jiff::tz::TimeZone) -> String {
+    let at = zoned(at, zone);
+    at.strftime("%b %-d, %Y").to_string()
+}
+
 pub fn when_full(at: Timestamp, zone: &jiff::tz::TimeZone) -> String {
     let at = zoned(at, zone);
     at.strftime("%A %-d %B %Y, %H:%M:%S %Z").to_string()
@@ -468,7 +484,7 @@ pub fn after_merge(a: &x100_core::after_merge::AfterMerge) -> String {
         "in a sandbox".to_owned()
     };
     format!(
-        "`{}`, {place}, {} after main's last merge, stopped after {}",
+        "`{}`, {place}, {} after x100's last merge into main (merges made outside x100 need `x100 after-merge run`), stopped after {}",
         a.command,
         duration(a.quiet_for),
         duration(a.timeout)
@@ -865,5 +881,15 @@ mod tests {
         assert_eq!(media_type("Sketch.PNG"), "image/png");
         assert_eq!(media_type("clip.MP4"), "video/mp4");
         assert_eq!(media_type("walkthrough.webm"), "video/webm");
+    }
+
+    #[test]
+    fn after_merge_words_say_that_external_merges_are_not_picked_up() {
+        let text = after_merge(&x100_core::after_merge::AfterMerge::new("make install"));
+        assert!(text.contains("after x100's last merge into main"), "{text}");
+        assert!(
+            text.contains("merges made outside x100 need `x100 after-merge run`"),
+            "{text}"
+        );
     }
 }

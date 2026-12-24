@@ -788,12 +788,15 @@ impl Git {
         if kind != "commit" {
             return Err(refuse(format!("{tip} is a {kind}, not a commit")));
         }
-        let list = run(
-            &self.project,
-            ["rev-list", "--objects", tip, "--not", "--all"],
-            &alt,
-        )?
-        .stdout;
+        let list = self
+            .locking_worktrees(|| {
+                run(
+                    &self.project,
+                    ["rev-list", "--objects", tip, "--not", "--all"],
+                    &alt,
+                )
+            })?
+            .stdout;
         if !list.is_empty() {
             let pack = piped(&self.project, &["pack-objects", "--stdout"], &alt, &list)?;
             piped(
@@ -803,11 +806,13 @@ impl Git {
                 &pack,
             )?;
         }
-        run(
-            &self.project,
-            ["rev-list", "--objects", "--quiet", tip, "--not", "--all"],
-            &[],
-        )
+        self.locking_worktrees(|| {
+            run(
+                &self.project,
+                ["rev-list", "--objects", "--quiet", tip, "--not", "--all"],
+                &[],
+            )
+        })
         .map_err(|e| refuse(format!("it names objects the repository lacks: {e}")))?;
         let mut args = vec![
             "update-ref",

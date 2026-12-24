@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod browser;
 mod bwrap;
 mod container;
 mod expose;
@@ -5,6 +7,7 @@ mod git;
 pub mod helper;
 #[cfg(target_os = "macos")]
 mod marks;
+pub mod memory;
 #[cfg(target_os = "macos")]
 mod ports;
 mod processes;
@@ -16,6 +19,7 @@ pub mod tunnel;
 #[cfg(target_os = "macos")]
 mod watcher;
 
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -196,6 +200,9 @@ pub(crate) trait Enter: Send + Sync {
     fn let_go(&self, anchor: u32) {
         signal(anchor, Signal::SIGKILL);
     }
+    fn browsers(&self) -> Option<&Path> {
+        None
+    }
     fn stop_grace(&self) -> Duration {
         processes::GRACE
     }
@@ -307,7 +314,26 @@ pub(crate) fn mounts(spec: &SandboxSpec, layout: &Layout) -> Vec<Mount> {
         ])
         .collect();
     all.sort_by_key(|m| m.path.components().count());
+    all.extend(pins(&all));
+    all.sort_by_key(|m| m.path.components().count());
     all
+}
+
+fn pins(all: &[Mount]) -> Vec<Mount> {
+    let kept = all.iter().filter(|m| m.access == Access::ReadOnly);
+    let above: BTreeSet<&Path> = kept.flat_map(|m| m.path.ancestors().skip(1)).collect();
+    above.into_iter().filter_map(|f| pin(all, f)).collect()
+}
+
+fn pin(all: &[Mount], folder: &Path) -> Option<Mount> {
+    let holder = all.iter().rfind(|m| folder.starts_with(&m.path))?;
+    if holder.path == folder || holder.access == Access::ReadOnly {
+        return None;
+    }
+    let inside = folder.strip_prefix(&holder.path).ok()?;
+    let from = holder.from()?.join(inside);
+    let is_folder = from.symlink_metadata().is_ok_and(|m| m.is_dir());
+    is_folder.then(|| Mount::bound(from, folder, Access::ReadWrite))
 }
 
 pub(crate) fn sandbox_env() -> Vec<(String, String)> {
@@ -365,6 +391,10 @@ impl Sandbox {
 
     pub fn home(&self) -> &Path {
         &self.home
+    }
+
+    pub fn browsers(&self) -> Option<&Path> {
+        self.enter.browsers()
     }
 
     pub fn programs(&self) -> &[PathBuf] {
@@ -550,5 +580,45 @@ impl Drop for Mapping {
 pub(crate) fn signal(pid: u32, signal: Signal) {
     if let Ok(pid) = i32::try_from(pid) {
         let _ = kill(Pid::from_raw(pid), signal);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_plain_folder_between_a_writable_one_and_a_kept_one_is_pinned() {
+        let base = tempfile::tempdir().unwrap();
+        let at = |p: &str| base.path().join(p);
+        for folder in ["w/mid/low/kept", "w/a/b/c/kept", "w/free", "r/mid/kept"] {
+            std::fs::create_dir_all(at(folder)).unwrap();
+        }
+        let all = [
+            Mount::read_only(at("r")),
+            Mount::read_write(at("w")),
+            Mount::read_write(at("w/a/b")),
+            Mount::read_only(at("r/mid/kept")),
+            Mount::read_only(at("w/mid/low/kept")),
+            Mount::read_only(at("w/a/b/c/kept")),
+        ];
+        let pinned: Vec<PathBuf> = pins(&all).into_iter().map(|m| m.path).collect();
+        assert_eq!(pinned, ["w/a", "w/a/b/c", "w/mid", "w/mid/low"].map(at));
+    }
+
+    #[test]
+    fn a_pin_under_a_bound_folder_comes_from_where_that_folder_does() {
+        let base = tempfile::tempdir().unwrap();
+        let host = base.path().join("host");
+        std::fs::create_dir_all(host.join("mid/kept")).unwrap();
+        let all = [
+            Mount::bound(&host, "/inside", Access::ReadWrite),
+            Mount::read_only("/inside/mid/kept"),
+        ];
+        let from = host.join("mid");
+        assert_eq!(
+            pins(&all),
+            [Mount::bound(from, "/inside/mid", Access::ReadWrite)]
+        );
     }
 }

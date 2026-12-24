@@ -34,6 +34,7 @@ on_both!(
     a_served_port_is_reachable_on_the_hosts_loopback_only,
     the_network_is_there_only_when_asked_for,
     a_hidden_path_is_not_there_inside,
+    a_read_only_folder_stays_in_place_under_a_writable_one,
 );
 
 on_seatbelt!(
@@ -171,6 +172,48 @@ async fn a_hidden_path_is_not_there_inside(backend: &dyn Backend) {
         "the builder's"
     );
     assert!(!secret.join("new").exists(), "{}", text(&out));
+    sandbox.destroy().await.unwrap();
+}
+
+async fn a_read_only_folder_stays_in_place_under_a_writable_one(backend: &dyn Backend) {
+    let base = scratch();
+    let wt = dir(base.path().join("wt"));
+    let shared = dir(base.path().join("shared"));
+    let kept = [
+        dir(shared.join("kept")),
+        dir(shared.join("mid/low/kept")),
+        dir(shared.join("a/b/c/kept")),
+    ];
+    let mut s = spec("pinned", base.path(), &wt);
+    s.paths = vec![
+        Mount::read_write(&shared),
+        Mount::read_write(shared.join("a/b")),
+    ];
+    for folder in &kept {
+        std::fs::write(folder.join("file"), "kept\n").unwrap();
+        s.paths.push(Mount::read_only(folder));
+    }
+    let sandbox = backend.create(s).await.unwrap();
+    let script = format!(
+        "cd {} || exit 1; \
+         for d in kept mid mid/low mid/low/kept a a/b a/b/c a/b/c/kept; do \
+         mv -T $d $d-moved 2>/dev/null && echo \"moved $d\"; \
+         mkdir -p $d 2>/dev/null; echo planted > $d/file 2>/dev/null; done; \
+         echo new > mid/low/one && mv mid/low/one mid/low/two && mkdir mid/more && mv mid/more mid/other \
+         && echo new > mid/across && mv mid/across a/across && echo wrote",
+        shared.display()
+    );
+    let out = run(&sandbox, &script).await;
+    assert_eq!(stdout(&out), "wrote", "{}", text(&out));
+    for folder in &kept {
+        assert_eq!(
+            std::fs::read_to_string(folder.join("file")).unwrap(),
+            "kept\n"
+        );
+    }
+    assert!(shared.join("mid/low/two").is_file());
+    assert!(shared.join("mid/other").is_dir());
+    assert!(shared.join("a/across").is_file());
     sandbox.destroy().await.unwrap();
 }
 
@@ -998,10 +1041,9 @@ async fn next_connection_finds_files_and_a_served_port(backend: &dyn Backend) {
 }
 
 async fn next_connection(backend: &dyn Backend, expose: Option<u16>) {
-    let Some(node) = program_paths("node") else {
+    let Some((node, node_bin)) = node() else {
         panic!("node is not installed on this machine");
     };
-    let node_bin = node[0].join("bin");
     let base = scratch();
     let work = dir(base.path().join("work"));
     let mut spec = spec("handoff", base.path(), &work);
@@ -1579,13 +1621,12 @@ async fn terminal_reaches_inside(backend: &dyn Backend) {
 }
 
 async fn host_reaches_a_socket_inside(backend: &dyn Backend) {
-    let Some(node) = program_paths("node") else {
+    let Some((node, node_bin)) = node() else {
         panic!("node is not installed on this machine");
     };
     let base = scratch();
     let work = dir(base.path().join("work"));
     let mut spec = spec("socket", base.path(), &work);
-    let node_bin = node[0].join("bin");
     spec.programs = node;
     let sandbox = backend.create(spec).await.unwrap();
     let mut env = base_env(&sandbox);
@@ -1705,10 +1746,9 @@ async fn node_sandbox(
     base: &std::path::Path,
     test: &str,
 ) -> (x100_sandbox::Sandbox, Vec<(String, String)>) {
-    let Some(node) = program_paths("node") else {
+    let Some((node, node_bin)) = node() else {
         panic!("node is not installed on this machine");
     };
-    let node_bin = node[0].join("bin");
     let work = dir(base.join(test));
     let mut spec = spec(test, base, &work);
     spec.programs = node;

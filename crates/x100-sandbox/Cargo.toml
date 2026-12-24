@@ -18,7 +18,8 @@ path = "src/bin/x100-sandbox.rs"
 x100-harness = { path = "../x100-harness" }
 x100-skills = { path = "../x100-skills" }
 async-trait = "0.1"
-nix = { version = "0.29", features = ["event", "fs", "process", "signal", "user"] }
+nix = { version = "0.29", features = ["event", "fs", "process", "signal", "socket", "uio", "user"] }
+sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }

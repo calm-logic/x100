@@ -1,16 +1,19 @@
 mod common;
 
 use common::*;
-use x100_core::agent::AgentEvent;
+use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ChatItem, Key, ProjectState, RunRecord};
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
-use x100_core::party::Party;
+use x100_core::party::{Actor, Party};
+use x100_core::project::SettingChange;
+use x100_core::review::AgentsReview;
 use x100_core::run::{LeaseState, RunPurpose};
 use x100_core::task::{TaskState, Verdict};
 use x100_core::thread::ItemBody;
+use x100_core::time::Clock;
 
 const HEAD: &str = r#"
 [harness]
@@ -111,6 +114,11 @@ repeat = true
 steps = [{ text = "The whole is ready." }]
 
 [[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Hand on the halves" }
+repeat = true
+steps = [{ text = "The whole is ready." }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = ": accepted.\nReviewed: " }
 repeat = true
 steps = [
@@ -124,6 +132,38 @@ repeat = true
 steps = [
   { call = { delegate = { name = "Mender", task = { new = { title = "Mend the seam", ask = "Mend.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The seam is out.", done = 80 } } } },
+]
+"#;
+
+const PARTS_LAND: &str = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nLanded: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The whole is made." } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "More is out.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "\nLanded: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The halves are held." } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "More is out.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make a half that fails" }
+steps = [
+  { call = { delegate = { name = "Broken", task = { new = { title = "Broken half", ask = "Break.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "One half is out.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Broken\n", input_contains = "A task for you: Broken half" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = { failed = { reason = "It cannot be made." } }, summary = "It cannot be made." } } },
 ]
 "#;
 
@@ -505,5 +545,382 @@ async fn small_faults_send_a_whole_handed_on_back_only_once() {
         !woken_by_a_comment(&w, w.agent("Tech")),
         "its author waits for the verdict"
     );
+    w.finish().await;
+}
+
+const ONE_REVIEW: &str = r#"start_pack_contains = "PURPOSE: review\n", initial_context_contains = "This is the one review this work gets""#;
+
+async fn finished_work(finals: &[Final], brief: &str) -> (World, TaskId) {
+    let finals: String = finals
+        .iter()
+        .map(|(when, then)| format!("\n[[turn]]\nwhen = {{ {ONE_REVIEW}{when} }}\n{then}\n"))
+        .collect();
+    let script: &'static str =
+        Box::leak(format!("{HEAD}\n{PARTS_LAND}\n{finals}{PARTS_PASS}").into_boxed_str());
+    let w = World::new(Setup::new(script)).await;
+    w.store
+        .log
+        .append(
+            Actor::Builder,
+            ProjectEvent::SettingChanged(SettingChange::AgentsReview(AgentsReview::FinishedWork)),
+        )
+        .unwrap();
+    w.send(brief).await;
+    w.until("the builder's task is open", |s| whole(s).is_some())
+        .await;
+    let task = whole(&w.state()).unwrap();
+    (w, task)
+}
+
+fn reviews(s: &ProjectState) -> Vec<TaskId> {
+    s.runs()
+        .filter(|r| r.run.purpose == RunPurpose::Review)
+        .filter_map(|r| r.run.task)
+        .collect()
+}
+
+fn landings_heard(w: &World, to: AgentId) -> usize {
+    w.log()
+        .iter()
+        .filter(|e| {
+            matches!(&e.event, ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::Delivered { what: InboxItem::Landed { .. }, .. },
+            } if *agent == to)
+        })
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn finished_work_gets_one_review_and_its_repair_lands_without_another() {
+    let (w, task) = finished_work(&[SEND_BACK], "Make both halves").await;
+    let s = done(&w, task).await;
+    assert_eq!(reviews(&s), [task], "only the whole is reviewed, and once");
+    assert_eq!(landings_heard(&w, w.lead), 3, "both halves and the repair");
+    assert_eq!(s.task(task).unwrap().send_backs, 1);
+    assert_eq!(reports_seen(&s), [false, true]);
+    for file in ["left.txt", "right.txt", "seam.txt"] {
+        assert!(w.project_dir().join(file).exists(), "{file} is on main");
+    }
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn finished_work_made_in_a_single_part_is_reviewed_too() {
+    let (w, task) = finished_work(&[ACCEPT], "Make one half").await;
+    let s = done(&w, task).await;
+    assert_eq!(reviews(&s), [task]);
+    assert_eq!(landings_heard(&w, w.lead), 1);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_whole_handed_on_lands_its_parts_without_review_and_reviews_the_whole() {
+    let (w, task) = finished_work(&[ACCEPT], "Hand on the halves").await;
+    let s = done(&w, task).await;
+    assert_eq!(reviews(&s), [task], "only the handed-on whole is reviewed");
+    assert_eq!(landings_heard(&w, w.agent("Tech")), 2);
+    for file in ["left.txt", "right.txt"] {
+        assert!(w.project_dir().join(file).exists(), "{file} is on main");
+    }
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_part_that_failed_is_reviewed_though_only_finished_work_is() {
+    let (w, task) = finished_work(&[ACCEPT], "Make a half that fails").await;
+    w.until("the failed part is given to a reviewer", |s| {
+        reviews(s).iter().any(|t| *t != task)
+    })
+    .await;
+    assert_eq!(landings_heard(&w, w.lead), 0);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_reviewer_that_stays_busy_is_noticed_and_left_to_the_builder() {
+    let limit = std::time::Duration::from_secs(3600);
+    let minute = std::time::Duration::from_secs(60);
+    let script: &'static str = Box::leak(script(&[BUSY]).into_boxed_str());
+    let mut setup = Setup::new(script);
+    setup.settings.stuck_review_after = limit;
+    setup.settings.stall_timeout = 24 * limit;
+    let w = World::new(setup).await;
+    w.send("Make both halves").await;
+    w.until("the builder's task is open", |s| whole(s).is_some())
+        .await;
+    let task = whole(&w.state()).unwrap();
+    w.until("the final review runs", |s| s.in_final_review(task))
+        .await;
+    let run = finals(&w.state(), task)[0].run.id;
+    w.until("the reviewer is at work", |s| reviewer_works(s, run))
+        .await;
+    let s = w.state();
+    let started = s
+        .live_lease_of(run)
+        .and_then(|l| s.lease(l))
+        .and_then(|l| l.turn_started)
+        .expect("reviewer turn started");
+
+    w.clock_to(started + limit - minute).await;
+    assert!(
+        w.state().cannot_see_on(task).is_none(),
+        "not noticed before stuck_review_after"
+    );
+
+    w.clock_to(started + limit).await;
+    w.until("the stalled final review waits on the builder", |s| {
+        s.cannot_see_on(task).is_some()
+    })
+    .await;
+    w.open_card(Key::CannotSee(run));
+
+    let asked_again = w.clock.now() + minute;
+    w.clock_to(asked_again).await;
+    w.orch
+        .look_again(w.project, task, "Keep looking.".into())
+        .await
+        .expect("builder asks reviewer to look again");
+    assert!(w.state().cannot_see_on(task).is_none());
+
+    w.clock_to(asked_again + limit - minute).await;
+    assert!(
+        w.state().cannot_see_on(task).is_none(),
+        "look_again resets the review timer"
+    );
+    w.clock_to(asked_again + limit).await;
+    w.until("the stalled final review is noticed again", |s| {
+        s.cannot_see_on(task).is_some()
+    })
+    .await;
+
+    w.orch
+        .review(w.project, task, x100_orch::BuilderVerdict::Approve)
+        .await
+        .expect("the builder decides");
+    w.until("the whole is done", |s| {
+        s.task(task)
+            .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    w.until("the busy reviewer stops", |s| !reviewer_works(s, run))
+        .await;
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reports_by_an_earlier_assignee_do_not_count_toward_final_reviews() {
+    const DISCARD_REPAIRED: &str = r#"steps = [
+  { call = { comment = { on = "{{input:Report on}}", text = "Still split at the seam." } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = { discard = { reason = "Take it back." } } } } },
+]"#;
+    let hand_on_and_report = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Hand on then report" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { held = "{{input:Current task}}" }, effort = "low" } } },
+  { text = "On it." },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Take it back." }
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The whole is ready." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Hand on then report" }
+repeat = true
+steps = [{ text = "The whole is ready." }]
+"#;
+    let (head_top, head_turns) = HEAD.split_once("[[turn]]").unwrap();
+    let script = format!(
+        "{head_top}\n{hand_on_and_report}\n[[turn]]{head_turns}\n\
+[[turn]]\nwhen = {{ {FINAL}, input_contains = \"The whole is ready.\" }}\n{}\n\
+[[turn]]\nwhen = {{ {FINAL}, input_contains = \"The last reviewer asked: The halves do not meet.\" }}\n{DISCARD_REPAIRED}\n\
+[[turn]]\nwhen = {{ {FINAL} }}\n{}\n\
+{PARTS_PASS}",
+        ACCEPT.1, SEND_BACK.1
+    );
+    let (w, task) = scripted(script, "Hand on then report").await;
+    let s = done(&w, task).await;
+    let runs = finals(&s, task);
+    assert_eq!(
+        runs.len(),
+        3,
+        "two reviews of Tech's reports plus the final review of Lead's report"
+    );
+    assert_eq!(
+        s.task(task).unwrap().verdict_by,
+        Some(Party::Agent(runs[2].run.agent))
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_reviewer_that_posts_its_first_half_and_stops_resets_the_silent_count() {
+    const POST_FIRST_HALF_ONLY: Final = (
+        r#", input_contains = "before the first half of your review was in""#,
+        r#"steps = [
+  { call = { comment = { on = "{{input:Task}}", text = "One picture, with nothing over anything else." } } },
+  { text = "First half posted." },
+]"#,
+    );
+    const ACCEPT_ON_SECOND_HALF_NUDGE: Final = (
+        r#", input_contains = "with no verdict on the report you review""#,
+        r#"steps = [
+  { call = { review = { task = "{{input:Task}}", verdict = "accept" } } },
+]"#,
+    );
+    let script: &'static str = Box::leak(
+        script(&[ACCEPT_ON_SECOND_HALF_NUDGE, POST_FIRST_HALF_ONLY, SILENT]).into_boxed_str(),
+    );
+    let mut setup = Setup::new(script);
+    setup.settings.turns_without_progress = 2;
+    let w = World::new(setup).await;
+    w.send("Make both halves").await;
+    w.until("the builder's task is open", |s| whole(s).is_some())
+        .await;
+    let task = whole(&w.state()).unwrap();
+    let s = done(&w, task).await;
+    let runs = finals(&s, task);
+    assert_eq!(
+        runs.len(),
+        1,
+        "posting the first half resets the silent count so the same reviewer finishes"
+    );
+    assert_eq!(
+        s.task(task).unwrap().verdict_by,
+        Some(Party::Agent(runs[0].run.agent))
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_reviewer_waiting_for_room_is_not_marked_stalled() {
+    const ACCEPT_AFTER_RESET: Final = (
+        r#", input_contains = "What you had been given waits for you again""#,
+        ACCEPT.1,
+    );
+    const HIT_LIMIT_ONCE: Final = (
+        "",
+        r#"steps = [{ fail = "usage_limit", detail = "You've hit your usage limit · try again in 4 hours" }]"#,
+    );
+    let limit = std::time::Duration::from_secs(3600);
+    const LEAD_HEARS_THE_VERDICT_AFRESH: &str = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Make " }
+steps = [{ text = "The whole is ready." }]
+"#;
+    let script = script(&[ACCEPT_AFTER_RESET, HIT_LIMIT_ONCE]);
+    let (top, turns) = script.split_once("[[turn]]").unwrap();
+    let script: &'static str = Box::leak(
+        format!("{top}{LEAD_HEARS_THE_VERDICT_AFRESH}\n[[turn]]{turns}").into_boxed_str(),
+    );
+    let mut setup = Setup::new(script);
+    setup.logins = &[(0, "/home/builder/.claude")];
+    setup.settings.stuck_review_after = limit;
+    let w = World::new(setup).await;
+    w.send("Make both halves").await;
+    w.until("the builder's task is open", |s| whole(s).is_some())
+        .await;
+    let task = whole(&w.state()).unwrap();
+    w.until("the final review runs", |s| s.in_final_review(task))
+        .await;
+    let reviewer = finals(&w.state(), task)[0].run.agent;
+    w.until("the final reviewer waits for the usage limit reset", |s| {
+        s.agent(reviewer)
+            .is_some_and(|a| matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
+    })
+    .await;
+    let waited = w.clock.now();
+
+    w.clock_to(waited + 2 * limit).await;
+    w.settle().await;
+    assert!(
+        w.state().cannot_see_on(task).is_none(),
+        "waiting for room past stuck_review_after does not raise a stalled-review card"
+    );
+
+    w.clock_to(waited + 4 * limit + std::time::Duration::from_secs(1))
+        .await;
+    let s = done(&w, task).await;
+    assert_eq!(
+        s.task(task).unwrap().verdict_by,
+        Some(Party::Agent(reviewer)),
+        "after the reset the final reviewer runs and accepts"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paused_project_does_not_count_pause_time_against_a_final_review() {
+    let limit = std::time::Duration::from_secs(3600);
+    let minute = std::time::Duration::from_secs(60);
+    let script: &'static str = Box::leak(script(&[BUSY]).into_boxed_str());
+    let mut setup = Setup::new(script);
+    setup.settings.stuck_review_after = limit;
+    setup.settings.stall_timeout = 24 * limit;
+    let w = World::new(setup).await;
+    w.send("Make both halves").await;
+    w.until("the builder's task is open", |s| whole(s).is_some())
+        .await;
+    let task = whole(&w.state()).unwrap();
+    w.until("the final review runs", |s| s.in_final_review(task))
+        .await;
+    let run = finals(&w.state(), task)[0].run.id;
+    w.until("the reviewer is at work", |s| reviewer_works(s, run))
+        .await;
+    let s = w.state();
+    let started = s
+        .live_lease_of(run)
+        .and_then(|l| s.lease(l))
+        .and_then(|l| l.turn_started)
+        .expect("reviewer turn started");
+
+    w.clock_to(started + limit / 2).await;
+    w.orch.pause(w.project).await.expect("pause project");
+
+    w.clock_to(started + 8 * limit).await;
+    assert!(
+        w.state().cannot_see_on(task).is_none(),
+        "no card while paused"
+    );
+
+    w.orch.resume(w.project).await.expect("resume project");
+    let resumed = w.state().resumed_at().expect("resume timestamp recorded");
+    assert_eq!(
+        w.state().leases_of_run(run).count(),
+        1,
+        "same live lease spans the pause"
+    );
+    w.clock_to(resumed + minute).await;
+    assert!(
+        w.state().cannot_see_on(task).is_none(),
+        "pause time does not trigger a card at resume"
+    );
+
+    w.clock_to(resumed + limit - minute).await;
+    assert!(
+        w.state().cannot_see_on(task).is_none(),
+        "still within stuck_review_after since resume"
+    );
+    w.clock_to(resumed + limit).await;
+    w.until("the stalled final review is noticed after resume", |s| {
+        s.cannot_see_on(task).is_some()
+    })
+    .await;
+
+    w.orch
+        .review(w.project, task, x100_orch::BuilderVerdict::Approve)
+        .await
+        .expect("the builder decides");
+    w.until("the whole is done", |s| {
+        s.task(task)
+            .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    w.until("the busy reviewer stops", |s| !reviewer_works(s, run))
+        .await;
     w.finish().await;
 }

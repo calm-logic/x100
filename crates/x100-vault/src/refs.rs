@@ -7,100 +7,37 @@ pub(crate) trait Decide {
     fn decide(&mut self, reference: CredentialRef, out: &mut Vec<u8>) -> bool;
 }
 
-fn ulid_char(b: u8) -> bool {
-    b.is_ascii_alphanumeric()
-}
-
 fn boundary(b: u8) -> bool {
     !b.is_ascii_alphanumeric()
 }
 
-#[derive(Default)]
-pub(crate) struct Swapper {
-    pending: Vec<u8>,
-    before: Option<u8>,
-}
-
-impl Swapper {
-    pub(crate) fn push(&mut self, chunk: &[u8], decide: &mut impl Decide) -> Vec<u8> {
-        self.pending.extend_from_slice(chunk);
-        let mut out = Vec::with_capacity(self.pending.len());
-        let used = run(&self.pending, self.before, false, &mut out, decide);
-        if used > 0 {
-            self.before = Some(self.pending[used - 1]);
-        }
-        self.pending.drain(..used);
-        out
-    }
-
-    pub(crate) fn finish(&mut self, decide: &mut impl Decide) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.pending.len());
-        run(&self.pending, self.before, true, &mut out, decide);
-        self.pending.clear();
-        out
-    }
-}
-
 pub(crate) fn swap_all(bytes: &[u8], decide: &mut impl Decide) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
-    run(bytes, None, true, &mut out, decide);
+    let mut copied = 0;
+    let mut search = 0;
+    while let Some(found) = memchr::memmem::find(&bytes[search..], PREFIX) {
+        let start = search + found;
+        let end = start + LEN;
+        search = start + 1;
+        let Some(reference) = reference_at(bytes, start, end) else {
+            continue;
+        };
+        out.extend_from_slice(&bytes[copied..start]);
+        if !decide.decide(reference, &mut out) {
+            out.extend_from_slice(&bytes[start..end]);
+        }
+        copied = end;
+        search = end;
+    }
+    out.extend_from_slice(&bytes[copied..]);
     out
 }
 
-fn run(
-    buf: &[u8],
-    before: Option<u8>,
-    last: bool,
-    out: &mut Vec<u8>,
-    decide: &mut impl Decide,
-) -> usize {
-    let mut pos = 0;
-    let mut search = 0;
-    while let Some(found) = memchr::memmem::find(&buf[search..], PREFIX) {
-        let i = search + found;
-        search = i + 1;
-        let prev = if i == 0 { before } else { Some(buf[i - 1]) };
-        if !prev.is_none_or(boundary) {
-            continue;
-        }
-        let body = &buf[i + PREFIX.len()..buf.len().min(i + LEN)];
-        if !body.iter().all(|&b| ulid_char(b)) {
-            continue;
-        }
-        let complete = buf.len() > i + LEN || (last && buf.len() == i + LEN);
-        if !complete {
-            if last {
-                continue;
-            }
-            out.extend_from_slice(&buf[pos..i]);
-            return i;
-        }
-        if buf.get(i + LEN).is_some_and(|&b| !boundary(b)) {
-            continue;
-        }
-        let Ok(reference) = std::str::from_utf8(&buf[i..i + LEN])
-            .expect("checked ASCII")
-            .parse::<CredentialRef>()
-        else {
-            continue;
-        };
-        out.extend_from_slice(&buf[pos..i]);
-        if !decide.decide(reference, out) {
-            out.extend_from_slice(&buf[i..i + LEN]);
-        }
-        pos = i + LEN;
-        search = pos;
-    }
-    if last {
-        out.extend_from_slice(&buf[pos..]);
-        return buf.len();
-    }
-    let keep = (1..PREFIX.len())
-        .rev()
-        .find(|&k| buf.len() >= pos + k && buf.ends_with(&PREFIX[..k]))
-        .map_or(buf.len(), |k| buf.len() - k);
-    out.extend_from_slice(&buf[pos..keep]);
-    keep
+fn reference_at(bytes: &[u8], start: usize, end: usize) -> Option<CredentialRef> {
+    let stands_alone = start.checked_sub(1).is_none_or(|i| boundary(bytes[i]))
+        && bytes.get(end).is_none_or(|b| boundary(*b));
+    let text = std::str::from_utf8(bytes.get(start..end)?).ok()?;
+    stands_alone.then(|| text.parse().ok()).flatten()
 }
 
 #[cfg(test)]
@@ -147,32 +84,18 @@ mod tests {
     }
 
     #[test]
-    fn a_reference_split_at_every_point_is_swapped() {
-        let (_, known, _) = table();
-        let text = format!("{{\"key\":\"{known}\"}}");
-        for split in 0..=text.len() {
-            for second in split..=text.len() {
-                let (mut t, ..) = table();
-                let mut s = Swapper::default();
-                let mut out = s.push(&text.as_bytes()[..split], &mut t);
-                out.extend(s.push(&text.as_bytes()[split..second], &mut t));
-                out.extend(s.push(&text.as_bytes()[second..], &mut t));
-                out.extend(s.finish(&mut t));
-                assert_eq!(
-                    String::from_utf8(out).unwrap(),
-                    "{\"key\":\"VALUE\"}",
-                    "{split} {second}"
-                );
-            }
+    fn a_reference_cut_short_or_beside_another_is_told_apart() {
+        let (mut t, known, _) = table();
+        let short = &known[..known.len() - 1];
+        for (text, expected) in [
+            (known.clone(), "VALUE".to_owned()),
+            (short.to_owned(), short.to_owned()),
+            (format!("ref_ref_{known}"), "ref_ref_VALUE".to_owned()),
+            (format!("{known},{known}"), "VALUE,VALUE".to_owned()),
+            (format!("ref_é{known}"), "ref_éVALUE".to_owned()),
+        ] {
+            let out = swap_all(text.as_bytes(), &mut t);
+            assert_eq!(String::from_utf8(out).unwrap(), expected, "{text}");
         }
-    }
-
-    #[test]
-    fn a_stream_without_references_is_not_held() {
-        let (mut t, ..) = table();
-        let mut s = Swapper::default();
-        assert_eq!(s.push(b"hello world", &mut t), b"hello world");
-        assert_eq!(s.push(b" and r", &mut t), b" and ");
-        assert_eq!(s.push(b"eference", &mut t), b"reference");
     }
 }

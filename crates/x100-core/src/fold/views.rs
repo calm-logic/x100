@@ -13,12 +13,10 @@ use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, RunId, TaskId};
 use crate::job::{JobState, ProjectJob};
 use crate::money::{Money, Percent, Usage};
 
+use crate::review::AgentsReview;
 use crate::run::{Lease, LeaseGrant, LeaseStart, LeaseState, Run, RunPurpose};
 use crate::task::TaskState;
 use crate::time::Timestamp;
-
-const FINAL_REVIEWS: usize = 2;
-const PARTS_OF_A_WHOLE: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -212,19 +210,46 @@ impl ProjectState {
 
     pub fn wants_final_review(&self, task: TaskId) -> bool {
         let reviewed = self
-            .reports_of(task)
+            .reports_to_builder(task)
             .filter(|r| self.went_to_review(task, *r))
             .count();
-        self.is_the_builders(task) && self.is_a_whole(task) && reviewed < FINAL_REVIEWS
+        self.is_the_builders(task)
+            && self.is_a_whole(task)
+            && reviewed < self.agents_review().final_reviews()
     }
 
-    pub fn is_a_whole(&self, task: TaskId) -> bool {
+    fn delegated_by_builder(&self, task: TaskId) -> bool {
         self.tasks
             .get(&task)
             .and_then(|t| t.state.assignment())
             .is_some_and(|a| a.delegated_by(crate::party::Party::Builder))
+    }
+
+    pub fn is_a_whole(&self, task: TaskId) -> bool {
+        self.delegated_by_builder(task)
             && self.reflection_of(task).is_none()
-            && self.parts_done(task) >= PARTS_OF_A_WHOLE
+            && self.parts_done(task) >= self.agents_review().parts_of_a_whole()
+    }
+
+    pub fn agents_review(&self) -> AgentsReview {
+        self.project()
+            .map(|p| p.settings.review.agents)
+            .unwrap_or_default()
+    }
+
+    pub fn lands_without_a_review_of_its_own(&self, task: TaskId) -> bool {
+        self.agents_review() == AgentsReview::FinishedWork
+            && self
+                .root_of(task)
+                .is_some_and(|root| root != task && self.delegated_by_builder(root))
+    }
+
+    fn root_of(&self, task: TaskId) -> Option<TaskId> {
+        let mut at = task;
+        while let Some(parent) = self.tasks.get(&at)?.task.parent {
+            at = parent;
+        }
+        Some(at)
     }
 
     pub fn is_a_finished_whole(&self, task: TaskId) -> bool {
@@ -261,6 +286,13 @@ impl ProjectState {
             .map(|e| e.seq)
     }
 
+    fn reports_to_builder(&self, task: TaskId) -> impl Iterator<Item = Seq> {
+        self.chat.iter().filter_map(move |e| match e.item {
+            super::records::ChatItem::Report { task: t, .. } if t == task => Some(e.seq),
+            _ => None,
+        })
+    }
+
     fn went_to_review(&self, task: TaskId, report: Seq) -> bool {
         let next = self.reports_of(task).find(|r| *r > report);
         self.review_runs_on(task)
@@ -270,7 +302,7 @@ impl ProjectState {
     pub fn is_held_back(&self, entry: &super::records::ChatEntry) -> bool {
         match entry.item {
             super::records::ChatItem::Report { task, .. } => {
-                let told = self.reports_of(task).last() == Some(entry.seq)
+                let told = self.reports_to_builder(task).last() == Some(entry.seq)
                     && self
                         .tasks
                         .get(&task)

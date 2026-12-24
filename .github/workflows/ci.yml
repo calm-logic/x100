@@ -2,13 +2,54 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.scope.outputs.rust }}
+      mobile: ${{ steps.scope.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: scripts/check-scope-test.sh
+      - id: scope
+        run: |
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            scripts/check-scope.sh HEAD^1 | tee -a "$GITHUB_OUTPUT"
+          else
+            printf 'rust=true\nmobile=true\n' >> "$GITHUB_OUTPUT"
+          fi
+
+  mobile:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.mobile != 'false' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
   check:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     name: ${{ matrix.suite == 'default' && 'check' || 'bench and Docker' }} (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -66,6 +107,8 @@ jobs:
   # through `x100d relay`. The daemon is Linux only, so the workspace is not built here. The runner's
   # Visual Studio provides MSVC and the Windows SDK, whose resource compiler GPUI's build needs.
   windows-clients:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: windows-latest
     # The client's unit tests need nothing of the machine, so none is skipped.
     env:
@@ -82,6 +125,8 @@ jobs:
   # The Preview tab's helper links WebKitGTK, which the workspace build leaves out, so it is built
   # on its own here.
   preview-helper:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -96,6 +141,8 @@ jobs:
       - run: cargo clippy -p x100-preview --features webkit --all-targets -- -D warnings
 
   licences:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -47,9 +47,9 @@ rm -f -- "$report" || exit
 
 status=0
 if "$doctests" || [[ $where == nested && ${#packages[@]} -gt 0 ]]; then
-    cargo test --workspace --doc || status=$?
+    scripts/time-stage.sh doc-tests cargo test --workspace --doc || status=$?
 fi
-cargo nextest run --profile "$profile" "${workspace[@]}" "$@" || status=$?
+scripts/time-stage.sh nextest cargo nextest run --profile "$profile" "${workspace[@]}" "$@" || status=$?
 if [[ -f $report ]]; then
     python3 scripts/test-summary.py "$report" || exit
 elif (( status == 0 )); then

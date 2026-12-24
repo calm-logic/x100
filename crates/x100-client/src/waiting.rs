@@ -276,13 +276,20 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
             let name = words::harness(daemon, *harness);
             let h = daemon.harness(*harness);
             let login = h.and_then(|h| h.login.as_ref());
+            let on_token = h.is_some_and(x100_core::harness::Harness::is_on_token);
             let sign_in = match h.map(|h| &h.kind) {
+                _ if on_token => {
+                    "run `claude setup-token` in a terminal and replace the token in Credentials"
+                }
                 Some(HarnessKind::ClaudeCode | HarnessKind::ClaudeCodeTerminal) => {
                     "sign in again with `/login` in Claude Code"
                 }
                 _ => "sign in again with its program",
             };
             let what = match (why, login.is_some()) {
+                (Blocked::KeyRefused, _) if on_token => format!(
+                    "the provider still refuses its token after the daemon's tries: {sign_in}"
+                ),
                 (Blocked::KeyRefused, false) => {
                     "the provider still refuses its key after the daemon's tries: replace the \
                      key in Credentials"
@@ -296,6 +303,10 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                         Some(login) => (
                             format!("the login at {}", login.0),
                             format!("Add credit or {sign_in} on an account with credit."),
+                        ),
+                        None if on_token => (
+                            "the account of its token".into(),
+                            format!("Add credit, or {sign_in}, made on an account with credit."),
                         ),
                         None => (
                             "the provider account".into(),
@@ -450,6 +461,57 @@ mod tests {
     use x100_core::testing::LogBuilder;
 
     use super::question_answered;
+
+    #[test]
+    fn a_refused_token_says_how_to_make_a_new_one_and_a_refused_login_to_sign_in() {
+        use x100_core::event::{DaemonEvent, Envelope, Seq};
+        use x100_core::fold::{DaemonState, Waiting, WaitingKind};
+        use x100_core::harness::{Blocked, Harness, HarnessKind, Login};
+        use x100_core::id::CredentialRef;
+        use x100_core::party::Actor;
+        use x100_core::testing::{CLAUDE, daemon_log};
+        use x100_core::time::Timestamp;
+
+        let start = Timestamp::from_millis(0);
+        let mut daemon = DaemonState::fold(&daemon_log(start)).unwrap();
+        let mut said = |login: Option<&str>, credential, why| {
+            let on = Harness {
+                kind: HarnessKind::ClaudeCodeTerminal,
+                login: login.map(|dir| Login(dir.into())),
+                credential,
+                ..daemon.harness(CLAUDE).unwrap().clone()
+            };
+            let changed = Envelope {
+                seq: Seq(daemon.seq().unwrap().0 + 1),
+                at: Timestamp::from_millis(9_000_000),
+                by: Actor::Daemon,
+                event: DaemonEvent::HarnessUpdated(on),
+            };
+            daemon.apply(&changed).unwrap();
+            let kind = WaitingKind::Harness {
+                harness: CLAUDE,
+                why,
+                occurrence: changed.seq,
+            };
+            let since = changed.at;
+            super::title(None, &daemon, &Waiting { kind, since })
+        };
+        let token = Some(CredentialRef::from_u128(1));
+        for why in [
+            Blocked::KeyRefused,
+            Blocked::PaymentRefused,
+            Blocked::LoginNeeded,
+        ] {
+            let on_login = said(Some("/home/builder/.claude"), None, why);
+            assert!(
+                on_login.contains("sign in again with `/login`"),
+                "{on_login}"
+            );
+            let on_token = said(None, token, why);
+            assert!(on_token.contains("run `claude setup-token`"), "{on_token}");
+            assert!(!on_token.contains("/login"), "{on_token}");
+        }
+    }
 
     #[test]
     fn a_message_answers_the_question_it_replies_to_or_else_the_leads_oldest() {

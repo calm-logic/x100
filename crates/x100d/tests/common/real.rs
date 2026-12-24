@@ -96,6 +96,10 @@ impl Real {
         if super::available::skip_without_sandbox() {
             return None;
         }
+        Some(Real::open(program).await)
+    }
+
+    pub async fn open(program: Program) -> Real {
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         let data = dir.path().join("data");
         let home = dir.path().join("home");
@@ -127,7 +131,7 @@ impl Real {
         ];
         let daemon = DaemonProc::spawn_in(args(&data), &env);
         let client = connect(&data).await;
-        Some(Real {
+        Real {
             dir,
             data,
             provider,
@@ -135,7 +139,7 @@ impl Real {
             client,
             program,
             env,
-        })
+        }
     }
 
     pub async fn another_client(&self) -> Client {

@@ -449,9 +449,8 @@ steps = [
 ]
 "#;
 
-fn turns_started_after(log: &[x100_core::event::Envelope<ProjectEvent>], seq: u64) -> usize {
+fn turns_started(log: &[x100_core::event::Envelope<ProjectEvent>]) -> usize {
     log.iter()
-        .filter(|e| e.seq.0 > seq)
         .filter(|e| {
             matches!(
                 e.event,
@@ -480,6 +479,14 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
     let turns = format!("{}{PAUSE}", set_up("PAUSE"));
     let mut rig = Rig::start("pause", &turns).await;
     rig.client
+        .request(x100_proto::SetDaemonSetting {
+            setting: x100_core::settings::DaemonSetting::DefaultWaitDeadline(Duration::from_secs(
+                2 * 3600,
+            )),
+        })
+        .await
+        .unwrap();
+    rig.client
         .request(ChangeProjectSetting {
             project: rig.project,
             change: SettingChange::AskMeAbout(AskMeAbout::Nothing),
@@ -505,6 +512,9 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
             .unwrap()
     };
     let wake = job_of(&|d| matches!(d, ProjectJob::Wake { note, .. } if note == "WAKE-NOTE"));
+    let JobState::Scheduled { due: wake_due, .. } = p.job(wake).unwrap().state else {
+        panic!("the wake is scheduled");
+    };
     let check = job_of(&|d| matches!(d, ProjectJob::Delegate { title, .. } if title == "Check"));
     let deadlines: Vec<(x100_core::id::JobId, Timestamp)> = p
         .jobs()
@@ -524,7 +534,7 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         })
         .await
         .unwrap();
-    let paused_at = rig.state().seq().unwrap().0;
+    rig.clock_to(wake_due).await;
     rig.client
         .send_chat(rig.project, "WHILE PAUSED", vec![], None)
         .await
@@ -532,38 +542,10 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
 
     let ten_hours = START + Duration::from_secs(10 * 3600);
     rig.clock_to(ten_hours).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let log = rig.log().await;
-    assert_eq!(
-        turns_started_after(&log, paused_at),
-        0,
-        "no turn in a pause"
-    );
-    assert_eq!(fired(&log, wake), 0);
-    assert_eq!(fired(&log, check), 0);
-    assert!(!log.iter().any(|e| e.seq.0 > paused_at
-        && matches!(
-            &e.event,
-            ProjectEvent::Agent {
-                event: x100_core::agent::AgentEvent::WaitEnded {
-                    end: x100_core::wait::WaitEnd::Expired,
-                    ..
-                },
-                ..
-            }
-        )));
-
     rig.kill_and_restart_daemon().await;
     assert!(rig.state().is_paused());
-    rig.clock_to(ten_hours + Duration::from_secs(3600)).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let log = rig.log().await;
-    assert_eq!(
-        turns_started_after(&log, paused_at),
-        0,
-        "no turn after a restart either"
-    );
-    assert_eq!(fired(&log, wake), 0);
+    let resume_at = ten_hours + Duration::from_secs(3600);
+    rig.clock_to(resume_at).await;
 
     rig.client
         .request(ResumeProject {
@@ -571,12 +553,42 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         })
         .await
         .unwrap();
-    let resumed = rig.state();
+    let log = rig.log().await;
+    let pause = log
+        .iter()
+        .position(|e| matches!(e.event, ProjectEvent::Paused))
+        .unwrap();
+    let resume = log
+        .iter()
+        .position(|e| matches!(e.event, ProjectEvent::Resumed))
+        .unwrap();
+    let during_pause = &log[pause + 1..resume];
+    assert_eq!(
+        turns_started(during_pause),
+        0,
+        "no turn in a pause, including after restart"
+    );
+    assert_eq!(fired(during_pause, wake), 0);
+    assert_eq!(fired(during_pause, check), 0);
+    assert!(!during_pause.iter().any(|e| matches!(
+        &e.event,
+        ProjectEvent::Agent {
+            event: x100_core::agent::AgentEvent::WaitEnded {
+                end: x100_core::wait::WaitEnd::Expired,
+                ..
+            },
+            ..
+        }
+    )));
+    let resumed = ProjectState::fold(&log[..=resume]).unwrap();
+    assert_eq!(log[pause].at, START);
+    assert_eq!(log[resume].at, resume_at);
+    let elapsed = resume_at.since(START);
     let mut moved = 0;
     for (job, due) in &deadlines {
         match resumed.job(*job).unwrap().state {
             JobState::Scheduled { due: now_due, .. } => {
-                assert!(now_due > *due + Duration::from_secs(10 * 3600), "{job}");
+                assert_eq!(now_due, *due + elapsed, "{job}");
                 moved += 1;
             }
             JobState::Cancelled => {}
@@ -584,8 +596,7 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         }
     }
     assert_eq!(moved, 1, "the lead's deadline is still to come, later");
-    rig.clock_to(ten_hours + Duration::from_secs(3600) + Duration::from_millis(1))
-        .await;
+    rig.clock_to(resume_at + Duration::from_millis(1)).await;
     rig.until("the lead woke and reported", |p| reported_summary(p, timed))
         .await;
     rig.until("a check was delegated and reported", |p| {

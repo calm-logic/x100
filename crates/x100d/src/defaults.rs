@@ -6,6 +6,7 @@ use x100_core::fold::DaemonState;
 use x100_core::id::HarnessId;
 use x100_core::money::Money;
 use x100_core::project::Settings;
+use x100_core::review::{AgentsReview, Review};
 
 pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
     Settings {
@@ -13,7 +14,10 @@ pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(100),
 
-        review: Default::default(),
+        review: Review {
+            agents: AgentsReview::FinishedWork,
+            ..Review::default()
+        },
         sandbox: Default::default(),
 
         remote_repo: false,
@@ -34,7 +38,7 @@ fn allowed(daemon: &DaemonState, scripted: bool) -> BTreeSet<HarnessId> {
         .machines()
         .flat_map(|m| m.harnesses.iter())
         .filter_map(|id| daemon.harness(*id))
-        .filter(|h| scripted || h.login.is_some())
+        .filter(|h| scripted || h.login.is_some() || h.is_on_token())
         .map(|h| h.id)
         .collect()
 }

@@ -126,13 +126,16 @@ fn of_the_source(package: &Path, not_for_agents: &[&str]) -> Vec<(String, String
 fn read_by_agents() -> Vec<(String, String)> {
     let mut texts = Vec::new();
     for specs in [true, false] {
-        for (role, guide) in [
-            ("project lead", guide::guide(true, specs)),
-            ("agent", guide::guide(false, specs)),
-            ("reviewer", guide::review_guide(specs)),
-        ] {
-            texts.push((format!("the {role}'s guide"), guide));
+        for agents in x100_core::review::AgentsReview::ALL {
+            for (role, guide) in [
+                ("project lead", guide::guide(true, specs, agents)),
+                ("agent", guide::guide(false, specs, agents)),
+                ("final reviewer", guide::final_review(true, false, agents)),
+            ] {
+                texts.push((format!("the {role}'s guide"), guide));
+            }
         }
+        texts.push(("the reviewer's guide".into(), guide::review_guide(specs)));
     }
     for tool in Tool::ALL {
         let schema = crate::tools::schema::schema(tool).to_string();

@@ -433,7 +433,15 @@ async fn a_client_whose_daemon_moves_onto_another_build_says_so() {
     let marks = env.dir.path().join("started-with");
     install.replace_with(&format!("#!/bin/sh\necho \"$@\" > '{}'\n", marks.display()));
     exits(&mut daemon).await;
-    let with = std::fs::read_to_string(&marks).expect("the new program was started");
+    let mut with = String::new();
+    for _ in 0..400 {
+        with = std::fs::read_to_string(&marks).unwrap_or_default();
+        if with.ends_with('\n') {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(!with.is_empty(), "the new program was started");
     assert!(
         with.contains(&format!("--data-dir {}", env.data.display()))
             && with
@@ -699,6 +707,7 @@ mod installer {
                 &self.install.bin,
                 &self.env.data,
                 &state,
+                3,
             ))
             .await
         }
@@ -770,13 +779,15 @@ mod installer {
         programs: &Path,
         data: &Path,
         state: &Path,
+        silence: u64,
     ) -> tokio::process::Command {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.py");
         let mut command = tokio::process::Command::new("python3");
         command
             .arg(script)
             .args([action, "--no-windows", "--commit", "0123456789abcdef"])
-            .args(["--wait", "60", "--silence", "3"])
+            .args(["--wait", "60", "--silence"])
+            .arg(silence.to_string())
             .arg("--built")
             .arg(built)
             .arg("--programs")
@@ -968,7 +979,14 @@ mod installer {
         for tool in ["python3", "git", "bwrap", "systemd-run", "true", "sh"] {
             std::os::unix::fs::symlink(Path::new("/usr/bin").join(tool), tools.join(tool)).unwrap();
         }
-        let mut installer = installer(&built, "install", &programs, &data, &fresh.join("state"));
+        let mut installer = installer(
+            &built,
+            "install",
+            &programs,
+            &data,
+            &fresh.join("state"),
+            20,
+        );
         installer
             .env("HOME", &fresh)
             .env("PATH", &tools)
@@ -1016,5 +1034,61 @@ mod installer {
         assert!(world.installed() == old);
         assert!(running(world.daemon.pid()));
         world.still_whole().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn two_saves_of_the_same_commit_in_one_second_keep_distinct_ordered_backups() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.py");
+        let check = r#"
+import importlib.util, pathlib, sys, types
+
+spec = importlib.util.spec_from_file_location("install", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+root = pathlib.Path(sys.argv[2])
+for name in ("programs", "data", "state/versions"):
+    (root / name).mkdir(parents=True, exist_ok=True)
+(root / "programs/x100d").write_bytes(b"v1")
+
+opts = types.SimpleNamespace(
+    programs=root / "programs",
+    data=root / "data",
+    state=root / "state",
+    windows=False,
+    wait=60,
+    silence=3,
+    host_tests=False,
+)
+inst = mod.Installer(opts)
+inst.daemon.pid = lambda: None
+inst.daemon.arguments = lambda: []
+
+times = iter([1_800_000_000_123_456_789] * 2 + [1_800_000_000_123_456_790, 1_800_000_000_200_000_000])
+mod.time.time_ns = lambda: next(times)
+
+saved = [inst._save("0123456789abcdef") for _ in range(4)]
+assert len(set(saved)) == 4, saved
+names = [p.name for p in saved]
+assert names == sorted(names), names
+
+inst._forget_old_versions()
+kept = sorted(p.name for p in (root / "state/versions").glob("*-before-*"))
+assert kept == names[-mod.VERSIONS_KEPT:], (kept, names)
+"#;
+        let out = tokio::process::Command::new("python3")
+            .args(["-c", check])
+            .arg(&script)
+            .arg(dir.path())
+            .output()
+            .await
+            .expect("python3 runs");
+        assert!(
+            out.status.success(),
+            "stdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }

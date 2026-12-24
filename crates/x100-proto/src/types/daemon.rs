@@ -148,6 +148,10 @@ pub enum ConnectAuth {
         #[serde(with = "secret::wire")]
         key: Secret,
     },
+    Token {
+        #[serde(with = "secret::wire")]
+        token: Secret,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

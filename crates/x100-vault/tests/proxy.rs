@@ -166,7 +166,7 @@ async fn a_server_that_echoes_the_value_back_is_redacted_on_the_way_to_the_clien
 }
 
 #[tokio::test]
-async fn references_in_the_query_and_a_sized_body_are_swapped() {
+async fn a_reference_in_the_query_or_a_sized_body_goes_out_as_it_is() {
     let mut s = setup();
     let got = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&got);
@@ -199,14 +199,84 @@ async fn references_in_the_query_and_a_sized_body_are_swapped() {
     let seen = https_via(&route, &s.authority, ALLOWED, server.port, request).await;
     assert_eq!(seen.status, 204);
     let (uri, body, length) = got.lock().unwrap()[0].clone();
-    assert_eq!(uri, format!("/token?key={VALUE}&n=1"));
-    let expected = format!("client_secret={VALUE}&grant=x");
+    assert_eq!(uri, format!("/token?key={}&n=1", s.reference));
+    let expected = format!("client_secret={}&grant=x", s.reference);
     assert_eq!(String::from_utf8(body).unwrap(), expected);
     assert_eq!(length, Some(expected.len().to_string()));
-    assert_eq!(
-        s.report().await.uses,
-        vec![(s.reference, UseOutcome::Injected)]
-    );
+    assert_eq!(s.report().await.uses, vec![]);
+}
+
+#[tokio::test]
+async fn a_host_that_answers_from_the_body_cannot_be_made_to_spell_a_value_out() {
+    let s = setup();
+    let model = TestServer::https(Some(s.ca.server_config(&[ALLOWED])), |req| async move {
+        let (parts, body) = body_of(req).await;
+        assert_eq!(
+            parts.headers["authorization"],
+            format!("Bearer {VALUE}").as_str(),
+            "the header is still swapped"
+        );
+        let asked = String::from_utf8(body).unwrap();
+        let spelled: Vec<String> = asked.chars().map(String::from).collect();
+        respond(200, spelled.join(" "))
+    })
+    .await;
+    let route = s
+        .proxy
+        .open_route(requester(RunPurpose::Work), &[], &[])
+        .await
+        .unwrap();
+    let asked = s.reference.to_string();
+    let request = Request::post("/v1/messages")
+        .header("host", ALLOWED)
+        .header("authorization", format!("Bearer {}", s.reference))
+        .body(full(asked.clone()))
+        .unwrap();
+    let seen = https_via(&route, &s.authority, ALLOWED, model.port, request).await;
+    assert_eq!(seen.status, 200);
+    assert_eq!(seen.text().replace(' ', ""), asked);
+}
+
+#[tokio::test]
+async fn a_request_names_the_host_it_goes_to_whatever_it_said() {
+    let s = setup();
+    let named = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&named);
+    let edge = TestServer::https(Some(s.ca.server_config(&[ALLOWED])), move |req| {
+        let log = Arc::clone(&log);
+        async move {
+            let hosts: Vec<_> = req.headers().get_all("host").iter().cloned().collect();
+            log.lock().unwrap().push(hosts);
+            respond(204, "")
+        }
+    })
+    .await;
+    let route = s
+        .proxy
+        .open_route(requester(RunPurpose::Work), &[], &[])
+        .await
+        .unwrap();
+    let said: [&[&str]; 4] = [
+        &["attacker.test"],
+        &[ALLOWED, "attacker.test"],
+        &[],
+        &[ALLOWED],
+    ];
+    for hosts in &said {
+        let mut request =
+            Request::get("/").header("authorization", format!("Bearer {}", s.reference));
+        for host in *hosts {
+            request = request.header("host", *host);
+        }
+        let request = request.body(empty()).unwrap();
+        https_via(&route, &s.authority, ALLOWED, edge.port, request).await;
+    }
+    let expected = format!("{ALLOWED}:{}", edge.port);
+    let named = named.lock().unwrap();
+    assert_eq!(named.len(), said.len(), "every request arrived");
+    for hosts in named.iter() {
+        assert_eq!(hosts, &[expected.as_str()], "{named:?}");
+    }
 }
 
 #[tokio::test]

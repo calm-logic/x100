@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[cfg(target_os = "macos")]
+use x100_sandbox::Seatbelt;
 use x100_sandbox::toolchain::Node;
 use x100_sandbox::{Backend, Bubblewrap, Container, Runtime, SandboxSpec, Toolchain};
 
@@ -21,6 +23,20 @@ pub fn tag(config: &Config) -> String {
 const SHIM: &str = r#"#!/bin/sh
 # Made by x100d (ADD-29): builds in all of its sandboxes together take a slot.
 real={real}
+helper={helper}
+locker=
+if command -v flock >/dev/null 2>&1; then
+  locker=flock
+elif [ -x "$helper" ]; then
+  locker=helper
+fi
+memory() {
+  if [ -r /proc/meminfo ]; then
+    awk '/^MemTotal:/ {t = $2 * 1024} /^MemAvailable:/ {a = $2 * 1024} END {if (t) printf "%.0f %.0f\n", t, a}' /proc/meminfo
+  elif [ -x "$helper" ]; then
+    "$helper" memory
+  fi
+}
 # The cargo found when the daemon started may not be shown in this sandbox, such as a wrapper of
 # the builder's earlier on the daemon's PATH: then the toolchain the sandbox is told of, then the
 # next cargo on PATH that is not this shim.
@@ -45,11 +61,11 @@ fi
 if [ -n "${X100_BUILD_SLOT_TAKEN:-}" ]; then
   unset X100_BUILD_SLOT_TAKEN
   floor=${X100_BUILD_MEMORY_FLOOR:-0}
-  total=$(awk '/^MemTotal:/ {print $2 * 1024}' /proc/meminfo 2>/dev/null)
+  total=$(memory | awk '{print $1}')
   if [ -n "$total" ] && [ "$total" -ge "$floor" ]; then
     told=
     while :; do
-      free=$(awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo 2>/dev/null)
+      free=$(memory | awk '{print $2}')
       [ -z "$free" ] || [ "$free" -ge "$floor" ] && break
       if [ -z "$told" ]; then
         echo "x100: this build waits until $floor bytes of memory are free" >&2
@@ -67,8 +83,11 @@ if [ -n "${X100_BUILD_SLOT_TAKEN:-}" ]; then
   command -v nice >/dev/null 2>&1 && set -- nice -n 19 "$@"
   # The agent's own lock, shared with its other builds: while any holds it, the daemon removes
   # nothing the agent built, and a removal under way makes the build wait for it.
-  if [ -n "${X100_BUILD_LOCK:-}" ] && command -v flock >/dev/null 2>&1; then
-    set -- flock -s -o "$X100_BUILD_LOCK" "$@"
+  if [ -n "${X100_BUILD_LOCK:-}" ]; then
+    case "$locker" in
+      flock) set -- flock -s -o "$X100_BUILD_LOCK" "$@" ;;
+      helper) set -- "$helper" lock -s -o "$X100_BUILD_LOCK" "$@" ;;
+    esac
   fi
   exec "$@"
 fi
@@ -86,7 +105,7 @@ esac
 slots=${X100_BUILD_SLOTS:-}
 n=${X100_BUILD_SLOT_COUNT:-0}
 if [ -n "${X100_BUILD_SLOT:-}" ] || [ -z "$slots" ] || [ "$n" -lt 1 ] \
-  || ! command -v flock >/dev/null 2>&1; then
+  || [ -z "$locker" ]; then
   exec "$real" "$@"
 fi
 told=
@@ -95,7 +114,10 @@ while :; do
   while [ "$i" -lt "$n" ]; do
     slot="$slots/slot$i"
     if [ -f "$slot" ]; then
-      X100_BUILD_SLOT=$slot X100_BUILD_SLOT_TAKEN=1 flock -n -o -E 249 "$slot" "$0" "$@"
+      case "$locker" in
+        flock) X100_BUILD_SLOT=$slot X100_BUILD_SLOT_TAKEN=1 flock -n -o -E 249 "$slot" "$0" "$@" ;;
+        helper) X100_BUILD_SLOT=$slot X100_BUILD_SLOT_TAKEN=1 "$helper" lock -n -E 249 "$slot" "$0" "$@" ;;
+      esac
       rc=$?
       [ "$rc" -ne 249 ] && exit "$rc"
     fi
@@ -119,8 +141,9 @@ pub fn build_shim(config: &Config, n: u32) -> Option<PathBuf> {
         .map(|h| h.join(".cargo/bin/cargo"))
         .filter(|p| p.is_file())
         .or_else(|| on_path("cargo"))?;
+    let helper = sandbox_helper(config).unwrap_or_default();
     let at = builds_dir_of(&config.data_dir);
-    match write_shim(&at, &real).and_then(|()| x100_orch::ensure_slots(&at, n)) {
+    match write_shim(&at, &real, &helper).and_then(|()| x100_orch::ensure_slots(&at, n)) {
         Ok(()) => Some(at),
         Err(e) => {
             eprintln!("x100: no build slots, so sandboxes' builds are not limited: {e}");
@@ -129,18 +152,26 @@ pub fn build_shim(config: &Config, n: u32) -> Option<PathBuf> {
     }
 }
 
-pub fn write_shim(at: &Path, real: &Path) -> std::io::Result<()> {
+fn quoted(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
+}
+
+pub fn write_shim(at: &Path, real: &Path, helper: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(at.join("bin"))?;
-    let quoted = format!("'{}'", real.display().to_string().replace('\'', "'\\''"));
     let shim = at.join("bin").join("cargo");
-    std::fs::write(&shim, SHIM.replace("{real}", &quoted))?;
+    let text = SHIM
+        .replace("{real}", &quoted(real))
+        .replace("{helper}", &quoted(helper));
+    std::fs::write(&shim, text)?;
     std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))
 }
 
 fn sandbox_runs_host_binary(sandbox: SandboxKind, host_is_linux: bool) -> bool {
     match sandbox {
         SandboxKind::Bubblewrap => true,
+        #[cfg(target_os = "macos")]
+        SandboxKind::Seatbelt => true,
         SandboxKind::Docker | SandboxKind::Podman => host_is_linux,
     }
 }
@@ -175,23 +206,39 @@ pub fn install_orchestrate_helper(config: &Config) {
     }
 }
 
+fn sandbox_helper(config: &Config) -> Result<PathBuf, String> {
+    match &config.sandbox_helper {
+        Some(h) => Ok(h.clone()),
+        None => Ok(std::env::current_exe()
+            .map_err(|e| format!("cannot find the sandbox's helper: {e}"))?
+            .with_file_name("x100d-sandbox")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn end_leftovers(base: &Path, helper: &Path) -> Result<(), String> {
+    Seatbelt::new(helper)
+        .end_leftovers(base)
+        .await
+        .map_err(|e| format!("the sandboxes an earlier daemon left could not be ended: {e}"))
+}
+
 pub async fn backend(config: &Config) -> Result<Arc<dyn Backend>, String> {
     let base = dir(config);
-    let _ = std::fs::remove_dir_all(&base);
-    let helper = match &config.sandbox_helper {
-        Some(h) => h.clone(),
-        None => std::env::current_exe()
-            .map_err(|e| format!("cannot find the sandbox's helper: {e}"))?
-            .with_file_name("x100d-sandbox"),
-    };
+    let helper = sandbox_helper(config)?;
     if !helper.is_file() {
         return Err(format!(
             "the sandbox's helper {} is missing",
             helper.display()
         ));
     }
+    #[cfg(target_os = "macos")]
+    end_leftovers(&base, &helper).await?;
+    let _ = std::fs::remove_dir_all(&base);
     let backend: Arc<dyn Backend> = match config.sandbox {
         SandboxKind::Bubblewrap => Arc::new(Bubblewrap::new(&helper)),
+        #[cfg(target_os = "macos")]
+        SandboxKind::Seatbelt => Arc::new(Seatbelt::new(&helper)),
         SandboxKind::Docker | SandboxKind::Podman => {
             let runtime = match config.sandbox {
                 SandboxKind::Podman => Runtime::podman(),
@@ -305,6 +352,10 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
         })
 }
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
+
 #[cfg(test)]
 mod slot_tests {
     use std::os::unix::process::CommandExt;
@@ -315,6 +366,59 @@ mod slot_tests {
     use super::write_shim;
 
     const LIMIT: Duration = Duration::from_secs(60);
+
+    #[derive(Default)]
+    struct Groups(std::cell::RefCell<Vec<i32>>);
+
+    trait SpawnIn {
+        fn spawn_in(&mut self, groups: &Groups) -> Child;
+    }
+
+    impl SpawnIn for Command {
+        fn spawn_in(&mut self, groups: &Groups) -> Child {
+            let child = self.process_group(0).spawn().unwrap();
+            groups.0.borrow_mut().push(child.id() as i32);
+            child
+        }
+    }
+
+    impl Drop for Groups {
+        fn drop(&mut self) {
+            if !std::thread::panicking() {
+                return;
+            }
+            for id in self.0.borrow().iter() {
+                let group = nix::unistd::Pid::from_raw(*id);
+                let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
+            }
+        }
+    }
+
+    fn helper() -> PathBuf {
+        let exe = std::env::current_exe().unwrap();
+        let helper = exe.parent().unwrap().with_file_name("x100d-sandbox");
+        assert!(
+            helper.is_file(),
+            "{} is missing: build the workspace first",
+            helper.display()
+        );
+        helper
+    }
+
+    fn write(at: &Path, real: &Path) {
+        write_shim(at, real, &helper()).unwrap();
+    }
+
+    fn wrapper_lock() -> Command {
+        match super::on_path("flock") {
+            Some(flock) => Command::new(flock),
+            None => {
+                let mut c = Command::new(helper());
+                c.arg("lock");
+                c
+            }
+        }
+    }
 
     fn fake_cargo(dir: &Path) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
@@ -340,8 +444,7 @@ mod slot_tests {
             .env("X100_BUILD_MEMORY_FLOOR", floor.to_string())
             .env_remove("X100_BUILD_SLOT")
             .env_remove("X100_BUILD_SLOT_TAKEN")
-            .stdin(Stdio::null())
-            .process_group(0);
+            .stdin(Stdio::null());
         c
     }
 
@@ -381,11 +484,12 @@ mod slot_tests {
 
     #[test]
     fn three_builds_for_two_slots_run_two_at_a_time_and_a_nested_one_takes_none() {
+        let groups = Groups::default();
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         let real = fake_cargo(d);
         let at = d.join("builds");
-        write_shim(&at, &real).unwrap();
+        write(&at, &real);
         x100_orch::ensure_slots(&at, 2).unwrap();
         let builds: Vec<Child> = (0..3)
             .map(|i| {
@@ -394,8 +498,7 @@ mod slot_tests {
                     .args(["+stable", "build", &format!("hold{i}")])
                     .stdout(Stdio::piped())
                     .stderr(err)
-                    .spawn()
-                    .unwrap()
+                    .spawn_in(&groups)
             })
             .collect();
         let waits = || {
@@ -414,8 +517,7 @@ mod slot_tests {
         let quick = shim(&at, &at, 2, 0)
             .arg("--version")
             .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .spawn_in(&groups);
         assert_eq!(
             String::from_utf8_lossy(&wait_out(quick).stdout),
             "ran --version\n"
@@ -424,8 +526,7 @@ mod slot_tests {
             .env("X100_BUILD_SLOT", at.join("slot0"))
             .args(["build", "nested"])
             .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .spawn_in(&groups);
         assert_eq!(
             String::from_utf8_lossy(&wait_out(nested).stdout),
             "ran build nested\n"
@@ -457,11 +558,12 @@ mod slot_tests {
     #[test]
     fn a_build_holds_its_agents_lock_shared_and_waits_for_a_removal_in_progress() {
         use std::fs::File;
+        let groups = Groups::default();
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         let real = fake_cargo(d);
         let at = d.join("builds");
-        write_shim(&at, &real).unwrap();
+        write(&at, &real);
         x100_orch::ensure_slots(&at, 2).unwrap();
         let lock = d.join("home").join(".x100-building");
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
@@ -471,8 +573,7 @@ mod slot_tests {
                 .env("X100_BUILD_LOCK", &lock)
                 .args(["build", name])
                 .stdout(Stdio::piped())
-                .spawn()
-                .unwrap()
+                .spawn_in(&groups)
         };
         let daemon_can_take_it = || {
             let f = File::open(&lock).unwrap();
@@ -513,13 +614,14 @@ mod slot_tests {
 
     #[test]
     fn the_builders_wrapper_and_the_shim_share_the_slots() {
+        let groups = Groups::default();
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         let real = fake_cargo(d);
         let at = d.join("theirs");
-        write_shim(&d.join("builds"), &real).unwrap();
+        write(&d.join("builds"), &real);
         x100_orch::ensure_slots(&at, 2).unwrap();
-        let wrapper = Command::new("flock")
+        let wrapper = wrapper_lock()
             .arg("-n")
             .arg(at.join("slot0"))
             .args([
@@ -528,8 +630,7 @@ mod slot_tests {
                 "touch \"$0/wrapper-holds\"; while [ ! -e \"$0/release\" ]; do sleep 0.05; done",
             ])
             .arg(d)
-            .spawn()
-            .unwrap();
+            .spawn_in(&groups);
         until("the wrapper holds slot0", || {
             d.join("wrapper-holds").exists()
         });
@@ -538,8 +639,7 @@ mod slot_tests {
         let first = shim(&shim_at, &at, 2, 0)
             .args(["build", "hold0"])
             .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .spawn_in(&groups);
         until("the build starts", || started(d) == 1);
         let took = std::fs::read_to_string(d.join("started-hold0")).unwrap();
         assert_eq!(
@@ -548,7 +648,7 @@ mod slot_tests {
             "it skipped slot0"
         );
         assert_eq!(held(&at, 2), 2, "the wrapper's slot and the build's");
-        let theirs = Command::new("flock")
+        let theirs = wrapper_lock()
             .args(["-n", "-E", "249"])
             .arg(at.join("slot1"))
             .arg("true")
@@ -564,8 +664,7 @@ mod slot_tests {
             .args(["build", "hold1"])
             .stdout(Stdio::piped())
             .stderr(std::fs::File::create(&err).unwrap())
-            .spawn()
-            .unwrap();
+            .spawn_in(&groups);
         until("the second build waits", || {
             std::fs::read_to_string(&err)
                 .unwrap()
@@ -583,11 +682,12 @@ mod slot_tests {
 
     #[test]
     fn a_cargo_the_sandbox_does_not_show_is_found_in_the_toolchain_it_is_told_of() {
+        let groups = Groups::default();
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         let real = fake_cargo(d);
         let at = d.join("builds");
-        write_shim(&at, &d.join("gone/cargo")).unwrap();
+        write(&at, &d.join("gone/cargo"));
         x100_orch::ensure_slots(&at, 1).unwrap();
         let toolchain = d.join("cargo-home");
         std::fs::create_dir_all(toolchain.join("bin")).unwrap();
@@ -612,8 +712,7 @@ mod slot_tests {
                     .env("PATH", path(&[&shim_bin]))
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped())
-                    .spawn()
-                    .unwrap(),
+                    .spawn_in(&groups),
             );
             assert!(out.status.success(), "{out:?}");
             assert_eq!(
@@ -627,8 +726,7 @@ mod slot_tests {
                     .env("PATH", path(&[&shim_bin, &other]))
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped())
-                    .spawn()
-                    .unwrap(),
+                    .spawn_in(&groups),
             );
             assert!(out.status.success(), "{out:?}");
             assert_eq!(
@@ -643,8 +741,7 @@ mod slot_tests {
                 .env("PATH", &shim_bin)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
+                .spawn_in(&groups),
         );
         assert_eq!(out.status.code(), Some(127), "{out:?}");
         assert!(
@@ -655,26 +752,40 @@ mod slot_tests {
 
     #[test]
     fn a_build_waits_in_its_slot_for_the_memory_floor() {
+        waits_for_the_floor(None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_build_waits_for_the_memory_floor_where_awk_is_mawk() {
+        if let Some(mawk) = super::available::installed("mawk") {
+            waits_for_the_floor(Some(&mawk));
+        }
+    }
+
+    fn waits_for_the_floor(awk: Option<&Path>) {
+        let groups = Groups::default();
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         let real = fake_cargo(d);
         let at = d.join("builds");
-        write_shim(&at, &real).unwrap();
+        write(&at, &real);
         x100_orch::ensure_slots(&at, 1).unwrap();
-        let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap();
-        let total: u64 = meminfo
-            .lines()
-            .find_map(|l| l.strip_prefix("MemTotal:"))
-            .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
-            .unwrap();
-        let floor = total * 1024 - 1024;
+        let (_, total) = x100_sandbox::memory::memory();
+        let floor = total - 1024;
         let err = d.join("err");
+        let tools = d.join("tools");
+        std::fs::create_dir(&tools).unwrap();
+        if let Some(awk) = awk {
+            std::os::unix::fs::symlink(awk, tools.join("awk")).unwrap();
+        }
+        let path = std::env::var("PATH").unwrap();
         let child = shim(&at, &at, 1, floor)
+            .env("PATH", format!("{}:{path}", tools.display()))
             .args(["build", "quick"])
             .stdout(Stdio::null())
             .stderr(std::fs::File::create(&err).unwrap())
-            .spawn()
-            .unwrap();
+            .spawn_in(&groups);
         until("it says it waits for memory", || {
             std::fs::read_to_string(&err)
                 .unwrap()

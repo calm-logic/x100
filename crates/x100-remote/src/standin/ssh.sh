@@ -95,7 +95,6 @@ gives RequestTTY=no
 gives ServerAliveInterval=15
 gives ServerAliveCountMax=3
 gives ConnectTimeout=10
-gives LogLevel=ERROR
 gives LogVerbose=none
 gives SetEnv=X100=1
 gives GSSAPIDelegateCredentials=no
@@ -109,6 +108,13 @@ case $options$knows_kerberos in
 esac
 
 known_hosts=$(value_of UserKnownHostsFile)
+log_level=$(value_of LogLevel)
+case "$known_hosts|$log_level" in
+  /dev/null\|VERBOSE) ;;
+  /dev/null\|*) wrong "the option LogLevel=VERBOSE is missing" ;;
+  *\|ERROR) ;;
+  *) wrong "the option LogLevel=ERROR is missing" ;;
+esac
 socket=$(value_of ControlPath)
 alias=$(value_of HostKeyAlias)
 case $known_hosts in
@@ -128,6 +134,13 @@ case $behaviour in
   refuses) fails_with "ssh: connect to host $host port $port: Connection refused" ;;
   no-route) fails_with "ssh: connect to host $host port $port: No route to host" ;;
   times-out) fails_with "ssh: connect to host $host port $port: Connection timed out" ;;
+  turns-away)
+    if [ "$log_level" = VERBOSE ]; then
+      printf '%s\n' "kex_exchange_identification: Connection closed by remote host" >>"${log:-/dev/stderr}"
+      printf '%s\n' "Connection closed by $host port $port" >>"${log:-/dev/stderr}"
+    fi
+    exit 255
+    ;;
   hangs) exec sleep 600 ;;
   connects-slowly) sleep 3 ;;
 esac

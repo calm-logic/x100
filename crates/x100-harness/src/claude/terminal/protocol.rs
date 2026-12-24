@@ -360,6 +360,7 @@ impl ClaudeTerminal {
             return;
         }
         self.waiting = None;
+        fx.emit(ConnectionOutput::BackgroundWork);
         if let Some(after) = self.wake_limit().filter(|_| !self.work_running) {
             self.wait(Waiting::Wake { turn: self.turn }, after, fx);
         }
@@ -1000,6 +1001,10 @@ mod tests {
             }
             let out = stop_with(&mut claude, running(kind));
             assert!(!ends(&out), "{kind}: {out:?}");
+            assert!(
+                out.contains(&ConnectionOutput::BackgroundWork),
+                "{kind}: {out:?}"
+            );
             assert!(claude.waits_in_background(), "{kind}");
             let idle = report(&mut claude, Status::Idle);
             assert!(

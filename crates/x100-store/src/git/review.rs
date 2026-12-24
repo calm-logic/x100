@@ -70,11 +70,13 @@ impl Git {
             fs::create_dir_all(parent).map_err(io(parent))?;
         }
         let at = scratch.to_string_lossy();
-        run(
-            &self.project,
-            ["worktree", "add", "-q", "--detach", &at, &base.0],
-            &[],
-        )?;
+        self.locking_worktrees(|| {
+            run(
+                &self.project,
+                ["worktree", "add", "-q", "--detach", &at, &base.0],
+                &[],
+            )
+        })?;
         let made = self.squash_in(scratch, &base, from, message);
         self.drop_scratch(scratch);
         made
@@ -112,10 +114,12 @@ impl Git {
     }
 
     pub fn drop_scratch(&self, scratch: &Path) {
-        let at = scratch.to_string_lossy();
-        let _ = run_raw(&self.project, ["worktree", "remove", "--force", &at], &[]);
-        let _ = fs::remove_dir_all(scratch);
-        let _ = run_raw(&self.project, ["worktree", "prune"], &[]);
+        self.locking_worktrees(|| {
+            let at = scratch.to_string_lossy();
+            let _ = run_raw(&self.project, ["worktree", "remove", "--force", &at], &[]);
+            let _ = fs::remove_dir_all(scratch);
+            let _ = run_raw(&self.project, ["worktree", "prune"], &[]);
+        });
     }
 
     pub fn land(&self, dir: &Path, commit: &CommitId, base: &CommitId) -> Result<Landed> {

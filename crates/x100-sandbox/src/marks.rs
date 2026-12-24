@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
-use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,16 @@ pub(crate) struct Marks {
 struct Search {
     mark: File,
     canary: File,
+    kept: Vec<Kept>,
 }
+
+struct Kept {
+    path: PathBuf,
+    inode: u64,
+}
+
+#[derive(Default)]
+struct Paused(Vec<(i32, u64)>);
 
 #[derive(Debug, Default)]
 struct Found {
@@ -40,6 +49,41 @@ impl Found {
     fn nothing_is_left(&self, last: &Found) -> bool {
         let known = |pid| last.others.contains(pid) || last.vanished.contains(pid);
         self.members.is_empty() && self.vanished.iter().all(known)
+    }
+}
+
+impl Kept {
+    fn new(path: PathBuf) -> Result<Self, Error> {
+        let inode = std::fs::symlink_metadata(&path)
+            .map_err(io(format!("looking at {}", path.display())))?
+            .ino();
+        Ok(Self { path, inode })
+    }
+
+    fn is_there(&self) -> bool {
+        std::fs::symlink_metadata(&self.path).is_ok_and(|now| now.ino() == self.inode)
+    }
+}
+
+impl Paused {
+    fn pause(&mut self, process: Process) {
+        let Some(unique) = process.unique_id() else {
+            return;
+        };
+        if process.signal(Signal::SIGSTOP as i32).is_ok() {
+            self.0.push((process.pid(), unique));
+        }
+    }
+}
+
+impl Drop for Paused {
+    fn drop(&mut self) {
+        for (pid, unique) in &self.0 {
+            let now = Process::now(*pid).filter(|p| p.unique_id() == Some(*unique));
+            if let Some(process) = now {
+                let _ = process.signal(Signal::SIGCONT as i32);
+            }
+        }
     }
 }
 
@@ -142,13 +186,19 @@ impl Marks {
 
     pub(crate) fn holds(&self, mark: &Path, pid: i32) -> Result<bool, Error> {
         let search = self.search(mark)?;
-        Ok(Process::now(pid).is_some_and(|p| search.is_member(p)))
+        let is_member = Process::now(pid).is_some_and(|p| search.is_member(p));
+        search.could_tell()?;
+        Ok(is_member)
     }
 
     fn search(&self, mark: &Path) -> Result<Search, Error> {
         Ok(Search {
             mark: file(mark)?,
             canary: file(&self.dir.join(CANARY))?,
+            kept: vec![
+                Kept::new(self.sandbox())?,
+                Kept::new(self.dir.join(CANARY))?,
+            ],
         })
     }
 
@@ -156,6 +206,7 @@ impl Marks {
         let search = self.search(mark)?;
         let until = Instant::now() + ENDING_TAKES;
         let mut last = Found::default();
+        let mut paused = Paused::default();
         loop {
             let found = search.look(&HashSet::new())?;
             if found.nothing_is_left(&last) {
@@ -164,7 +215,7 @@ impl Marks {
             if Instant::now() >= until {
                 return Err(Error::StillRunning(names(&found.members)));
             }
-            search.hold(&found, until)?;
+            search.hold(&found, until, &mut paused)?;
             for member in search.look(&found.others)?.members {
                 let _ = member.signal(Signal::SIGKILL as i32);
             }
@@ -175,12 +226,30 @@ impl Marks {
 
 impl Search {
     fn is_member(&self, process: Process) -> bool {
-        process.is_sandboxed() && process.may_read(&self.mark) && !process.may_read(&self.canary)
+        process.is_refused(&self.canary)
+            && process.is_sandboxed()
+            && process.may_read(&self.mark)
+            && process.is_refused(&self.canary)
+    }
+
+    fn could_tell(&self) -> Result<(), Error> {
+        match self.kept.iter().find(|k| !k.is_there()) {
+            None => Ok(()),
+            Some(gone) => Err(Error::Spec(format!(
+                "{} was removed while the sandbox was ending, so its processes can't be told from others",
+                gone.path.display()
+            ))),
+        }
     }
 
     fn look(&self, passed: &HashSet<i32>) -> Result<Found, Error> {
+        let mine = x100_seatbelt::mine().map_err(io("listing processes"))?;
+        self.look_among(mine, passed)
+    }
+
+    fn look_among(&self, pids: Vec<i32>, passed: &HashSet<i32>) -> Result<Found, Error> {
         let mut found = Found::default();
-        for pid in x100_seatbelt::mine().map_err(io("listing processes"))? {
+        for pid in pids {
             if passed.contains(&pid) {
                 continue;
             }
@@ -194,15 +263,16 @@ impl Search {
                 }
             }
         }
+        self.could_tell()?;
         Ok(found)
     }
 
-    fn hold(&self, found: &Found, until: Instant) -> Result<(), Error> {
+    fn hold(&self, found: &Found, until: Instant, paused: &mut Paused) -> Result<(), Error> {
         let mut passed = found.others.clone();
         let mut members = found.members.clone();
         loop {
             for member in &members {
-                let _ = member.signal(Signal::SIGSTOP as i32);
+                paused.pause(*member);
                 passed.insert(member.pid());
             }
             let new = self.look(&passed)?;
@@ -243,6 +313,8 @@ fn names(members: &[Process]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
     use super::*;
 
     fn found(vanished: &[i32], others: &[i32]) -> Found {
@@ -270,6 +342,107 @@ mod tests {
             ..Found::default()
         };
         assert!(!with_a_member.nothing_is_left(&found(&[], &[me.pid()])));
+    }
+
+    struct Reader(std::process::Child);
+
+    impl Reader {
+        fn new(profile: &str) -> (Self, Process) {
+            let child = std::process::Command::new("/usr/bin/sandbox-exec")
+                .args(["-p", profile, "/bin/sleep", "60"])
+                .spawn()
+                .unwrap();
+            let pid = child.id().cast_signed();
+            let reader = Self(child);
+            let until = Instant::now() + Duration::from_secs(10);
+            loop {
+                let process = Process::now(pid).filter(|p| p.is_sandboxed());
+                if let Some(process) = process.filter(|p| p.name().as_deref() == Some("sleep")) {
+                    return (reader, process);
+                }
+                assert!(Instant::now() < until, "the reader never started");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        fn is_paused(&self) -> bool {
+            let out = std::process::Command::new("/bin/ps")
+                .args(["-o", "state=", "-p", &self.0.id().to_string()])
+                .output()
+                .unwrap();
+            out.stdout.starts_with(b"T")
+        }
+    }
+
+    impl Drop for Reader {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn once_a_mark_is_gone_no_process_is_taken_for_a_member() {
+        for gone in [CANARY, SANDBOX] {
+            for back in [false, true] {
+                let base = tempfile::tempdir().unwrap();
+                let marks = Marks::at(base.path().canonicalize().unwrap().join("marks"));
+                marks.restore().unwrap();
+                let (_reader, process) = Reader::new("(version 1)(allow default)");
+                let look =
+                    |search: &Search| search.look_among(vec![process.pid()], &HashSet::new());
+                let search = marks.search(&marks.sandbox()).unwrap();
+                assert!(look(&search).unwrap().members.is_empty());
+                std::fs::remove_file(marks.dir().join(gone)).unwrap();
+                if back {
+                    marks.restore().unwrap();
+                }
+                assert!(look(&search).is_err(), "{gone}, made again: {back}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_process_that_was_paused_and_not_ended_goes_on() {
+        let (reader, process) = Reader::new("(version 1)(allow default)");
+        let mut paused = Paused::default();
+        paused.pause(process);
+        assert!(reader.is_paused());
+        drop(paused);
+        assert!(!reader.is_paused());
+    }
+
+    #[test]
+    fn a_paused_process_that_became_another_program_goes_on() {
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "echo up; read go; exec /bin/sleep 60"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut go = child.stdin.take().unwrap();
+        let mut up = [0u8; 3];
+        child.stdout.take().unwrap().read_exact(&mut up).unwrap();
+        let reader = Reader(child);
+        let pid = reader.0.id().cast_signed();
+        let before = Process::now(pid).unwrap();
+        let mut paused = Paused::default();
+        paused.pause(before);
+        before.signal(Signal::SIGCONT as i32).unwrap();
+        go.write_all(b"go\n").unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        let after = loop {
+            match Process::now(pid) {
+                Some(now) if now.name().as_deref() == Some("sleep") => break now,
+                _ => assert!(Instant::now() < until, "it never became sleep"),
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_ne!(before, after);
+        after.signal(Signal::SIGSTOP as i32).unwrap();
+        assert!(reader.is_paused());
+        drop(paused);
+        assert!(!reader.is_paused());
     }
 
     #[test]

@@ -824,6 +824,19 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     let settings = call(&mcp, "settings", json!({ "project": project })).await;
     assert!(settings.contains("Fernleaf · folder"), "{settings}");
     assert!(!settings.contains("The team waits"), "{settings}");
+    assert!(
+        settings.contains(
+            "Agents review: The finished work  change {\"agents_review\": \"finished_work\"}"
+        ),
+        "{settings}"
+    );
+    let every = call(
+        &mcp,
+        "change_setting",
+        json!({ "change": { "agents_review": "every_part" } }),
+    )
+    .await;
+    assert!(every.contains("Agents review: Every part"), "{every}");
     call(
         &mcp,
         "change_setting",
@@ -1373,19 +1386,21 @@ async fn every_question_the_lead_asks_waits_until_the_builder_answers_it() {
         mut server,
         mcp,
     } = session(THREE).await;
-    call(
+    let created = call(
         &mcp,
         "new_project",
         json!({ "kind":"new", "name":"Fernleaf", "message": "Ask me three things" }),
     )
     .await;
-    wait_for(
+    let since = after(&created);
+    wait_for_since(
         &mcp,
         "inbox",
         "The project lead asks: Restart on current main?",
+        Some(since),
     )
     .await;
-    wait_for(&mcp, "chat", "Shall I add a footer too?").await;
+    wait_for_since(&mcp, "chat", "Shall I add a footer too?", Some(since)).await;
     let questions = |inbox: &str| -> Vec<String> {
         mcp_waiting(inbox)
             .into_iter()
@@ -1454,10 +1469,19 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
     )
     .await;
     let project = id_in(&created, "Created project", "prj_");
-    wait_for(&mcp, "inbox", "The project lead asks: Blue or green?").await;
-    call(&mcp, "pause", json!({ "project": project })).await;
-    let listed = call(&mcp, "projects", json!({})).await;
-    assert!(listed.contains("paused"), "{listed}");
+    wait_for_since(
+        &mcp,
+        "inbox",
+        "The project lead asks: Blue or green?",
+        Some(after(&created)),
+    )
+    .await;
+    for (tool, paused) in [("pause", true), ("resume", false), ("pause", true)] {
+        call(&mcp, tool, json!({ "project": project })).await;
+        let listed = call(&mcp, "projects", json!({})).await;
+        assert!(listed.contains(&project), "{listed}");
+        assert_eq!(listed.contains(" · paused · "), paused, "{listed}");
+    }
 
     daemon.stop();
     for tool in ["projects", "inbox"] {
@@ -1501,10 +1525,10 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
     let mut options = Options::new(daemon.socket(), "test");
     options.startup_timeout = WAIT;
     let other = Client::connect(options).await.expect("the daemon is back");
+    let id = project.parse().unwrap();
+    assert!(other.project(id).unwrap().is_paused());
     other
-        .request(x100_proto::ResumeProject {
-            project: project.parse().unwrap(),
-        })
+        .request(x100_proto::ResumeProject { project: id })
         .await
         .expect("resumed");
     let deadline = Instant::now() + WAIT;
@@ -1842,7 +1866,13 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
     );
     let project: x100_core::id::ProjectId =
         id_in(&created, "Created project", "prj_").parse().unwrap();
-    let inbox = wait_for(&mcp, "inbox", "Restart on current main?").await;
+    let inbox = wait_for_since(
+        &mcp,
+        "inbox",
+        "Restart on current main?",
+        Some(after(&created)),
+    )
+    .await;
     assert!(
         inbox.contains("1. Ready (Recommended)") && inbox.contains("2. Later"),
         "{inbox}"
@@ -1999,6 +2029,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
         )
         .await
         .unwrap();
+    commit::review_every_part(&client, id).await;
     call(
         &mcp,
         "change_setting",

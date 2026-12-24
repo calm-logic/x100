@@ -1,5 +1,5 @@
-# A reused run, for the fake harness: the project lead delegates the API docs to Docs, accepts its
-# report, then gives Docs a second task with `delegate { reuse }` naming Docs's first run, which the
+# A reused run, for the fake harness: the project lead delegates the API docs to Docs, hears that
+# they landed, then gives Docs a second task with `delegate { reuse }` naming Docs's first run, which the
 # builder's message carries on its "Run:" line. Docs works on the second in a new run that continues
 # the first. Read by capture-reuse.sh.
 
@@ -23,7 +23,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nLanded: " }
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The first part is in.", done = 50 } } } },
 ]

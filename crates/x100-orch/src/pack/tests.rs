@@ -12,7 +12,7 @@ use super::*;
 
 fn reference(s: &ProjectState, agent: AgentId, task: Option<TaskId>, system: &str) -> String {
     assert!(system.contains("x100:workflow"));
-    let guide = workflow(s.purpose_of(agent, task), s.is_lead(agent), s.specs_on());
+    let guide = workflow(s, s.purpose_of(agent, task), s.is_lead(agent));
     assert!(!system.contains(&guide));
     guide
 }
@@ -1300,9 +1300,12 @@ fn every_agent_but_the_lead_paces_the_build_and_bounds_its_tests() {
 
 #[test]
 fn no_guide_says_the_retired_title() {
-    for lead in [true, false] {
+    for (lead, agents) in [true, false]
+        .into_iter()
+        .flat_map(|lead| x100_core::review::AgentsReview::ALL.map(|agents| (lead, agents)))
+    {
         assert!(
-            !guide::guide(lead, true)
+            !guide::guide(lead, true, agents)
                 .to_lowercase()
                 .contains(x100_core::testing::RETIRED_TITLE),
             "the guide (lead: {lead}) says the retired title"

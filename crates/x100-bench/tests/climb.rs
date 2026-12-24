@@ -136,6 +136,7 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
         x100_core::review::Review {
             merges: Some(false),
             check: None,
+            agents: x100_core::review::AgentsReview::EveryPart,
         },
         "the daemon holds the review settings stated: no merge waits, no check command"
     );

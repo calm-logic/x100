@@ -4722,6 +4722,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases 0.2.2",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -9528,7 +9529,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -9646,6 +9646,7 @@ dependencies = [
  "async-trait",
  "nix 0.29.0",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

@@ -82,6 +82,8 @@ pub struct Project {
     #[serde(default)]
     pub paused: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumed: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_pick: Option<crate::message::ChatPick>,
     #[serde(default, skip_serializing_if = "AfterMergeRecord::is_default")]
     pub after_merge: AfterMergeRecord,
@@ -354,6 +356,7 @@ impl ProjectState {
             P::SettingChanged(
                 SettingChange::Effort(_)
                 | SettingChange::MergeReview(_)
+                | SettingChange::AgentsReview(_)
                 | SettingChange::Check(_)
                 | SettingChange::Sandbox(_)
                 | SettingChange::AfterMerge(_)
@@ -674,6 +677,7 @@ impl ProjectState {
             homebox: None,
             repository: None,
             paused: None,
+            resumed: None,
             chat_pick: None,
             after_merge: AfterMergeRecord::default(),
         });
@@ -741,6 +745,7 @@ impl ProjectState {
             SettingChange::ReflectEvery(every) => settings.reflection.every = *every,
             SettingChange::Effort(range) => settings.effort = *range,
             SettingChange::MergeReview(review) => settings.review.merges = *review,
+            SettingChange::AgentsReview(agents) => settings.review.agents = *agents,
             SettingChange::Check(check) => settings.review.check = check.clone(),
             SettingChange::Sandbox(setup) => settings.sandbox = setup.clone(),
             SettingChange::AfterMerge(command) => {

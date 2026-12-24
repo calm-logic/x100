@@ -219,6 +219,8 @@ pub(crate) const TOOLS: &[Spec] = &[
                 example {\"ask_me_about\": \"every_decision\"} (nothing, high_risk_only, \
                 medium_and_up, every_decision), {\"budget\": 40000000} (micro-dollars), \
                 {\"allow\": {\"harness\": \"hns_...\", \"allowed\": true}}, \
+                {\"agents_review\": \"finished_work\"} (every_part or finished_work: \
+                whether agents review each task before it lands, or the finished work once), \
                 {\"merge_review\": true} (true or false, or null to follow Ask me about), \
                 {\"check\": {\"command\": \"cargo test\", \"dir\": \"\", \"limit\": {\"secs\": 5400, \
                 \"nanos\": 0}, \"network\": false}} or null, {\"sandbox\": \
@@ -234,7 +236,8 @@ pub(crate) const TOOLS: &[Spec] = &[
                 {\"after_merge\": {\"command\": \"make install\", \"on_host\": false, \"timeout\": \
                 {\"secs\": 3600, \"nanos\": 0}, \"quiet_for\": {\"secs\": 300, \"nanos\": 0}, \
                 \"network\": false}} or null (the command run after x100 merges into main; \
-                timeout and quiet_for may be left out for an hour and five minutes). A command \
+                commits that reach main outside x100 are not picked up automatically and need \
+                `run_after_merge`; timeout and quiet_for may be left out for an hour and five minutes). A command \
                 with on_host true runs on this machine as the builder, outside every sandbox, \
                 and is never set by one call: the first is refused with the question and a code, \
                 and only a second call with the same change and that code as `confirm` sets it. \
@@ -257,10 +260,10 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::RunAfterMerge,
         name: "run_after_merge",
-        about: "Run the project's after-merge command now, on main as it is, as a merge into \
-                main would after main was quiet. Refused when the project has none or a run is \
-                under way. `log` shows its start and end; a run that does not pass waits in \
-                `inbox` until one passes.",
+        about: "Run the project's after-merge command now, on main as it is, including commits \
+                that reached main outside x100 (which do not trigger automatic runs). Refused \
+                when the project has none or a run is under way. `log` shows its start and end; \
+                a run that does not pass waits in `inbox` until one passes.",
         params: &[PROJECT],
     },
     Spec {

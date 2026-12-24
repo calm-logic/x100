@@ -69,15 +69,20 @@ fn start_of(setting: &AfterMerge, commit: CommitId, by_hand: bool) -> AfterMerge
     }
 }
 
-pub(crate) fn kick(s: &ProjectState, clock: &dyn Clock) -> Events {
+pub(crate) fn kick(
+    s: &ProjectState,
+    clock: &dyn Clock,
+    covered_pair: Option<&(CommitId, CommitId)>,
+) -> Events {
     let Some(p) = s.project() else {
         return Vec::new();
     };
-    let (Some(setting), None, Some((commit, merged))) = (
-        &p.settings.after_merge,
-        &p.after_merge.running,
-        p.after_merge.due(),
-    ) else {
+    let due = p
+        .after_merge
+        .due_unless(|m, c| covered_pair.is_some_and(|(cm, cc)| cm == m && cc == c));
+    let (Some(setting), None, Some((commit, merged))) =
+        (&p.settings.after_merge, &p.after_merge.running, due)
+    else {
         return Vec::new();
     };
     let quiet = *merged + setting.quiet_for;

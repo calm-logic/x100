@@ -23,6 +23,7 @@ with the code.
 | Path | What |
 |---|---|
 | `crates/` | The Cargo workspace, one crate per area. `README.md` lists them. |
+| `mobile/` | The phone app (Expo, TypeScript), with its own `package.json`, tests and checks. |
 | `docs/` | The design. It is the source of truth and changes in the same change as the code. |
 | `bench/` | The benchmark's tasks, each a brief, a starting state, a hidden suite and an operator script. `docs/BENCHMARK.md` says how they are run. |
 | `spikes/` | Experiments that answered one question. Read their reports; do not build on their code. |
@@ -40,11 +41,22 @@ cargo fmt --check
 
 `scripts/check.sh` runs all four in a sandbox, where `scripts/test.sh nested` leaves out the tests named in
 `scripts/host-only.filter`. Those need the machine itself, and `scripts/test.sh host` runs exactly them. An agent
-inside x100 runs the tests of the crates it changed, as `cargo build --workspace` and then
-`scripts/test.sh nested -p <crate>`, in the foreground, and leaves the whole run to the project's check. x100 runs that check on every merge and lands
+inside x100 runs `scripts/time-stage.sh build cargo build --workspace` and then
+`scripts/time-stage.sh nested-test scripts/test.sh nested -p <crate>` for each crate it changed, in the
+foreground. When a shorter target path is needed, export the same `CARGO_TARGET_DIR` before both commands.
+The agent leaves the whole run to the project's check. x100 runs that check on every merge and lands
 nothing that fails it, so neither a worker nor a reviewer runs `scripts/check.sh` or asks for it. Some
 tests start the workspace's other programs, which the build makes. In a sandbox with a long folder path the script
 builds in `$HOME/target`, where the tests' socket paths fit.
+
+A change under `mobile/` is checked with `npm ci`, `npm run typecheck` and `npm test`, run in `mobile/` with
+Node 24. `scripts/check-scope.sh` compares the checkout with `origin/main`, or with `MERGE_BASE`, and
+`scripts/check.sh` and CI run what it names: a change only under `mobile/` runs no cargo step. x100's merge
+check runs on a copy with no git history, so there `scripts/check.sh` runs the Rust checks and says that it did
+not run the mobile ones; CI runs them on the pull request.
+
+The `x100 timing` lines give wall seconds for each invoked stage, including time waiting for Cargo.
+The lines are in the command output and the merge check's attached log.
 
 Install the pinned runner with `cargo install cargo-nextest --locked --version 0.9.152`.
 `scripts/test.sh` runs `cargo test --workspace --doc` and then

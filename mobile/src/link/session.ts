@@ -1,0 +1,256 @@
+import type { Endpoint, GatewayClient, Status } from '../gateway/client';
+import { GatewayError, toGatewayError, type GatewayErrorKind } from '../gateway/errors';
+import { callMethod } from '../gateway/methods';
+import { PROTOCOL_VERSION, REFUSED_CODE, type Project } from '../gateway/protocol';
+
+export const CLIENT_NAME = 'x100-mobile';
+export const STAND_IN_BUILD = 'standin-gateway';
+export const BACKOFF_BASE_MS = 1_000;
+export const BACKOFF_MAX_MS = 30_000;
+export const REFRESH_MS = 30_000;
+
+export type LinkPhase = 'connecting' | 'connected' | 'retrying' | 'auth_failed' | 'failed';
+export type UnpairReason = 'refused' | 'certificate';
+
+export type LinkSnapshot = {
+  phase: LinkPhase;
+  attempt: number;
+  retryAt: number | null;
+  problem: GatewayErrorKind | null;
+  unpaired: UnpairReason | null;
+  projects: Project[] | null;
+  listedAt: number | null;
+  current: boolean;
+  fixture: boolean;
+};
+
+export type LinkDeps = {
+  connect: (endpoint: Endpoint) => Promise<GatewayClient>;
+  sign: (challenge: Uint8Array) => Promise<Uint8Array>;
+  publicKey: Uint8Array;
+  now: () => number;
+  later: (run: () => void, ms: number) => () => void;
+};
+
+export const INITIAL_SNAPSHOT: LinkSnapshot = {
+  phase: 'connecting',
+  attempt: 1,
+  retryAt: null,
+  problem: null,
+  unpaired: null,
+  projects: null,
+  listedAt: null,
+  current: false,
+  fixture: false,
+};
+
+export function backoffMs(failures: number): number {
+  return Math.min(BACKOFF_BASE_MS * 2 ** (failures - 1), BACKOFF_MAX_MS);
+}
+
+function isRefusal(error: unknown): boolean {
+  return error instanceof GatewayError && error.kind === 'rpc' && error.code === REFUSED_CODE;
+}
+
+export class LinkSession {
+  private snapshot: LinkSnapshot = INITIAL_SNAPSHOT;
+  private failures = 0;
+  private generation = 0;
+  private client: GatewayClient | null = null;
+  private cancelTimer: (() => void) | null = null;
+  private readonly listeners = new Set<(snapshot: LinkSnapshot) => void>();
+
+  constructor(
+    private readonly endpoint: Endpoint,
+    private readonly deps: LinkDeps,
+  ) {}
+
+  get state(): LinkSnapshot {
+    return this.snapshot;
+  }
+
+  subscribe(listener: (snapshot: LinkSnapshot) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  start(): void {
+    this.attempt();
+  }
+
+  retryNow(): void {
+    if (this.snapshot.phase === 'retrying') {
+      this.attempt();
+    }
+  }
+
+  stop(): void {
+    this.generation++;
+    this.clearTimer();
+    this.closeClient();
+    this.listeners.clear();
+  }
+
+  private set(next: LinkSnapshot): void {
+    this.snapshot = next;
+    for (const listener of this.listeners) {
+      listener(next);
+    }
+  }
+
+  private clearTimer(): void {
+    this.cancelTimer?.();
+    this.cancelTimer = null;
+  }
+
+  private closeClient(): void {
+    const client = this.client;
+    this.client = null;
+    client?.close();
+  }
+
+  private attempt(): void {
+    this.generation++;
+    this.clearTimer();
+    this.set({ ...this.snapshot, phase: 'connecting', attempt: this.failures + 1, retryAt: null, problem: null });
+    void this.connectFlow(this.generation);
+  }
+
+  private async connectFlow(generation: number): Promise<void> {
+    let client: GatewayClient;
+    try {
+      client = await this.deps.connect(this.endpoint);
+    } catch (error) {
+      this.fail(generation, error);
+      return;
+    }
+    if (generation !== this.generation) {
+      client.close();
+      return;
+    }
+    this.client = client;
+    client.onStatus((status) => this.onStatus(generation, status));
+    try {
+      await client.signIn(this.deps.publicKey, (challenge) => this.signWithKey(challenge));
+      await this.open(generation, client);
+    } catch (error) {
+      this.fail(generation, error);
+    }
+  }
+
+  private async signWithKey(challenge: Uint8Array): Promise<Uint8Array> {
+    try {
+      return await this.deps.sign(challenge);
+    } catch {
+      throw new GatewayError('keystore', 'the device key could not sign');
+    }
+  }
+
+  private async open(generation: number, client: GatewayClient): Promise<void> {
+    const welcome = await callMethod(client, 'hello', {
+      build: CLIENT_NAME,
+      client: CLIENT_NAME,
+      protocol: PROTOCOL_VERSION,
+      replace_if_idle: false,
+    });
+    const list = await callMethod(client, 'projects.list', {});
+    if (generation !== this.generation) {
+      return;
+    }
+    this.failures = 0;
+    this.set({
+      phase: 'connected',
+      attempt: 0,
+      retryAt: null,
+      problem: null,
+      unpaired: null,
+      projects: list.projects,
+      listedAt: this.deps.now(),
+      current: true,
+      fixture: welcome.build === STAND_IN_BUILD,
+    });
+    this.scheduleRefresh(generation);
+  }
+
+  private scheduleRefresh(generation: number): void {
+    this.clearTimer();
+    this.cancelTimer = this.deps.later(() => void this.refresh(generation), REFRESH_MS);
+  }
+
+  private async refresh(generation: number): Promise<void> {
+    const client = this.client;
+    if (client === null || generation !== this.generation) {
+      return;
+    }
+    try {
+      const list = await callMethod(client, 'projects.list', {});
+      if (generation !== this.generation) {
+        return;
+      }
+      this.set({ ...this.snapshot, projects: list.projects, listedAt: this.deps.now(), current: true });
+      this.scheduleRefresh(generation);
+    } catch (error) {
+      this.fail(generation, error);
+    }
+  }
+
+  private onStatus(generation: number, status: Status): void {
+    if (generation !== this.generation) {
+      return;
+    }
+    if (status.state === 'auth_failed') {
+      this.unpair('refused');
+    } else if (status.state === 'closed') {
+      this.fail(generation, new GatewayError('closed', status.reason));
+    }
+  }
+
+  private fail(generation: number, error: unknown): void {
+    if (generation !== this.generation) {
+      return;
+    }
+    if (isRefusal(error)) {
+      this.unpair('refused');
+      return;
+    }
+    const kind = toGatewayError(error, 'protocol').kind;
+    if (kind === 'certificate') {
+      this.unpair('certificate');
+      return;
+    }
+    if (kind === 'keystore') {
+      this.halt(kind);
+      return;
+    }
+    this.generation++;
+    this.closeClient();
+    this.failures++;
+    const delay = backoffMs(this.failures);
+    this.clearTimer();
+    this.cancelTimer = this.deps.later(() => this.attempt(), delay);
+    this.set({
+      ...this.snapshot,
+      phase: 'retrying',
+      attempt: this.failures + 1,
+      retryAt: this.deps.now() + delay,
+      problem: kind,
+      current: false,
+    });
+  }
+
+  private halt(problem: GatewayErrorKind): void {
+    this.generation++;
+    this.clearTimer();
+    this.closeClient();
+    this.set({ ...this.snapshot, phase: 'failed', problem, retryAt: null, current: false });
+  }
+
+  private unpair(reason: UnpairReason): void {
+    this.generation++;
+    this.clearTimer();
+    this.closeClient();
+    this.set({ ...this.snapshot, phase: 'auth_failed', unpaired: reason, current: false });
+  }
+}

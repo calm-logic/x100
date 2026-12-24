@@ -74,6 +74,7 @@ pub enum ConnectionOutput {
     Context(ContextFill),
     Usage(Vec<UsageWindow>),
     TurnEnded(TurnEnd),
+    BackgroundWork,
     Compacted,
     Warning(String),
     Terminal(Chunk),
@@ -137,6 +138,7 @@ impl ConnectionOutput {
             | ConnectionOutput::Context(_)
             | ConnectionOutput::Usage(_)
             | ConnectionOutput::TurnEnded(TurnEnd::Interrupted)
+            | ConnectionOutput::BackgroundWork
             | ConnectionOutput::Compacted
             | ConnectionOutput::Warning(_)
             | ConnectionOutput::Terminal(_)
