@@ -1697,10 +1697,16 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   - The report is kept from the builder's chat until the task is done (`ProjectState::is_held_back`), since it says
     the work is done before anyone independent agrees. A report that was sent back stays hidden.
   - The reviewer's checkout is the reported commit with main merged in, so it holds every part that landed.
-  - At most two reports on a task get a final review. A report after the second is accepted as it arrives, so a
-    disagreement cannot hold the work back for ever.
+  - At most two builder-bound reports on a task get a final review (reports by an earlier handed-on assignee do not
+    count toward the limit). A report after the second is accepted as it arrives, so a disagreement cannot hold the
+    work back for ever.
+  - Posting the first-half comment counts as progress and resets the reviewer's silent-turn count, so a reviewer that
+    stops after its first half is nudged for the second half instead of being replaced as silent.
   - A run that keeps stopping with no verdict is replaced once, as for any report. When no further review is left,
-    `turns::close` writes `RunEvent::CannotSee` for it, so the builder gets the usual card and decides.
+    `turns::close` writes `RunEvent::CannotSee` for it, so the builder gets the usual card and decides. A final
+    reviewer that stays busy past `stuck_review_after` without giving a verdict (measured from the latest of when the
+    run opened, its last comment, or the builder's `look_again`) is also noticed by the watchdog, which writes
+    `RunEvent::CannotSee` so the builder gets the card and can inspect or decide.
   - The builder can decide at any time with `tasks.review`, which closes the run and stops the reviewer.
 
 **decided (owner, 2026-12-01)** Accepting a task lands the assignee's branch for it on main as one squash

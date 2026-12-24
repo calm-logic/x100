@@ -62,6 +62,7 @@ impl ProjectState {
                 generations: 0,
                 checkpoint: None,
                 cannot_see: None,
+                looked_again: None,
             },
         );
         self.lineage.opened(r);
@@ -357,6 +358,7 @@ impl ProjectState {
         rec.state = next;
         if let Some(run) = unblocked.and_then(|r| self.runs.get_mut(&r)) {
             run.cannot_see = None;
+            run.looked_again = Some(s.at);
             ch.record(Record::Run(run.run.id));
         }
         ch.part(ProjectPart::Team).record(record);

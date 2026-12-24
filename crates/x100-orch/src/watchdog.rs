@@ -7,11 +7,11 @@ use x100_core::capacity::Priority;
 use x100_core::comment::Said;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, JobId, TaskId};
+use x100_core::id::{AgentId, JobId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::{Actor, Party};
-use x100_core::run::RoomWait;
+use x100_core::run::{RoomWait, RunEvent};
 use x100_core::settings::DaemonSettings;
 use x100_core::stuck::StuckWork;
 use x100_core::task::{Outcome, ReviewState, TaskState};
@@ -24,6 +24,10 @@ use crate::settle::deliver;
 pub(crate) const OPEN_TOO_LONG: Duration = Duration::from_secs(24 * 60 * 60);
 
 const SETTLE: Duration = Duration::from_secs(10 * 60);
+
+const STALLED_FINAL_REVIEW: &str = "The final review of the finished work has been running past \
+     the review time limit with no verdict. The work itself is reported and on main: look at it \
+     and decide.";
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
@@ -57,6 +61,7 @@ struct Candidate {
 pub(crate) struct Sweep {
     pub nudges: Vec<(AgentId, Vec<StuckWork>)>,
     pub retire: Vec<AgentId>,
+    pub stalled_finals: Vec<(AgentId, RunId)>,
     pub next: Option<Timestamp>,
 }
 
@@ -69,8 +74,18 @@ pub(crate) fn sweep(state: &ProjectState, now: Timestamp, limits: Limits) -> Swe
     }
     let mut nudges = Vec::new();
     let mut retire = Vec::new();
+    let mut stalled_finals = Vec::new();
     let mut next: Option<Timestamp> = None;
     let mut soonest = |at: Timestamp| next = Some(next.map_or(at, |n| n.min(at)));
+    if !state.is_paused() {
+        for (agent, run, due) in final_review_deadlines(state, limits) {
+            if due <= now {
+                stalled_finals.push((agent, run));
+            } else {
+                soonest(due);
+            }
+        }
+    }
     let retiring = state
         .agents()
         .filter(|_| !state.is_paused())
@@ -127,8 +142,49 @@ pub(crate) fn sweep(state: &ProjectState, now: Timestamp, limits: Limits) -> Swe
     Sweep {
         nudges,
         retire,
+        stalled_finals,
         next,
     }
+}
+
+fn final_review_deadlines(
+    state: &ProjectState,
+    limits: Limits,
+) -> Vec<(AgentId, RunId, Timestamp)> {
+    let mut out = Vec::new();
+    for t in state.tasks() {
+        let TaskState::InReview(a, _, ReviewState::Requested) = &t.state else {
+            continue;
+        };
+        if a.delegator != Party::Builder
+            || state.reflection_of(t.task.id).is_some()
+            || state.stop_covering(t.task.id).is_some()
+        {
+            continue;
+        }
+        let Some(run) = state
+            .open_review_of(t.task.id)
+            .filter(|r| r.cannot_see.is_none())
+        else {
+            continue;
+        };
+        let commented = t
+            .thread
+            .iter()
+            .rev()
+            .find(|e| {
+                e.comment()
+                    .is_some_and(|c| c.by == Party::Agent(run.run.agent))
+            })
+            .map(|e| e.at);
+        let since = [Some(run.opened), run.looked_again, commented]
+            .into_iter()
+            .flatten()
+            .max()
+            .unwrap_or(run.opened);
+        out.push((run.run.agent, run.run.id, since + limits.review));
+    }
+    out
 }
 
 fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
@@ -315,17 +371,29 @@ pub(crate) fn tick(state: &ProjectState, clock: &dyn Clock, limits: Limits) -> E
             },
         )
     }));
+    out.extend(found.stalled_finals.into_iter().map(|(agent, run)| {
+        (
+            Actor::Agent(agent),
+            ProjectEvent::Run {
+                run,
+                event: RunEvent::CannotSee {
+                    what: STALLED_FINAL_REVIEW.to_owned(),
+                },
+            },
+        )
+    }));
     out
 }
 
 pub(crate) fn armed(state: &ProjectState, clock: &dyn Clock, limits: Limits) -> Events {
     let now = clock.now();
     let found = sweep(state, now, limits);
-    let want = if found.nudges.is_empty() && found.retire.is_empty() {
-        found.next
-    } else {
-        Some(now)
-    };
+    let want =
+        if found.nudges.is_empty() && found.retire.is_empty() && found.stalled_finals.is_empty() {
+            found.next
+        } else {
+            Some(now)
+        };
     let mut jobs: Vec<(Timestamp, JobId)> = state
         .jobs()
         .filter_map(|j| match (&j.job.does, j.state) {

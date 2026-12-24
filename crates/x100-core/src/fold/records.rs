@@ -84,6 +84,8 @@ pub struct RunRecord {
     pub generations: u32,
     pub checkpoint: Option<CommitId>,
     pub cannot_see: Option<CannotSee>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looked_again: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
