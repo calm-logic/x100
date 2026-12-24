@@ -1066,18 +1066,19 @@ opts = types.SimpleNamespace(
     programs=root, data=root, state=root, windows=False, wait=10_000, silence=90, host_tests=False
 )
 
-def waits(starts_for, answers_at):
+def waits(starts_for, answers_at, earlier=(0, 0)):
     now = [1000.0]
     mod.time.monotonic = lambda: now[0]
     mod.time.sleep = lambda seconds: now.__setitem__(0, now[0] + seconds)
     since = lambda: now[0] - 1000.0
+    earlier_answers = lambda: earlier[0] <= since() < earlier[1]
     inst = mod.Installer(opts)
     inst.daemon = types.SimpleNamespace(
         pid=lambda: 7,
         holder=lambda: 7,
         runs=lambda program: since() >= answers_at,
-        answers=lambda: set() if since() >= answers_at else None,
-        starting=lambda: since() < starts_for,
+        answers=lambda: set() if since() >= answers_at or earlier_answers() else None,
+        starting=lambda: since() < starts_for and not earlier_answers(),
     )
     try:
         inst._until_it_runs(root / "before")
@@ -1088,6 +1089,7 @@ def waits(starts_for, answers_at):
 assert waits(400, 400) is None
 assert waits(400, 480) is None
 assert waits(0, 80) is None
+assert waits(630, 630, earlier=(10, 610)) is None, "the earlier daemon was starting too"
 hung, said = waits(0, 5000)
 assert 90 <= hung <= 92 and "answered" in said, (hung, said)
 hung, said = waits(400, 5000)

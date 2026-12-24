@@ -608,6 +608,7 @@ class Installer:
         while time.monotonic() < until:
             if self.daemon.answers() is not None:
                 answered = time.monotonic()
+                starting = None
                 if self.daemon.runs(self.live()):
                     return say(f"The installed daemon runs (pid {self.daemon.pid()})")
             elif self._starts(started):
