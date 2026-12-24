@@ -169,6 +169,7 @@ steps = [
 async fn killing_the_daemon_mid_task_every_working_agent_carries_on_after_the_restart() {
     let turns = format!("{}{RESTART}", set_up("RESTART"));
     let mut rig = Rig::start("restart", &turns).await;
+    common::review_every_part(&rig.client, rig.project).await;
     rig.brief("RESTART").await;
     let (a, a_task) = rig
         .until("part A is delegated", |p| worker(p, "Part A"))

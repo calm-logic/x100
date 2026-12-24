@@ -103,6 +103,7 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
             .await
             .expect("the client holds it");
         seed_request(&client, project).await;
+        review_every_part(&client, project).await;
         client
             .send_chat(project, "Make a todo page.", vec![], None)
             .await

@@ -261,7 +261,10 @@ pub async fn open(client: &Client, kind: Kind) -> ProjectId {
                 .unwrap();
             begun(client, project, "Check the part.").await;
         }
-        Kind::CannotSee => begun(client, project, "Hide the part.").await,
+        Kind::CannotSee => {
+            super::review_every_part(client, project).await;
+            begun(client, project, "Hide the part.").await;
+        }
         Kind::GaveUp => begun(client, project, "Give up.").await,
         Kind::AfterMerge => {
             begin(client, project).await;

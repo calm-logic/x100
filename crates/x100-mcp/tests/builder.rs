@@ -825,25 +825,18 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     assert!(settings.contains("Fernleaf · folder"), "{settings}");
     assert!(!settings.contains("The team waits"), "{settings}");
     assert!(
-        settings.contains("Agents review: Every part  change {\"agents_review\": \"every_part\"}"),
+        settings.contains(
+            "Agents review: The finished work  change {\"agents_review\": \"finished_work\"}"
+        ),
         "{settings}"
     );
-    let finished = call(
-        &mcp,
-        "change_setting",
-        json!({ "change": { "agents_review": "finished_work" } }),
-    )
-    .await;
-    assert!(
-        finished.contains("Agents review: The finished work"),
-        "{finished}"
-    );
-    call(
+    let every = call(
         &mcp,
         "change_setting",
         json!({ "change": { "agents_review": "every_part" } }),
     )
     .await;
+    assert!(every.contains("Agents review: Every part"), "{every}");
     call(
         &mcp,
         "change_setting",
@@ -2036,6 +2029,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
         )
         .await
         .unwrap();
+    commit::review_every_part(&client, id).await;
     call(
         &mcp,
         "change_setting",

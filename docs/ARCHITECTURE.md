@@ -1604,8 +1604,9 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   task does not change what it says. **proposed (K5d)** A merge that fails sends the task back to its author with no
   `Reviewed`, and the next report opens a new Review run.
 - **What agents review.** **decided (owner, 2026-12-22, #94)** `Settings::review.agents` (`AgentsReview`, set with
-  `SettingChange::AgentsReview`, MCP `{"agents_review": "finished_work"}`) is `EveryPart` unless the builder chose
-  `FinishedWork`; settings stored before it read as `EveryPart`. With `FinishedWork`:
+  `SettingChange::AgentsReview`, MCP `{"agents_review": "finished_work"}`) is `FinishedWork` in
+  a new project (**decided (owner, 2026-12-24, #132)**, `x100d/src/defaults.rs`), stored with the project when it is
+  made. Settings stored without a choice read as `EveryPart`, so a project from before keeps it. With `FinishedWork`:
   - A completed report on a task whose top task is the builder's (`ProjectState::lands_without_a_review_of_its_own`) is
     accepted by the daemon in the commit that records it, as the lead's own report on a builder's task is, and lands
     through the project's check and the builder's review before merge as any accepted work does. The delegator gets

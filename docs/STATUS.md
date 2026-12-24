@@ -5,6 +5,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **New projects have agents review the finished work (2026-12-24, issue 132).** The daemon stores that choice with a
+  project when it makes one, so a project from before keeps what it had. Checked by `x100d/tests/agents_review.rs`,
+  which no longer sets it, and by the settings tests of the app, the terminal interface and the MCP server.
 - **Build slots, the build lock and the memory floor on macOS (2026-12-23, issue 88).** The cargo shim used the
   `flock` program and `/proc/meminfo`, which macOS lacks, so there it took no slot, held no lock and never waited.
   Where `flock` is missing it now uses the sandbox's helper: `x100d-sandbox lock` takes the same `flock(2)` locks and
