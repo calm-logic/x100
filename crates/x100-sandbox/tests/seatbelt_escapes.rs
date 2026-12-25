@@ -647,7 +647,10 @@ async fn cargo_builds_offline_with_its_locks_refused() {
     let Some(cargo) = installed("cargo") else {
         return;
     };
-    let cargo_home = cargo.parent().and_then(Path::parent).unwrap().to_owned();
+    let cargo_home = std::env::var_os("CARGO_HOME").map_or_else(
+        || PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cargo"),
+        PathBuf::from,
+    );
     let rustup = std::env::var_os("RUSTUP_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| cargo_home.with_file_name(".rustup"));
@@ -678,6 +681,7 @@ async fn cargo_builds_offline_with_its_locks_refused() {
     spec.programs = ["bin", "registry", "git"]
         .iter()
         .map(|d| cargo_home.join(d))
+        .filter(|d| d.is_dir())
         .chain([rustup.clone()])
         .collect();
     let sandbox = seatbelt().create(spec).await.unwrap();
@@ -686,7 +690,7 @@ async fn cargo_builds_offline_with_its_locks_refused() {
     env.extend([
         (
             "PATH".into(),
-            format!("{}:/usr/bin:/bin", cargo_home.join("bin").display()),
+            format!("{}:/usr/bin:/bin", cargo.parent().unwrap().display()),
         ),
         ("CARGO_HOME".into(), cargo_home.display().to_string()),
         ("RUSTUP_HOME".into(), rustup.display().to_string()),
@@ -954,8 +958,18 @@ async fn a_program_lowers_its_own_priority_and_no_other() {
          /usr/sbin/taskpolicy -b {leaves}
          sleep 5 >/dev/null & renice -n 1 -p $! >/dev/null 2>&1 && echo CHILD; kill $!"
     );
+    let started_at: i32 = nice_of("0").parse().unwrap();
     let out = run(&rig.sandbox, &script).await;
-    assert_eq!(stdout(&out), "3 0\n5 0\n0 1\n0", "{}", text(&out));
+    assert_eq!(
+        stdout(&out),
+        format!(
+            "{} 0\n{} 0\n{started_at} 1\n0",
+            started_at + 3,
+            started_at + 5
+        ),
+        "{}",
+        text(&out)
+    );
 
     let outside = Command::new("/bin/sleep")
         .arg("60")
