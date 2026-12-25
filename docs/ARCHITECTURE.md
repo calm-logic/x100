@@ -5277,13 +5277,14 @@ a link to something in an integration. Connections and links are events and fiel
   through it is not built.
 - **The machine's own addresses.** The proxy connects no lease's route to the machine it runs on: loopback, the
   unspecified address, link-local and multicast ones, and every address of its own network cards, which it knows by
-  whether a socket can be bound there. (2026-12-25) It decides by the address and not by its spelling, so `127.1`,
-  `2130706433`, `0x7f.1` and an IPv4 address inside an IPv6 one are refused too, and so is any name whose last part is a
-  number. A name is looked up once: if any address it leads to is this machine's, the connection is refused, and
-  otherwise the proxy connects to the addresses it just checked. A host that a test maps to an address is exempt. On a
-  Linux host with `net.ipv4.ip_nonlocal_bind` set, every address can be bound, so the proxy refuses them all. The
-  daemon's own `Proxy::call` goes only to hosts that the builder or x100 chose, so it is refused loopback alone, and
-  a Homebox on this machine still answers under its own name.
+  whether a socket can be bound there. Only the system's answer that it has no such address, or no such kind of
+  address, counts as elsewhere: any other error is refused. (2026-12-25) It decides by the address and not by its
+  spelling, so `127.1`, `2130706433`, `0x7f.1` and an IPv4 address inside an IPv6 one are refused too, and so is any
+  name whose last part is a number. A name is looked up once: if any address it leads to is this machine's, the
+  connection is refused, and otherwise the proxy connects to the addresses it just checked. A host that a test maps
+  to an address is exempt. On a Linux host with `net.ipv4.ip_nonlocal_bind` set, every address can be bound, so the
+  proxy refuses them all. The daemon's own `Proxy::call` goes only to hosts that the builder or x100 chose, so it is
+  refused loopback alone, and a Homebox on this machine still answers under its own name.
 - **Loopback.** The proxy refuses loopback for connections. `Proxy::open_loopback` adds a port to a set that only
   the daemon's own `Proxy::call` reads, for plain HTTP to a literal loopback address. A lease's route never
   reads it.

@@ -9743,6 +9743,7 @@ dependencies = [
  "memchr",
  "proptest",
  "rcgen",
+ "rustix 1.1.6",
  "rustls",
  "rustls-native-certs",
  "serde",
