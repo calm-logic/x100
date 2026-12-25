@@ -5,6 +5,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Installing the same build again no longer restarts the daemon on macOS (2026-12-25, #146).** The daemon keeps its
+  own program file open from the start and compares a new file with that, on Linux too, where it read `/proc/self/exe`.
+  On macOS a file changed in place counts as replaced. Checked by `x100d/tests/upgrade.rs` and the hub's unit tests.
 - **Where agents in Seatbelt stand (2026-12-24, #57).** All of `x100d` with `X100_SANDBOX=seatbelt` on macOS 27.3: 282
   of 294 pass, where it was 55 of 253 that morning. The 12 that are left: three about granted folders, one about the
   shared browser, `start_preview`, whose command has a port of its own, `accounts`, which wants a login file that macOS
