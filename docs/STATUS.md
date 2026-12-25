@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A lead reports before it goes over the work again (2026-12-25, issue 183).** Its instructions told it to report once
+  every part had landed, and also to check every requirement itself. In a benchmark build it did the second and spent
+  87 minutes on fixes before its final review. They now say that the review comes first. Checked by
+  `x100-orch/src/pack/tests.rs`, which holds the words only: no build has been measured with them yet.
 - **The final review runs on a model as strong as the lead's (2026-12-25, issue 172).** The review of the builder's own
   task had no tier to aim at, so the cheapest model did it. Checked by `x100-router/tests/tiers.rs`. Not checked: a run
   with a real provider.
