@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The benchmark's browser tests run alone in CI (2026-12-25, issue 137).** They failed now and then on pages that
+  lost a request. Chrome can lose one, even to loopback, when a network interface comes or goes, as the Docker tests
+  beside them make happen: 5 of 15 trial runs lost one with interfaces changing, none of 14 without. A failed scenario
+  now names the requests the browser lost. Checked by `x100-bench/tests/suite.rs`. Not shown: that this caused those
+  failures in CI.
 - **A private address waits for the builder the first time (2026-12-25).** An agent's request to a router, a file
   server, a container or a company's own server was ruled by its name alone, so a read could go through unasked. The
   gate now holds it, and an approval is remembered for that host at that address in the project. Checked by
