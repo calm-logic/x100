@@ -33,7 +33,7 @@ when = { input_contains = "SERVE ONCE" }
 repeat = true
 steps = [
   { write = "page.txt", content = "served once for {{input:Who}}" },
-  { call = { start_process = { name = "web", command = "exec /usr/bin/python3 -c \"import http.server as h; h.HTTPServer(('127.0.0.1', 8000), h.SimpleHTTPRequestHandler).handle_request()\"", port = 8000 } }, save = "web" },
+  { call = { start_process = { name = "web", command = "exec /usr/bin/python3 -c \"import http.server as h; import os; h.HTTPServer(('127.0.0.1', int(os.environ['PORT'])), h.SimpleHTTPRequestHandler).handle_request()\"", port = 8000 } }, save = "web" },
   { text = "serving at {{web.address}}" },
 ]
 
@@ -42,7 +42,7 @@ when = { input_contains = "SERVE" }
 repeat = true
 steps = [
   { write = "page.txt", content = "served for {{input:Who}}" },
-  { call = { start_process = { name = "web", command = "exec /usr/bin/python3 -m http.server 8000 --bind 127.0.0.1", port = 8000 } }, save = "web" },
+  { call = { start_process = { name = "web", command = "echo $PORT >port.txt; exec /usr/bin/python3 -m http.server $PORT --bind 127.0.0.1", port = 8000 } }, save = "web" },
   { text = "serving at {{web.address}}" },
 ]
 
@@ -185,8 +185,28 @@ async fn closed(at: SocketAddr) {
     panic!("{at} still takes connections");
 }
 
+async fn listening_on(port: u16) -> Vec<IpAddr> {
+    let hung = std::time::Instant::now() + common::HUNG;
+    loop {
+        let on_port: Vec<IpAddr> = listening(None)
+            .into_iter()
+            .filter(|a| a.port() == port)
+            .map(|a| a.ip())
+            .collect();
+        if !on_port.is_empty() {
+            return on_port;
+        }
+        assert!(
+            std::time::Instant::now() < hung,
+            "hung: nothing listens on port {port}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 async fn loopback_only(at: SocketAddr) {
     assert_eq!(at.ip(), IpAddr::from(Ipv4Addr::LOCALHOST));
+    let on_port = listening_on(at.port()).await;
     let udp = UdpSocket::bind("0.0.0.0:0").unwrap();
     udp.connect("1.1.1.1:80").unwrap();
     let host_ip = udp.local_addr().unwrap().ip();
@@ -197,14 +217,40 @@ async fn loopback_only(at: SocketAddr) {
         "{host_ip}:{} answered",
         at.port()
     );
-    let on_port: Vec<IpAddr> = listening(None)
-        .into_iter()
-        .filter(|a| a.port() == at.port())
-        .map(|a| a.ip())
-        .collect();
     assert_eq!(on_port, [IpAddr::from(Ipv4Addr::LOCALHOST)]);
 }
 
+#[cfg(target_os = "macos")]
+fn listening(pid: Option<u32>) -> BTreeSet<SocketAddr> {
+    let mut lsof = std::process::Command::new("/usr/sbin/lsof");
+    lsof.args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Ftn"]);
+    if let Some(pid) = pid {
+        lsof.args(["-p", &pid.to_string()]);
+    }
+    let out = lsof.output().expect("lsof runs");
+    let mut v4 = true;
+    let mut found = BTreeSet::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        if let Some(kind) = line.strip_prefix('t') {
+            v4 = kind == "IPv4";
+        }
+        found.extend(line.strip_prefix('n').and_then(|name| lsof_addr(v4, name)));
+    }
+    found
+}
+
+#[cfg(target_os = "macos")]
+fn lsof_addr(v4: bool, name: &str) -> Option<SocketAddr> {
+    let (host, port) = name.rsplit_once(':')?;
+    let ip: IpAddr = match host {
+        "*" if v4 => Ipv4Addr::UNSPECIFIED.into(),
+        "*" => std::net::Ipv6Addr::UNSPECIFIED.into(),
+        host => host.trim_matches(['[', ']']).parse().ok()?,
+    };
+    Some(SocketAddr::new(ip, port.parse().ok()?))
+}
+
+#[cfg(not(target_os = "macos"))]
 fn listening(pid: Option<u32>) -> BTreeSet<SocketAddr> {
     let owned: Option<BTreeSet<String>> = pid.map(|pid| {
         std::fs::read_dir(format!("/proc/{pid}/fd"))
@@ -300,7 +346,11 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
     let s = state(&client, a);
     assert_eq!(preview(&s), Some(format!("http://{at_a}")));
     let exposed = s.agent(lead_a).unwrap().processes[&web()].exposed.unwrap();
-    assert_eq!((exposed.port, exposed.address), (8000, at_a));
+    let listened = fetch(&client, a, at_a, "/port.txt").await;
+    assert_eq!(exposed.port.to_string(), listened.trim());
+    assert_eq!(exposed.address, at_a);
+    #[cfg(target_os = "linux")]
+    assert_eq!(exposed.port, 8000);
 
     ask(&client, a, "STOP", "stopped").await;
     closed(at_a).await;

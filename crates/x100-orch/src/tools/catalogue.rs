@@ -493,9 +493,10 @@ impl Tool {
                  running after you stop and for your next connection; commands you start yourself \
                  end with you. Returns the file its output goes to. Your sandbox has a network of \
                  its own, so nobody else can reach a server in it. For a server the builder \
-                 should open, give `port`, the port it listens on in your sandbox: the result's \
-                 `address` is where the builder reaches it, and it becomes the project's \
-                 preview. Inside your sandbox, use localhost with the original port, never the builder's address."
+                 should open, give `port` and have the server listen on the port in its `PORT` \
+                 variable, which can differ from the one you gave: the result's `address` is \
+                 where the builder reaches it, and it becomes the project's preview. Inside your \
+                 sandbox, use localhost with the port in `PORT`, never the builder's address."
             }
             Tool::StopProcess => {
                 "Stop a process you started with `start_process`, and everything it started. \

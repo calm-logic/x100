@@ -317,8 +317,9 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 65535,
-                    "description": "For a server the builder should reach: the port it listens \
-                         on in your sandbox. Leave it out for anything else.",
+                    "description": "For a server the builder should reach: the port you would \
+                         like. The server listens on the port in its `PORT` variable, which can \
+                         differ. Leave it out for anything else.",
                 }),
             )],
         ),

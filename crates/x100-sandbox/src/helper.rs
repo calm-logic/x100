@@ -84,17 +84,22 @@ fn lock_args(args: &[String]) -> Option<Lock<'_>> {
     (!lock.command.is_empty()).then_some(lock)
 }
 
+fn lock_file(path: &str) -> std::io::Result<std::fs::File> {
+    match std::fs::File::open(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path),
+        opened => opened,
+    }
+}
+
 fn lock(args: &[String]) -> ExitCode {
     let Some(l) = lock_args(args) else {
         return fail("lock: bad arguments");
     };
-    let file = match std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(l.file)
-    {
+    let file = match lock_file(l.file) {
         Ok(f) => f,
         Err(e) => return fail(&format!("lock: opening {}: {e}", l.file)),
     };
@@ -434,4 +439,35 @@ fn end(args: &[String]) -> ExitCode {
         std::thread::sleep(Duration::from_millis(20));
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn a_slot_that_may_only_be_read_is_still_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = dir.path().join("slot0");
+        std::fs::write(&slot, "").unwrap();
+        std::fs::set_permissions(&slot, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let slot = slot.to_str().unwrap();
+        lock_file(slot).unwrap().try_lock().unwrap();
+        let held = lock_file(slot).unwrap();
+        held.try_lock().unwrap();
+        assert!(lock_file(slot).unwrap().try_lock().is_err());
+    }
+
+    #[test]
+    fn a_missing_lock_file_is_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("build.lock");
+        lock_file(file.to_str().unwrap())
+            .unwrap()
+            .try_lock()
+            .unwrap();
+        assert!(file.exists());
+    }
 }

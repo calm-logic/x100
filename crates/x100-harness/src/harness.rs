@@ -174,25 +174,25 @@ impl fmt::Debug for CommandWrapper {
     }
 }
 
-type Exposing = Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>>;
+type Exposing = Pin<Box<dyn Future<Output = std::io::Result<SocketAddr>> + Send>>;
 
 #[derive(Clone)]
 pub struct Expose(Arc<dyn Fn(SocketAddr) -> Exposing + Send + Sync>);
 
 impl Expose {
     pub fn nothing() -> Self {
-        Self(Arc::new(|_| Box::pin(async { Ok(()) })))
+        Self(Arc::new(|addr| Box::pin(async move { Ok(addr) })))
     }
 
     pub fn new<F, Fut>(expose: F) -> Self
     where
         F: Fn(SocketAddr) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = std::io::Result<()>> + Send + 'static,
+        Fut: Future<Output = std::io::Result<SocketAddr>> + Send + 'static,
     {
         Self(Arc::new(move |addr| Box::pin(expose(addr))))
     }
 
-    pub async fn expose(&self, addr: SocketAddr) -> std::io::Result<()> {
+    pub async fn expose(&self, addr: SocketAddr) -> std::io::Result<SocketAddr> {
         (self.0)(addr).await
     }
 }
@@ -329,6 +329,12 @@ pub(crate) fn test_spec() -> ConnectionSpec {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn exposing_nothing_hands_back_the_address_it_was_given() {
+        let at = std::net::SocketAddr::from(([127, 0, 0, 1], 4321));
+        assert_eq!(super::Expose::nothing().expose(at).await.unwrap(), at);
+    }
+
     #[test]
     fn a_urls_host_is_found_in_each_form() {
         for (url, host) in [

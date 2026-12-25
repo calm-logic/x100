@@ -406,8 +406,9 @@ const COMMENTS: &str = "Comments. Comments live on task threads (evidence shares
 
 const SERVERS: &str = "Servers and Preview. Your sandbox has a network of its own: nobody outside \
      it can reach its localhost. To run a server the builder will open, such as a dev server or a \
-     local web app, start it with `start_process` and give `port`, the port it listens on in your \
-     sandbox. The result's `address` is where the builder reaches it, becomes the project's \
+     local web app, start it with `start_process`, give `port`, and have it listen on the port in \
+     its `PORT` variable, which can differ from the one you gave. The result's `address` is where \
+     the builder reaches it, becomes the project's \
      Preview tab, and records the command and port so x100 can restart the preview on main \
      whenever the builder opens Preview. Always give that address or point the builder to the \
      Preview tab, never your own sandbox localhost address.";
