@@ -399,26 +399,19 @@ async fn in_its_box(
     let the_box = made?;
     let command = format!("exec 2>&1\n{}", run.start.command);
     let owner = format!("after-merge {}", ctx.id);
-    let vars: Vec<(String, OsString)> = ctx
-        .sandbox_setup()
-        .vars()
-        .map(|(k, v)| (k, v.into()))
-        .chain([
-            ("X100_COMMIT".to_owned(), run.start.commit.0.clone().into()),
-            ("X100_PROJECT".to_owned(), ctx.id.to_string().into()),
-            ("X100_CHECKOUT".to_owned(), files.as_os_str().to_owned()),
-        ])
-        .collect();
-    let env: Vec<(&str, &std::ffi::OsStr)> = vars
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_os_str()))
-        .collect();
+    let project = ctx.id.to_string();
+    let env = [
+        ("X100_COMMIT", std::ffi::OsStr::new(&run.start.commit.0)),
+        ("X100_PROJECT", project.as_ref()),
+        ("X100_CHECKOUT", files.as_os_str()),
+    ];
     let ran = in_sandbox(Contained {
         command_box: &the_box,
         command: &command,
         dir: &files,
         tmp: &tmp,
         env: &env,
+        vars: ctx.sandbox_setup().vars().collect(),
         limit: run.start.timeout,
         registry: &shared.processes,
         owner: &owner,

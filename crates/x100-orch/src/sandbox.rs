@@ -763,7 +763,6 @@ impl Sandboxes {
                 .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_owned(), v))),
         );
         env.extend(self.build_env(settings, sandbox));
-        env.extend(vars);
         let line = CommandLine {
             program: "/bin/sh".into(),
             args: vec![
@@ -772,7 +771,7 @@ impl Sandboxes {
             ],
         };
         let started = sandbox
-            .start_process(line, env, port)
+            .start_process(line.with_vars(&beside_a_port(vars, port)), env, port)
             .await
             .map_err(|e| format!("the process could not start: {e}"))?;
         agent_box
@@ -934,15 +933,14 @@ impl Sandboxes {
             .into_iter()
             .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_owned(), v)))
             .collect();
-        let vars_at = env.len();
-        env.extend(vars);
+        let vars = beside_a_port(vars, Some(port));
 
         if settings.run_without_sandbox {
+            env.extend(vars);
             let log_dir = self.containment.dir.join("preview");
             std::fs::create_dir_all(&log_dir)
                 .map_err(|e| format!("making {}: {e}", log_dir.display()))?;
             let log = log_dir.join(format!("{}.log", short(project)));
-            env.retain(|(k, _)| k != "PORT");
             env.push(("PORT".into(), port.to_string()));
             let mut cmd = tokio::process::Command::new("/bin/sh");
             cmd.args([
@@ -1035,7 +1033,7 @@ impl Sandboxes {
         if let Err(e) = self.registry.record_named(&key(&name), sandbox.anchor()) {
             eprintln!("x100: could not write down sandbox {name}'s process: {e}");
         }
-        env.splice(vars_at..vars_at, self.build_env(settings, &sandbox));
+        env.extend(self.build_env(settings, &sandbox));
         let logs = real_dir(sandbox.home(), Path::new("processes"))
             .map_err(|e| format!("making {}/processes: {e}", sandbox.home().display()))?;
         let log = logs.join("preview.log");
@@ -1046,7 +1044,10 @@ impl Sandboxes {
                 format!("exec >>{} 2>&1; {command}", shell_quote(&log)).into(),
             ],
         };
-        let started = match sandbox.start_process(line, env, Some(port)).await {
+        let started = match sandbox
+            .start_process(line.with_vars(&vars), env, Some(port))
+            .await
+        {
             Ok(started) => started,
             Err(e) => {
                 let _ = sandbox.destroy().await;
@@ -1223,6 +1224,11 @@ pub(crate) struct StartedPreview {
     pub log: PathBuf,
     pub exposed: Exposed,
     pub exit: tokio::sync::oneshot::Receiver<Option<i32>>,
+}
+
+fn beside_a_port(mut vars: Vec<(String, String)>, port: Option<u16>) -> Vec<(String, String)> {
+    vars.retain(|(name, _)| port.is_none() || name != "PORT");
+    vars
 }
 
 pub(crate) struct CommandBox {

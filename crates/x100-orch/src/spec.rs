@@ -105,7 +105,6 @@ pub(crate) fn build(
     session: SessionOpts,
 ) -> ConnectionSpec {
     let mut env = placed.env.clone();
-    env.extend(ctx.sandbox_setup().vars());
     env.extend(api_key(shared, ctx, choice.harness, harness));
     ConnectionSpec {
         lease,
@@ -113,7 +112,10 @@ pub(crate) fn build(
         effort: choice.effort,
         dir,
         state: placed.state.clone(),
-        wrap: placed.wrap.clone(),
+        wrap: placed
+            .wrap
+            .clone()
+            .with_vars(ctx.sandbox_setup().vars().collect()),
         expose: placed.expose.clone(),
         tmp: placed.tmp.clone(),
         system_prompt,

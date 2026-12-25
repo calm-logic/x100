@@ -281,15 +281,7 @@ async fn contained(
     };
     let command = format!("exec 2>&1\n{}", job.command.command);
     let owner = format!("check {} of {}", ctx.id, job.key);
-    let vars: Vec<(String, std::ffi::OsString)> = setup
-        .vars()
-        .map(|(k, v)| (k, v.into()))
-        .chain([("X100_CHECKOUT".to_owned(), files.as_os_str().to_owned())])
-        .collect();
-    let env: Vec<(&str, &std::ffi::OsStr)> = vars
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_os_str()))
-        .collect();
+    let env = [("X100_CHECKOUT", files.as_os_str())];
     let ran = tokio::select! {
         ran = in_sandbox(Contained {
             command_box: &check_box,
@@ -297,6 +289,7 @@ async fn contained(
             dir: &dir,
             tmp: &tmp,
             env: &env,
+            vars: setup.vars().collect(),
             limit: job.command.limit,
             registry: &shared.processes,
             owner: &owner,
