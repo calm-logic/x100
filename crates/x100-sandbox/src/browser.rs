@@ -168,7 +168,7 @@ mod tests {
         std::fs::write(&headless, "#!/bin/sh\nprintf '%s|' \"$@\"\n").unwrap();
         std::fs::set_permissions(&headless, PermissionsExt::from_mode(0o755)).unwrap();
         let shown = base.path().join("shown");
-        show(&installed, &shown, Path::new("/nowhere.dylib")).unwrap();
+        show(&installed, &shown, Path::new("/usr/lib/libSystem.B.dylib")).unwrap();
         let stand_in = shown.join(headless.strip_prefix(&installed).unwrap());
         let ran = |args: &[&str]| {
             let out = std::process::Command::new(&stand_in)

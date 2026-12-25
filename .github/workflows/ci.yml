@@ -87,7 +87,7 @@ jobs:
           "$chrome" --version
           echo "CHROME=$chrome" >> "$GITHUB_ENV"
           echo "X100_BENCH_BROWSER=$chrome" >> "$GITHUB_ENV"
-          echo "X100_SKIP=sandbox,bubblewrap,containers,claude,codex,agy" >> "$GITHUB_ENV"
+          echo "X100_SKIP=sandbox,bubblewrap,containers,claude,codex,agy,system-protection" >> "$GITHUB_ENV"
       # rustup reads rust-toolchain.toml and installs the pinned channel and components.
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install

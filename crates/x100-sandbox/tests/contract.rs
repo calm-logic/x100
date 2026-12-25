@@ -36,6 +36,7 @@ on_both!(
     the_network_is_there_only_when_asked_for,
     a_hidden_path_is_not_there_inside,
     a_read_only_folder_stays_in_place_under_a_writable_one,
+    a_projects_variables_reach_only_what_runs_inside,
 );
 
 on_seatbelt!(
@@ -63,7 +64,76 @@ on_seatbelt!(
     stopping_a_connection_ends_its_background,
     a_connection_that_ends_by_itself_ends_its_background,
     destroy_ends_everything,
+    a_projects_variables_reach_only_what_runs_inside,
 );
+
+async fn a_projects_variables_reach_only_what_runs_inside(backend: &dyn Backend) {
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let outside = dir(base.path().join("outside"));
+    let to = outside.join("loader").display().to_string();
+    let vars: Vec<(String, String)> = [
+        ("LD_DEBUG", "libs"),
+        ("LD_DEBUG_OUTPUT", to.as_str()),
+        ("DYLD_PRINT_LIBRARIES", "1"),
+        ("DYLD_PRINT_TO_FILE", to.as_str()),
+        ("SAID", "two words = 'one' value"),
+    ]
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .to_vec();
+    let written = || std::fs::read_dir(&outside).unwrap().count();
+    let sandbox = backend
+        .create(spec("vars", base.path(), &work))
+        .await
+        .unwrap();
+
+    let line = sandbox
+        .wrap()
+        .with_vars(vars.clone())
+        .apply(sh("echo \"said $SAID\""));
+    let out = tokio::process::Command::new(&line.program)
+        .args(&line.args)
+        .env_clear()
+        .envs(base_env(&sandbox))
+        .current_dir(&work)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        stdout(&out).contains("said two words = 'one' value"),
+        "{}",
+        text(&out)
+    );
+    let process = sandbox
+        .start_process(
+            sh("echo \"$SAID\" > said").with_vars(&vars),
+            base_env(&sandbox),
+            None,
+        )
+        .await
+        .unwrap();
+    process.exit.wait().await;
+    assert_eq!(
+        std::fs::read_to_string(work.join("said")).unwrap(),
+        "two words = 'one' value\n"
+    );
+    assert_eq!(written(), 0, "a program outside was given the variables");
+
+    let loaded = std::process::Command::new(LOADED)
+        .env_clear()
+        .envs(vars)
+        .output()
+        .unwrap();
+    assert!(written() > 0, "the loader would say so: {}", text(&loaded));
+    sandbox.destroy().await.unwrap();
+}
+
+#[cfg(target_os = "macos")]
+const LOADED: &str = HELPER;
+
+#[cfg(not(target_os = "macos"))]
+const LOADED: &str = "/usr/bin/env";
 
 async fn the_network_is_there_only_when_asked_for(backend: &dyn Backend) {
     let base = scratch();

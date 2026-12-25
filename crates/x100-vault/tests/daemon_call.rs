@@ -1,3 +1,5 @@
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
 mod common;
 
 use std::collections::HashMap;
@@ -346,8 +348,8 @@ async fn an_environment_credential_refused_for_the_project_sends_nothing() {
 #[tokio::test]
 async fn an_address_of_this_machine_is_for_the_daemon_and_never_for_a_route() {
     let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
-    if probe.connect("192.0.2.1:9").is_err() {
-        return;
+    if let Err(e) = probe.connect("192.0.2.1:9") {
+        return available::missing("network", &format!("no address of its own to try: {e}"));
     }
     let own = probe.local_addr().unwrap().ip();
     let listener = tokio::net::TcpListener::bind((own, 0)).await.unwrap();

@@ -24,6 +24,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 keyring-core = "1"
 memchr = "2"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+rustix = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-native-certs = "0.8"
 serde = { version = "1", features = ["derive"] }

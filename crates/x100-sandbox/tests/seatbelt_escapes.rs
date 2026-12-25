@@ -642,6 +642,17 @@ fn unexpected_cargo_files(home: &Path) -> Vec<String> {
         .collect()
 }
 
+#[test]
+fn cargo_home_listing_ignores_only_the_finders_file() {
+    let base = scratch();
+    let home = dir(base.path().join("cargo"));
+    assert_eq!(unexpected_cargo_files(&home), Vec::<String>::new());
+    std::fs::write(home.join(FINDERS_OWN), "").unwrap();
+    assert_eq!(unexpected_cargo_files(&home), Vec::<String>::new());
+    std::fs::write(home.join(".stray"), "").unwrap();
+    assert_eq!(unexpected_cargo_files(&home), [".stray".to_owned()]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cargo_builds_offline_with_its_locks_refused() {
     let Some(cargo) = installed("cargo") else {
@@ -737,6 +748,9 @@ async fn a_program_that_runs_as_another_user_does_not_start() {
     rig.sandbox.destroy().await.unwrap();
 }
 
+const KEEPS_NO_FILES: &str =
+    r#"for n in $(ls /dev/fd); do [ "$n" -gt 2 ] && eval "exec $n>&-"; done; exec "$@""#;
+
 const KERNEL: &str = r#"
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
@@ -799,7 +813,17 @@ async fn an_agent_gets_nothing_of_the_machine_from_the_kernel() {
         .unwrap();
     assert!(built.status.success(), "{}", text(&built));
     let outside = stdout(&host(to.to_str().unwrap(), &[]));
-    let out = run(&rig.sandbox, "./kernel").await;
+    let line = rig.sandbox.wrap().apply(sh("./kernel"));
+    let out = Command::new("/bin/sh")
+        .args(["-c", KEEPS_NO_FILES, "sh"])
+        .arg(&line.program)
+        .args(&line.args)
+        .env_clear()
+        .envs(base_env(&rig.sandbox))
+        .current_dir(&rig.work)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
     assert!(
         !outside.starts_with("drivers 0")
             && outside.contains("serial 1 shared 3 control 1 connections 3 crashes 1"),

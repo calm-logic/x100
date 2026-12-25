@@ -135,6 +135,26 @@ pub struct CommandLine {
     pub args: Vec<OsString>,
 }
 
+const ENV: &str = "/usr/bin/env";
+
+impl CommandLine {
+    pub fn with_vars(self, vars: &[(String, String)]) -> Self {
+        if vars.is_empty() {
+            return self;
+        }
+        let mut args: Vec<OsString> = vars
+            .iter()
+            .map(|(name, value)| format!("{name}={value}").into())
+            .collect();
+        args.push(self.program.into_os_string());
+        args.extend(self.args);
+        Self {
+            program: ENV.into(),
+            args,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct CommandWrapper(Arc<dyn Fn(CommandLine) -> CommandLine + Send + Sync>);
 
@@ -149,6 +169,10 @@ impl CommandWrapper {
 
     pub fn apply(&self, line: CommandLine) -> CommandLine {
         (self.0)(line)
+    }
+
+    pub fn with_vars(self, vars: Vec<(String, String)>) -> Self {
+        Self::new(move |line| self.apply(line.with_vars(&vars)))
     }
 
     pub(crate) fn connection(&self, line: CommandLine) -> Result<CommandLine, StartError> {
@@ -329,6 +353,26 @@ pub(crate) fn test_spec() -> ConnectionSpec {
 
 #[cfg(test)]
 mod tests {
+    use super::{CommandLine, CommandWrapper};
+
+    #[test]
+    fn variables_are_set_inside_what_wraps_the_program() {
+        let asked = CommandLine {
+            program: "/bin/agent".into(),
+            args: vec!["run".into()],
+        };
+        let wrap = CommandWrapper::new(|line| CommandLine {
+            program: "/bin/box".into(),
+            args: [line.program.into()].into_iter().chain(line.args).collect(),
+        });
+        let vars = vec![("A".to_owned(), "b c".to_owned())];
+        let line = wrap.clone().with_vars(vars).apply(asked.clone());
+        assert_eq!(line.program, std::path::Path::new("/bin/box"));
+        assert_eq!(line.args, ["/usr/bin/env", "A=b c", "/bin/agent", "run"]);
+        let without = wrap.clone().with_vars(Vec::new()).apply(asked.clone());
+        assert_eq!(without, wrap.apply(asked));
+    }
+
     #[tokio::test]
     async fn exposing_nothing_hands_back_the_address_it_was_given() {
         let at = std::net::SocketAddr::from(([127, 0, 0, 1], 4321));

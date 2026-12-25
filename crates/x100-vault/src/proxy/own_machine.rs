@@ -1,6 +1,8 @@
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 
+use rustix::io::Errno;
+
 pub(super) fn is_named_by(host: &str) -> bool {
     is_one_where(host, is_at)
 }
@@ -44,7 +46,13 @@ pub(super) fn is_at(ip: IpAddr) -> bool {
         || ip.is_unspecified()
         || ip.is_multicast()
         || link_local
-        || UdpSocket::bind((ip, 0)).is_ok()
+        || UdpSocket::bind((ip, 0)).map_or_else(|e| !says_elsewhere(&e), |_| true)
+}
+
+fn says_elsewhere(refusal: &io::Error) -> bool {
+    [Errno::ADDRNOTAVAIL, Errno::AFNOSUPPORT]
+        .iter()
+        .any(|errno| refusal.raw_os_error() == Some(errno.raw_os_error()))
 }
 
 fn plain(ip: IpAddr) -> IpAddr {
@@ -128,13 +136,17 @@ mod tests {
     }
 
     #[test]
-    fn an_address_of_the_machines_own_network_card_is_this_machine() {
-        let probe = UdpSocket::bind("0.0.0.0:0").unwrap();
-        if probe.connect("192.0.2.1:9").is_err() {
-            return;
+    fn only_an_address_the_machine_lacks_counts_as_elsewhere() {
+        for (errno, elsewhere) in [
+            (Errno::ADDRNOTAVAIL, true),
+            (Errno::AFNOSUPPORT, true),
+            (Errno::MFILE, false),
+            (Errno::NFILE, false),
+            (Errno::ACCESS, false),
+            (Errno::NOBUFS, false),
+        ] {
+            assert_eq!(says_elsewhere(&errno.into()), elsewhere, "{errno}");
         }
-        let own = probe.local_addr().unwrap().ip();
-        assert!(is_at(own), "{own}");
     }
 
     #[tokio::test]
