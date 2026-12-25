@@ -4176,11 +4176,17 @@ lead to the crash reporter, in the same place. So a crash inside leaves no repor
 *Files, after the PC's review.*
 - *A file has other names on macOS:* `/System/Volumes/Data/Users/...` and `/.vol/DEVICE/INODE`. *Measured:* both are
   refused as the plain name is, for reading, writing and looking. A test holds it.
+- *A file is not named by its number.* *Measured:* `fsgetpath` and `fsgetpath_ext` turn an inode number into a path and
+  ask no file rule, so a loop over the numbers listed every name on the disk. The profile refuses both calls, and
+  `openbyid_np` and `searchfs` with them. Xcode's `xcodebuild` crashes without `fsgetpath` when it can't reach
+  `coreservicesd`, and then the first `cc` in a new home finds no compiler. So that one program, by its path, may still
+  make the call. An agent can't load its own code into it. Another program of Apple's may turn out to need it too.
 - *What Homebrew's services keep.* The profile shows `/opt/homebrew`, and `/usr/local` through `/usr`. Databases and
   other services keep their data in `var` there and their configuration in `etc`, as files of the builder's. Reading
   both is denied, but for the certificates, OpenSSL's folder without its `private`, and Git's configuration in `etc`.
   Homebrew's Node does not start without OpenSSL's settings. A program that needs more of `etc` cannot read it, unless
-  the builder shares it with the project.
+  the builder shares it with the project. A program of the machine's that is shown whole can be all of `/opt/homebrew`,
+  so these rules are repeated after each such program. A folder the builder shares is not cut down.
 
 *The daemon's terminal.* A daemon started from a terminal passes that terminal on to what it starts, and the profile
 allows `/dev/tty`. So the launcher lets go of its terminal unless its own input is one, as it is for a connection that

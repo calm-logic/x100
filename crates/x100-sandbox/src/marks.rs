@@ -19,6 +19,8 @@ const GATE: &str = "gate";
 
 const ENDING_TAKES: Duration = Duration::from_secs(10);
 
+const MARKS_LOST_WAITS: Duration = Duration::from_millis(20);
+
 #[derive(Debug, Clone)]
 pub(crate) struct Marks {
     dir: PathBuf,
@@ -180,8 +182,46 @@ impl Marks {
 
     pub(crate) fn end_all(&self) -> Result<(), Error> {
         self.close()?;
-        self.restore()?;
-        self.end(&self.sandbox())
+        let until = Instant::now() + ENDING_TAKES;
+        let mut made = Vec::new();
+        let ended = loop {
+            let tried = self
+                .bring_back(&mut made)
+                .and_then(|()| self.end(&self.sandbox()));
+            match tried {
+                Err(Error::StillRunning(names)) => break Err(Error::StillRunning(names)),
+                Err(_) if Instant::now() < until => std::thread::sleep(MARKS_LOST_WAITS),
+                done => break done,
+            }
+        };
+        self.leave_nothing(&made);
+        ended
+    }
+
+    fn bring_back(&self, made: &mut Vec<PathBuf>) -> Result<(), Error> {
+        let gone = self.dir.ancestors().take_while(|d| !d.exists());
+        for folder in gone.map(Path::to_path_buf) {
+            if !made.contains(&folder) {
+                made.push(folder);
+            }
+        }
+        if let Some(parent) = self.dir.parent() {
+            std::fs::create_dir_all(parent).map_err(io(format!("making {}", parent.display())))?;
+        }
+        self.restore()
+    }
+
+    fn leave_nothing(&self, made: &[PathBuf]) {
+        if !made.contains(&self.dir) {
+            return;
+        }
+        let _ = std::fs::remove_file(self.sandbox());
+        let _ = std::fs::remove_file(self.dir.join(CANARY));
+        let mut deepest_first: Vec<&PathBuf> = made.iter().collect();
+        deepest_first.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+        for folder in deepest_first {
+            let _ = std::fs::remove_dir(folder);
+        }
     }
 
     pub(crate) fn holds(&self, mark: &Path, pid: i32) -> Result<bool, Error> {

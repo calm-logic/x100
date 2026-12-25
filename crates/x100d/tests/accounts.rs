@@ -31,6 +31,9 @@ fn a_claude_login_is_not_possible_on_macos_where_it_is_in_the_keychain(
         .filter(|p| p.kind == HarnessKind::ClaudeCodeTerminal)
         .map(|p| p.why.as_str())
         .collect();
+    if why.is_empty() {
+        return available::missing("claude", "the daemon found no Claude Code to pass over");
+    }
     assert!(d.harness(login).is_none(), "{why:?}");
     assert!(
         why.iter().any(|w| w.contains("Keychain")),

@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **What the security review of Seatbelt found is fixed, but for small things (2026-12-24, #57).** An agent could list
+  every file name on the disk by inode number, though not read the files. Homebrew's service data and OpenSSL's keys
+  were readable when a program shown whole was all of `/opt/homebrew`. A sandbox dropped just before its folder was
+  removed could leave its processes running: its watcher now makes its marks again and removes them after. The marks
+  folder looks missing, as other hidden paths do. Checked by `x100-sandbox/tests/seatbelt_escapes.rs` and
+  `seatbelt_ending.rs`, whose new tests fail on the old code. Left: some calls still tell a hidden path from a missing
+  one (see ARCHITECTURE), and one agent can hold every build slot.
 - **Installing the same build again no longer restarts the daemon on macOS (2026-12-25, #146).** The daemon keeps its
   own program file open from the start and compares a new file with that, on Linux too, where it read `/proc/self/exe`.
   On macOS a file changed in place counts as replaced. Checked by `x100d/tests/upgrade.rs` and the hub's unit tests.
