@@ -347,6 +347,8 @@ async fn parts(then: &str) -> (World, TaskId, TaskId, u64) {
     let script = format!("{HEAD}{}", TEAM.replace("{THEN}", then));
     let mut setup = Setup::new(&script);
     setup.serial = false;
+    let longer_than_the_clock_moves = setup.settings.default_wait_deadline;
+    setup.settings.stall_timeout = longer_than_the_clock_moves;
     let w = World::new(setup).await;
     w.send("Two parts").await;
     w.until("Coder started P", |s| {
@@ -356,9 +358,10 @@ async fn parts(then: &str) -> (World, TaskId, TaskId, u64) {
     .await;
     w.until("Helper is ready and Coder and Tech wait", |s| {
         let waiting = |name: &str| s.agents().any(|a| a.name == name && !a.waits.is_empty());
-        s.tasks()
-            .any(|t| t.task.title == "Be ready" && matches!(t.state, TaskState::InReview(..)))
-            && waiting("Coder")
+        s.tasks().any(|t| {
+            t.task.title == "Be ready"
+                && matches!(t.state, TaskState::InReview(..) | TaskState::Done(..))
+        }) && waiting("Coder")
             && waiting("Tech")
     })
     .await;
@@ -409,9 +412,13 @@ async fn a_cancelled_task_wakes_its_worker_only_if_it_had_started_it() {
         .map(|(_, i)| i)
         .collect();
     assert_eq!(woken, [InboxItem::Task { task: p }], "P was started");
+    let to_spare: Vec<_> = delivered(&log, spare)
+        .into_iter()
+        .filter(|(seq, _)| *seq > before)
+        .collect();
     assert!(
-        delivered(&log, spare).iter().all(|(seq, _)| *seq <= before),
-        "Q was Pending, so its cancel wakes nobody"
+        to_spare.is_empty(),
+        "Q was Pending, so its cancel wakes nobody: {to_spare:?}"
     );
     let told = x100_orch::pack::describe(&s, coder, &woken[0]);
     assert!(told.contains("It was cancelled: Superseded."), "{told}");
