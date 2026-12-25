@@ -312,6 +312,15 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     Ok(Done {})
 }
 
+fn too_broad(dir: &Path) -> bool {
+    let top = if cfg!(target_os = "macos") {
+        dir.strip_prefix("/private").unwrap_or(dir)
+    } else {
+        dir
+    };
+    top.parent().is_none_or(|p| p.parent().is_none())
+}
+
 fn slots_shown_wrongly(dir: &Path, data: &Path, projects: &[PathBuf]) -> Option<String> {
     let named = dir.display();
     match std::fs::symlink_metadata(dir) {
@@ -331,7 +340,7 @@ fn slots_shown_wrongly(dir: &Path, data: &Path, projects: &[PathBuf]) -> Option<
             "the build slots' folder {named} is reached through a link: name it as it is"
         ));
     }
-    if dir.parent().is_none_or(|p| p.parent().is_none()) {
+    if too_broad(dir) {
         return Some(format!(
             "the build slots' folder {named} is too broad: name a folder of its own for the slots"
         ));

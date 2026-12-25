@@ -114,9 +114,9 @@ fn lists_only(what: &str, out: &str, marker: &str, shown: &[&str]) {
         .find(|l| l.starts_with(marker))
         .unwrap_or_else(|| panic!("{what}: no {marker}: {out}"));
     let listed = line[marker.len()..].trim();
-    if cfg!(target_os = "macos") {
+    if common::contained::in_seatbelt() {
         assert!(
-            listed.starts_with("ls: ") && listed.ends_with(": Operation not permitted"),
+            listed.starts_with("ls: ") && listed.ends_with(": No such file or directory"),
             "{what}: {marker}: Seatbelt shows these files one by one and refuses to list their folder: {out}"
         );
         return;
@@ -162,8 +162,8 @@ fn builds_wait_for_a_slot(what: &str, out: &str, data: &Path, slots: &Path, n: u
     }
 }
 
-fn builds_folder_listed_whole_on_macos(what: &str, out: &str) {
-    if !cfg!(target_os = "macos") {
+fn builds_folder_listed_whole_in_seatbelt(what: &str, out: &str) {
+    if !common::contained::in_seatbelt() {
         return;
     }
     assert!(
@@ -465,7 +465,7 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     contained("the check's sandbox", &whole, &socket, &cert);
     shares_the_toolchain("the check's sandbox", &whole, &home);
     builds_wait_for_a_slot("the check's sandbox", &whole, &env.data, &own, 2);
-    builds_folder_listed_whole_on_macos("the check's sandbox", &whole);
+    builds_folder_listed_whole_in_seatbelt("the check's sandbox", &whole);
 
     ask(&client, project, "PROBE\n", "probed").await;
     let worktree =
@@ -474,7 +474,7 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     contained("the agent's sandbox", &out, &socket, &cert);
     shares_the_toolchain("the agent's sandbox", &out, &home);
     builds_wait_for_a_slot("the agent's sandbox", &out, &env.data, &own, 2);
-    builds_folder_listed_whole_on_macos("the agent's sandbox", &out);
+    builds_folder_listed_whole_in_seatbelt("the agent's sandbox", &out);
 
     ask(&client, project, "PREVIEW\n", "previewing").await;
     client

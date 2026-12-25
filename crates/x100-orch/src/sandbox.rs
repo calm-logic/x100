@@ -154,11 +154,7 @@ fn login_view(
 
 pub(crate) fn toolchain_env(programs: &[PathBuf]) -> Vec<(String, String)> {
     let mut env = Vec::new();
-    if let Some(cargo) = programs
-        .iter()
-        .find(|p| p.ends_with(".cargo/registry"))
-        .and_then(|p| p.parent())
-    {
+    if let Some(cargo) = x100_sandbox::toolchain::cargo_home(programs) {
         env.push(("CARGO_HOME".to_owned(), cargo.display().to_string()));
     }
     if let Some(rustup) = programs.iter().find(|p| p.ends_with(".rustup")) {
@@ -422,6 +418,9 @@ impl Sandboxes {
         let shown = |paths: Vec<PathBuf>| paths.iter().all(|p| sandbox.programs().contains(p));
         chain.node = chain.node.filter(|n| shown(n.paths()));
         chain.playwright = chain.playwright.filter(|p| shown(p.paths()));
+        if let (Some(p), Some(own)) = (chain.playwright.as_mut(), sandbox.browsers()) {
+            p.browsers = own.to_path_buf();
+        }
         chain
     }
 
@@ -1667,7 +1666,7 @@ mod login_tests {
         assert!(said.contains("inside"), "{said}");
         assert!(!out.status.success(), "{said}");
         assert!(!said.contains("dummy token"), "{said}");
-        assert!(said.contains("Operation not permitted"), "{said}");
+        assert!(said.contains("No such file or directory"), "{said}");
     }
 
     #[cfg(target_os = "macos")]
