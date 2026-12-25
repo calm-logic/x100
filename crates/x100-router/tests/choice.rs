@@ -1201,7 +1201,7 @@ fn an_agent_woken_after_its_task_is_done_keeps_that_tasks_list_unless_a_model_is
     let daemon = daemon(8, &[]);
     let installed = installed();
     let occupancy = occupied(0, None);
-    let woken = |p: &Project, model: Option<HarnessModel>| {
+    let woken = |p: &Project, model: Option<HarnessModel>, effort: Option<Effort>| {
         let need = Need {
             agent: p.tech,
             task: None,
@@ -1211,7 +1211,8 @@ fn an_agent_woken_after_its_task_is_done_keeps_that_tasks_list_unless_a_model_is
             in_flight: false,
             pick: x100_router::Pick {
                 model: model.map(|m| m.model),
-                ..Default::default()
+                effort,
+                fixed: false,
             },
             advisory_effort: None,
             wider_than: None,
@@ -1225,7 +1226,7 @@ fn an_agent_woken_after_its_task_is_done_keeps_that_tasks_list_unless_a_model_is
     };
 
     p.b.report(worker, task, "Done.");
-    assert_eq!(woken(&p, None), (large().model, Medium), "in review");
+    assert_eq!(woken(&p, None, None), (large().model, Medium), "in review");
 
     let done = [
         (
@@ -1243,6 +1244,13 @@ fn an_agent_woken_after_its_task_is_done_keeps_that_tasks_list_unless_a_model_is
         p.b.push(by, ProjectEvent::Task { task, event });
     }
     assert!(p.state().task(task).unwrap().state.is_finished());
-    assert_eq!(woken(&p, None), (large().model, Medium), "done");
-    assert_eq!(woken(&p, Some(small())).0, small().model, "picked");
+    assert_eq!(woken(&p, None, None), (large().model, Medium), "done");
+    for effort in [Low, Medium, High] {
+        assert_eq!(
+            woken(&p, None, Some(effort)),
+            (large().model, Medium),
+            "only the effort {effort:?} is picked"
+        );
+    }
+    assert_eq!(woken(&p, Some(small()), None).0, small().model, "picked");
 }

@@ -67,7 +67,7 @@ impl Need {
     }
 
     fn finished_with_a_list<'a>(&self, project: &'a ProjectState) -> Option<&'a Assignment> {
-        if self.purpose != RunPurpose::Work || self.pick.any() {
+        if self.purpose != RunPurpose::Work || self.pick.model.is_some() {
             return None;
         }
         project
