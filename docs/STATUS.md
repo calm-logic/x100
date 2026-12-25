@@ -5,6 +5,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The final review runs on a model as strong as the lead's (2026-12-25, issue 172).** The review of the builder's own
+  task had no tier to aim at, so the cheapest model did it. Checked by `x100-router/tests/tiers.rs`. Not checked: a run
+  with a real provider.
 - **A woken agent keeps its task's models (2026-12-24, issue 170).** A comment on a finished task woke its agent in a
   run with no task, so no model list applied and the router took the cheapest model. The agent now keeps the list of
   the last task it worked on, unless the builder picks a model. Checked by `x100-router/tests/choice.rs`, in review and
