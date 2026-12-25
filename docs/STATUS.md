@@ -9,6 +9,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   every part had landed, and also to check every requirement itself. In a benchmark build it did the second and spent
   87 minutes on fixes before its final review. They now say that the review comes first. Checked by
   `x100-orch/src/pack/tests.rs`, which holds the words only: no build has been measured with them yet.
+- **The final review runs on a model as strong as the lead's (2026-12-25, issue 172).** The review of the builder's own
+  task had no tier to aim at, so the cheapest model did it. Checked by `x100-router/tests/tiers.rs`. Not checked: a run
+  with a real provider.
+- **A project's own variables stay inside its sandboxes (2026-12-25).** The programs that start a sandbox ran with them
+  too, so one that tells the loader where to find code, such as `LD_LIBRARY_PATH`, could make them load an agent's file
+  outside the sandbox, if the builder had pointed it at a folder the agent can write to. They are now set inside.
+  Checked by `x100-sandbox/tests/contract.rs`, on each sandbox.
 - **A woken agent keeps its task's models (2026-12-24, issue 170).** A comment on a finished task woke its agent in a
   run with no task, so no model list applied and the router took the cheapest model. The agent now keeps the list of
   the last task it worked on, unless the builder picks a model. Checked by `x100-router/tests/choice.rs`, in review and
