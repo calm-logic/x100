@@ -371,6 +371,13 @@ async fn a_daemon_that_dies_takes_its_sandboxes_with_it() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_commands_environment_loads_nothing_outside() {
+    let protection = std::process::Command::new("/usr/bin/csrutil")
+        .arg("status")
+        .output()
+        .unwrap();
+    if !stdout(&protection).contains("status: enabled") {
+        return missing("system-protection", &stdout(&protection));
+    }
     let base = scratch();
     let rig = rig(base.path(), "loads").await;
     let mut env = base_env(&rig.sandbox);

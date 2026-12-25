@@ -4610,8 +4610,12 @@ fold enforces, set with `SettingChange::Sandbox`:
   `sandbox_programs`: each agent's sandbox and the check command's. An agent's sandbox made
   before a change is made again at its next turn, on a new connection (R16, which also adds the paths the builder
   grants: [The builder's paths outside the project](#the-builders-paths-outside-the-project)).
-- `env`: variables given to every command there: each harness's connection (through `ConnectionSpec.env`, which every
-  harness puts last), a `start_process` process and the check command.
+- `env`: variables given to every command there: each harness's connection, a `start_process` process, the project's
+  preview, the check command and one that runs after a merge. (2026-12-25) They are set inside the sandbox, by
+  `/usr/bin/env` in front of the program (`CommandLine::with_vars`), and no program outside is given them. Before, the
+  programs that enter the sandbox ran with them too, and with `LD_LIBRARY_PATH` naming a folder an agent can write to,
+  they would have loaded the agent's code outside. On a Mac without system integrity protection `DYLD_*` did the same.
+  A port x100 gives a process still wins over a `PORT` of the project's.
 - `build_room`: below, under Disk.
 
 Refused, by `SandboxSetup::check` in `x100-core` and again by the daemon on the real paths, links resolved in the

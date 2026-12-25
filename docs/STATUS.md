@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A project's own variables stay inside its sandboxes (2026-12-25).** The programs that start a sandbox ran with them
+  too, so one that tells the loader where to find code, such as `LD_LIBRARY_PATH`, could make them load an agent's file
+  outside the sandbox, if the builder had pointed it at a folder the agent can write to. They are now set inside.
+  Checked by `x100-sandbox/tests/contract.rs`, on each sandbox.
 - **A woken agent keeps its task's models (2026-12-24, issue 170).** A comment on a finished task woke its agent in a
   run with no task, so no model list applied and the router took the cheapest model. The agent now keeps the list of
   the last task it worked on, unless the builder picks a model. Checked by `x100-router/tests/choice.rs`, in review and

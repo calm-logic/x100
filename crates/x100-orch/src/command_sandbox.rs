@@ -113,6 +113,7 @@ pub(crate) struct Contained<'a> {
     pub dir: &'a Path,
     pub tmp: &'a Path,
     pub env: &'a [(&'a str, &'a std::ffi::OsStr)],
+    pub vars: Vec<(String, String)>,
     pub limit: Duration,
     pub registry: &'a Arc<ProcessRegistry>,
     pub owner: &'a str,
@@ -130,10 +131,11 @@ pub(crate) enum Ran {
 }
 
 pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
-    let line = c.command_box.wrap.apply(x100_harness::CommandLine {
+    let asked = x100_harness::CommandLine {
         program: "/bin/sh".into(),
         args: vec!["-c".into(), c.command.to_owned().into()],
-    });
+    };
+    let line = c.command_box.wrap.apply(asked.with_vars(&c.vars));
     let mut cmd = tokio::process::Command::new(&line.program);
     cmd.args(&line.args);
     if !c.command_box.contained() {
