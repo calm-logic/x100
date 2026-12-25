@@ -15,7 +15,7 @@ use crate::money::{Money, Percent, Usage};
 
 use crate::review::AgentsReview;
 use crate::run::{Lease, LeaseGrant, LeaseStart, LeaseState, Run, RunPurpose};
-use crate::task::TaskState;
+use crate::task::{Assignment, TaskState};
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -557,6 +557,16 @@ impl ProjectState {
     pub fn current_task(&self, agent: AgentId) -> Option<&TaskRecord> {
         let id = self.agents.get(&agent)?.open_tasks.last()?;
         self.tasks.get(id)
+    }
+
+    pub fn last_assignment(&self, agent: AgentId) -> Option<&Assignment> {
+        let leases = &self.agents.get(&agent)?.leases;
+        leases
+            .iter()
+            .rev()
+            .filter_map(|lease| self.tasks.get(&self.leases.get(lease)?.task?))
+            .filter_map(|task| task.state.assignment())
+            .find(|a| a.assignee == agent)
     }
 
     pub fn image_assignment(

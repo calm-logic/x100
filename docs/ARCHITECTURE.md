@@ -896,6 +896,8 @@ project, so a run can be held to one model.
   and kept with the assignment (`Assignment::models`). The router starts the first entry every rule passes,
   passing over harness and model pairs that failed on the task. A spent account, a cool-off, a disallowed
   harness or a failure can move the task down the list.
+  An agent woken with no task under way, such as by a comment on one it finished, keeps the list of the
+  last task it worked on (`ProjectState::last_assignment`), unless a model is picked for it (#170).
 - **Original images.** `delegate.image_generation` defaults to false. When true, the desk checks for an
   installed Codex terminal login allowed by the project, with a model that meets the task's
   effort in range or offers the model fixed by the builder. It explains a refusal before opening the task
