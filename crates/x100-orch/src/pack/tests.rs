@@ -1259,8 +1259,9 @@ fn a_lead_whose_whole_gets_a_review_reports_before_it_checks_or_fixes_more() {
     let first = "When a review of the finished whole follows your report, do not go over the work \
                  again before it";
     let fixes = "Start no fixes of your own before that review, unless the whole does not start or \
-                 cannot do its main thing. When no such review follows, this holds. Before you \
-                 report work completed, check it yourself against each requirement";
+                 cannot do its main thing. When no such review follows, check it in full, \
+                 as follows. Before you report work completed, check it yourself against each \
+                 requirement";
     for agents in x100_core::review::AgentsReview::ALL {
         let lead = guide::guide(true, true, agents);
         assert!(lead.contains(first), "{agents:?}: {lead}");

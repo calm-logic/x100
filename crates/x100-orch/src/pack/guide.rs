@@ -452,7 +452,7 @@ const LEAD_COVERAGE: &str = "When a review of the finished whole follows your re
      does its main thing once. Take `coverage` from the reports of the parts, and give what you \
      know is missing as not met, so that the review sends it back with the rest in one batch. \
      Start no fixes of your own before that review, unless the whole does not start or cannot do \
-     its main thing. When no such review follows, this holds.";
+     its main thing. When no such review follows, check it in full, as follows.";
 
 const LEAD_QUESTIONS: &str = "Ask decisions as cards with a recommendation, one decision per \
      card. Use `ask` with the question in `text`, a short `header` and 2 to 4 `options`, each \
