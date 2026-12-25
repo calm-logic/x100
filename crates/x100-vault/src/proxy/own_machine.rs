@@ -55,7 +55,7 @@ fn says_elsewhere(refusal: &io::Error) -> bool {
         .any(|errno| refusal.raw_os_error() == Some(errno.raw_os_error()))
 }
 
-fn plain(ip: IpAddr) -> IpAddr {
+pub(super) fn plain(ip: IpAddr) -> IpAddr {
     let IpAddr::V6(long) = ip else {
         return ip;
     };

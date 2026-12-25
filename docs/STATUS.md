@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A private address waits for the builder the first time (2026-12-25).** An agent's request to a router, a file
+  server, a container or a company's own server was ruled by its name alone, so a read could go through unasked. The
+  gate now holds it, and an approval is remembered for that host at that address in the project. Checked by
+  `x100-vault/tests/proxy.rs`, `x100-gate/tests/lookups.rs` and `x100d/tests/gate.rs`. Not checked: a VPN.
 - **A project's own variables stay inside its sandboxes (2026-12-25).** The programs that start a sandbox ran with them
   too, so one that tells the loader where to find code, such as `LD_LIBRARY_PATH`, could make them load an agent's file
   outside the sandbox, if the builder had pointed it at a folder the agent can write to. They are now set inside.

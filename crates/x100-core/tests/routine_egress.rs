@@ -97,6 +97,7 @@ fn registry_read() -> Request {
         method: "GET".into(),
         path: String::new(),
         git: None,
+        private: Vec::new(),
     }
 }
 

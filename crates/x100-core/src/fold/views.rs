@@ -490,6 +490,10 @@ impl ProjectState {
         self.gate.is_familiar(host)
     }
 
+    pub fn private_approved(&self, host: &str, private: &[std::net::IpAddr]) -> bool {
+        self.gate.knows_private(host, private)
+    }
+
     pub fn ever_assigned(&self, agent: AgentId) -> bool {
         self.gate.was_assigned(agent)
     }

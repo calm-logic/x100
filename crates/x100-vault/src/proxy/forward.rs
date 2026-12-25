@@ -1,5 +1,6 @@
 use std::convert::Infallible;
 use std::future::Future;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
 use base64::Engine;
@@ -21,13 +22,17 @@ use x100_core::credential::{UseOutcome, Via};
 use x100_core::id::CredentialRef;
 
 use super::body::{BoxError, Transformed};
-use super::{Admit, EgressOutcome, EgressReport, Shared};
+use super::{Admit, EgressOutcome, EgressReport, Shared, private};
 use crate::refs::{self, Decide};
 use crate::scope::Requester;
 use crate::store::Denied;
 
 type Body = BoxBody<Bytes, BoxError>;
-type Upstream = tokio::sync::Mutex<Option<SendRequest<Body>>>;
+#[derive(Default)]
+struct Upstream {
+    sender: tokio::sync::Mutex<Option<SendRequest<Body>>>,
+    found: tokio::sync::Mutex<Option<Vec<SocketAddr>>>,
+}
 
 pub(crate) struct RouteCtx {
     pub(crate) shared: Arc<Shared>,
@@ -209,7 +214,21 @@ async fn relay(req: Request<Incoming>, target: Target, ctx: &Arc<RouteCtx>) -> R
 }
 
 async fn tcp(target: &Target, ctx: &RouteCtx) -> Result<TcpStream, String> {
-    ctx.shared.tcp_elsewhere(&target.host, target.port).await
+    let found = find(target, ctx).await?;
+    connect_to(&found, target).await
+}
+
+async fn find(target: &Target, ctx: &RouteCtx) -> Result<Vec<SocketAddr>, String> {
+    let (host, port) = (&target.host, target.port);
+    tokio::time::timeout(CONNECT_TIMEOUT, ctx.shared.find_elsewhere(host, port))
+        .await
+        .map_err(|_| format!("looking up {host} timed out"))?
+}
+
+async fn connect_to(found: &[SocketAddr], target: &Target) -> Result<TcpStream, String> {
+    TcpStream::connect(found)
+        .await
+        .map_err(|e| format!("connecting to {}:{}: {e}", target.host, target.port))
 }
 
 async fn tunnel(upgraded: hyper::upgrade::Upgraded, target: Target, ctx: Arc<RouteCtx>) {
@@ -256,7 +275,8 @@ async fn forward(
         accept: accept.as_deref(),
     };
     let (path, git) = (egress_path(&raw), git_service(&raw, headers));
-    let report = Report::new(ctx, req.method().as_str(), &target.host, target.port).at(&path, git);
+    let mut report =
+        Report::new(ctx, req.method().as_str(), &target.host, target.port).at(&path, git);
     if ctx.shared.is_refused(&target.host) {
         report.finish(EgressOutcome::HostRefused);
         return plain(StatusCode::FORBIDDEN, "host refused");
@@ -279,18 +299,45 @@ async fn forward(
             );
         };
         let method = req.method().as_str().to_owned();
-        match admission
-            .admit(ctx.requester, &method, &target.host, &path, git)
-            .await
-        {
-            Admit::Go { action } => report.of(action),
-            Admit::Refuse { action, why } => {
-                if let Some(action) = action {
-                    report.of(action);
-                }
-                report.finish(EgressOutcome::NotAdmitted);
-                return plain(StatusCode::FORBIDDEN, &why);
+        let ask = |private: Vec<IpAddr>| {
+            let (method, path) = (&method, &path);
+            async move {
+                admission
+                    .admit(ctx.requester, method, &target.host, path, git, &private)
+                    .await
             }
+        };
+        let named = private::named_by(&target.host);
+        let by_address = !named.is_empty();
+        report = match report.ruled(ask(named).await) {
+            Ok(report) => report,
+            Err(why) => return plain(StatusCode::FORBIDDEN, &why),
+        };
+        let found = match upstream.find(target, ctx).await {
+            Ok(found) => found,
+            Err(e) => {
+                report.finish(EgressOutcome::Failed(e));
+                return unreachable_host();
+            }
+        };
+        let private = private::among(&found);
+        if !by_address
+            && !private.is_empty()
+            && admission
+                .asks_about(ctx.requester, &target.host, &private)
+                .await
+        {
+            report.finish(EgressOutcome::Failed(format!(
+                "not sent: {} leads to a private address, which is asked about on its own",
+                target.host
+            )));
+            let asked = Report::new(ctx, &method, &target.host, target.port)
+                .at(&path, git)
+                .to(&private);
+            report = match asked.ruled(ask(private).await) {
+                Ok(report) => report,
+                Err(why) => return plain(StatusCode::FORBIDDEN, &why),
+            };
         }
     }
     let head_request = req.method() == Method::HEAD;
@@ -327,11 +374,27 @@ async fn forward(
         }
         Err(e) => {
             report.finish(EgressOutcome::Failed(e));
-            plain(
-                StatusCode::BAD_GATEWAY,
-                "the proxy could not reach the host",
-            )
+            unreachable_host()
         }
+    }
+}
+
+fn unreachable_host() -> Response<Body> {
+    plain(
+        StatusCode::BAD_GATEWAY,
+        "the proxy could not reach the host",
+    )
+}
+
+impl Upstream {
+    async fn find(&self, target: &Target, ctx: &RouteCtx) -> Result<Vec<SocketAddr>, String> {
+        let mut found = self.found.lock().await;
+        if let Some(found) = &*found {
+            return Ok(found.clone());
+        }
+        let now = find(target, ctx).await?;
+        *found = Some(now.clone());
+        Ok(now)
     }
 }
 
@@ -367,14 +430,20 @@ async fn send(
     ctx: &RouteCtx,
     req: Request<Body>,
 ) -> Result<Response<Incoming>, String> {
-    let mut slot = upstream.lock().await;
+    let mut slot = upstream.sender.lock().await;
     if let Some(sender) = slot.as_mut()
         && sender.ready().await.is_err()
     {
         *slot = None;
     }
     if slot.is_none() {
-        *slot = Some(connect(target, ctx).await?);
+        match connect(upstream, target, ctx).await {
+            Ok(sender) => *slot = Some(sender),
+            Err(e) => {
+                *upstream.found.lock().await = None;
+                return Err(e);
+            }
+        }
     }
     let sender = slot.as_mut().expect("connected above");
     sender
@@ -385,14 +454,23 @@ async fn send(
 
 pub(super) const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-async fn connect(target: &Target, ctx: &RouteCtx) -> Result<SendRequest<Body>, String> {
-    tokio::time::timeout(CONNECT_TIMEOUT, connect_now(target, ctx))
+async fn connect(
+    upstream: &Upstream,
+    target: &Target,
+    ctx: &RouteCtx,
+) -> Result<SendRequest<Body>, String> {
+    let found = upstream.find(target, ctx).await?;
+    tokio::time::timeout(CONNECT_TIMEOUT, connect_now(&found, target, ctx))
         .await
         .map_err(|_| format!("connecting to {}:{} timed out", target.host, target.port))?
 }
 
-async fn connect_now(target: &Target, ctx: &RouteCtx) -> Result<SendRequest<Body>, String> {
-    let tcp = tcp(target, ctx).await?;
+async fn connect_now(
+    found: &[SocketAddr],
+    target: &Target,
+    ctx: &RouteCtx,
+) -> Result<SendRequest<Body>, String> {
+    let tcp = connect_to(found, target).await?;
     if !target.tls {
         return handshake(TokioIo::new(tcp), ctx).await;
     }
@@ -529,6 +607,7 @@ impl Report {
                 path: String::new(),
                 git: None,
                 action: None,
+                private: private::named_by(host),
                 uses: Vec::new(),
                 outcome: EgressOutcome::Failed("the request was abandoned".into()),
             }),
@@ -542,6 +621,27 @@ impl Report {
             report.git = git;
         }
         self
+    }
+
+    fn to(self, private: &[IpAddr]) -> Self {
+        self.0.report.lock().expect("report").private = private.to_vec();
+        self
+    }
+
+    fn ruled(self, admitted: Admit) -> Result<Self, String> {
+        match admitted {
+            Admit::Go { action } => {
+                self.of(action);
+                Ok(self)
+            }
+            Admit::Refuse { action, why } => {
+                if let Some(action) = action {
+                    self.of(action);
+                }
+                self.finish(EgressOutcome::NotAdmitted);
+                Err(why)
+            }
+        }
     }
 
     fn of(&self, action: x100_core::id::ActionId) {

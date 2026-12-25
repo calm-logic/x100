@@ -3,6 +3,7 @@ mod call;
 mod environment;
 mod forward;
 mod own_machine;
+mod private;
 pub(crate) mod tls;
 
 use std::collections::{BTreeSet, HashMap};
@@ -74,7 +75,10 @@ pub trait Admission: Send + Sync {
         host: &str,
         path: &str,
         git: Option<GitService>,
+        private: &[IpAddr],
     ) -> Admit;
+
+    async fn asks_about(&self, requester: Requester, host: &str, private: &[IpAddr]) -> bool;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +90,7 @@ pub struct EgressReport {
     pub path: String,
     pub git: Option<GitService>,
     pub action: Option<ActionId>,
+    pub private: Vec<IpAddr>,
     pub uses: Vec<(CredentialRef, UseOutcome)>,
     pub outcome: EgressOutcome,
 }
@@ -123,6 +128,7 @@ impl EgressReport {
             method: self.method.clone(),
             path: self.path.clone(),
             git: self.git,
+            private: self.private.clone(),
         }
     }
 }
@@ -154,15 +160,13 @@ impl Shared {
         listed || !self.resolve.contains_key(&host) && (self.closed || is_own(&host))
     }
 
-    async fn tcp_elsewhere(&self, host: &str, port: u16) -> Result<TcpStream, String> {
-        if self.resolve.contains_key(&canonical_host(host)) {
-            return self.tcp(host, port).await;
+    async fn find_elsewhere(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>, String> {
+        match self.resolve.get(&canonical_host(host)) {
+            Some(r) => Ok(vec![SocketAddr::new(r.ip, r.port.unwrap_or(port))]),
+            None => own_machine::found_elsewhere(host, port)
+                .await
+                .map_err(|e| format!("connecting to {host}:{port}: {e}")),
         }
-        match own_machine::found_elsewhere(host, port).await {
-            Ok(there) => TcpStream::connect(&there[..]).await,
-            Err(e) => Err(e),
-        }
-        .map_err(|e| format!("connecting to {host}:{port}: {e}"))
     }
 
     async fn tcp(&self, host: &str, port: u16) -> Result<TcpStream, String> {

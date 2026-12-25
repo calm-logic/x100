@@ -1,5 +1,5 @@
 use x100_core::action::{
-    ActionEvent, ActionKind, ClassifiedBy, Ended, Request, RoutineEgress, egress_phrase,
+    ActionEvent, ActionKind, ClassifiedBy, Ended, Request, RoutineEgress, egress_phrase, leads_to,
 };
 use x100_core::comment::Target;
 use x100_core::environment::remote::{RemoteResult, RemoteStream};
@@ -15,8 +15,16 @@ pub fn request(n: &Names, r: &Request) -> String {
         Request::Tool { call, .. } => tool(n, call),
         Request::Command { command, .. } => format!("run {command}"),
         Request::Egress {
-            host, method, path, ..
-        } => format!("send {}", egress_phrase(method, host, path)),
+            host,
+            method,
+            path,
+            private,
+            ..
+        } => format!(
+            "send {}{}",
+            egress_phrase(method, host, path),
+            leads_to(host, private)
+        ),
         Request::Merge { run, task } => format!("merge the work on {}", n.work(*run, *task)),
         Request::EnvironmentHttp(op) => format!(
             "make an HTTP request on {} ({:?})",

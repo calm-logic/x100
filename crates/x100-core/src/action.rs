@@ -1,3 +1,5 @@
+use std::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 
 use crate::id::{ActionId, AgentId, OneOffCallId, TaskId};
@@ -32,6 +34,8 @@ pub enum Request {
         path: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         git: Option<GitService>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        private: Vec<IpAddr>,
     },
     EnvironmentHttp(Box<crate::environment::http::HttpOperation>),
     Remote(Box<crate::environment::remote::RemoteOperation>),
@@ -231,6 +235,21 @@ pub fn egress_line(method: &str, host: &str, path: &str) -> String {
     } else {
         format!("{method} {path} to {host}")
     }
+}
+
+pub fn leads_to(host: &str, private: &[IpAddr]) -> String {
+    let listed = match private {
+        [] => return String::new(),
+        [one] if host.trim_matches(['[', ']']) == one.to_string() => {
+            return ", a private address".to_owned();
+        }
+        [one] => format!("{one}, a private address"),
+        many => {
+            let many: Vec<String> = many.iter().map(IpAddr::to_string).collect();
+            format!("private addresses: {}", many.join(", "))
+        }
+    };
+    format!(", which leads to {listed}")
 }
 
 pub fn egress_phrase(method: &str, host: &str, path: &str) -> String {
@@ -461,6 +480,7 @@ impl RoutineEgress {
             method,
             path,
             git,
+            ..
         } = &action.request
         else {
             return None;
@@ -489,6 +509,7 @@ impl RoutineEgress {
                 method: self.method.clone(),
                 path: self.path.clone(),
                 git: self.git,
+                private: Vec::new(),
             },
         }
     }

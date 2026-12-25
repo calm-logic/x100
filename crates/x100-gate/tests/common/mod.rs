@@ -137,6 +137,7 @@ pub fn egress_with(
             method: method.into(),
             path: x100_core::action::egress_path(target),
             git: x100_core::action::git_service(target, headers),
+            private: Vec::new(),
         },
     )
 }
@@ -150,6 +151,7 @@ pub fn egress(agent: AgentId, host: &str, method: &str) -> Action {
             method: method.into(),
             path: String::new(),
             git: None,
+            private: Vec::new(),
         },
     )
 }

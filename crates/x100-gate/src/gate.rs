@@ -1,3 +1,5 @@
+use std::net::IpAddr;
+
 use x100_core::action::{
     Action, ActionKind, AskMeAbout, Classification, ClassifiedBy, Request, Risk,
 };
@@ -62,6 +64,10 @@ pub(crate) fn level(state: &ProjectState) -> AskMeAbout {
         .map_or(AskMeAbout::EveryDecision, |p| p.settings.ask_me_about)
 }
 
+pub fn asks_about_private(state: &ProjectState, host: &str, private: &[IpAddr]) -> bool {
+    !state.private_approved(host, private) && level(state).holds(rule::EGRESS_PRIVATE.risk)
+}
+
 pub fn assess(state: &ProjectState, action: &Action, workspace: Option<&str>) -> Verdict {
     let level = level(state);
     let ruled = |m: Matched| Verdict::Ruled(Ruling::new(level, from_rule(&m)));
@@ -122,8 +128,9 @@ pub fn assess(state: &ProjectState, action: &Action, workspace: Option<&str>) ->
             method,
             path,
             git,
+            private,
             ..
-        } => match egress::read(state, host, method, path, *git) {
+        } => match egress::read(state, host, method, path, *git, private) {
             egress::Reading::Matched(m) => ruled(m),
             egress::Reading::Unknown { floor } => {
                 classify::ask(action, Subject::Egress { host, method, path }, floor, level)

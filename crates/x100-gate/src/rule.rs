@@ -276,6 +276,15 @@ table! {
     );
 
 
+    EGRESS_PRIVATE = row(
+        "egress.private_address",
+        "a request to a private address the builder has not approved for that host in this project",
+        Other,
+        High,
+        "Reaches something on a private network, such as a router, a file server, a container or a \
+         virtual machine, and not the public internet. An approval lets this project reach this \
+         host at this address from then on.",
+    );
     EGRESS_GIT_PUSH = row(
         "egress.git.push",
         "a git push (git-receive-pack) to any remote",

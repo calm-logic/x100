@@ -189,6 +189,7 @@ mod tests {
                     method: method.into(),
                     path: String::new(),
                     git: None,
+                    private: Vec::new(),
                 };
                 let rated = Classification {
                     kind: ActionKind::Other,

@@ -5140,6 +5140,28 @@ host its API key goes to), so a Claude Code or Antigravity agent that calls it, 
 held, which is the rule and stays.
  A call the tools would refuse anyway is refused before any hold.
 
+**decided (owner, 2026-12-25)** A request to a private address waits for the builder the first time, and is
+remembered for the project. Private are the ranges for private networks, a carrier's shared range (100.64.0.0/10,
+which Tailscale uses), 240.0.0.0/4, and their IPv6 counterparts (`x100-vault/src/proxy/private.rs`). That covers a
+router, a file server, a container or virtual machine on the host, and a company's own servers. The machine x100
+runs on stays refused.
+
+- The rule is `egress.private_address`, High, and comes before every other row, so a known host's name does not get
+  past it. At "Nothing" it goes through as any High action does.
+- What is approved is a host at an address. Another name for the same address, or another address for the same name,
+  asks again, so a name can't be pointed at something else later.
+- The gate rules on the name first, and only then does the proxy look it up. A lookup is itself a way out: an agent
+  could put what it knows into a name. If the name leads to a private address that is not approved yet, the first
+  action ends as not sent, and a second one that carries the addresses is put to the gate. The proxy then connects
+  only to the addresses it found, and looks nothing up again for that connection.
+- A write to an unknown name can so ask twice at "Medium and up": once for the write and once for where it leads.
+  The second approval covers the retry whole.
+- Not asked about: a connection's own provider, the hosts of a harness's login, and an environment's address, which
+  has a grant of its own. 198.18.0.0/15 does not count, since some VPN tools answer with it for every host on the
+  internet.
+- Not seen: a device on the local network with a public IPv6 address, and anything when x100 runs without its
+  sandbox.
+
 **proposed** A held action does not hold up a connection. The agent is told the action is held and can wait on the
 decision. On Approve:
 
