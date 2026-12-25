@@ -1190,3 +1190,67 @@ fn local_picks_cannot_relax_task_or_project_constraints() {
         Expect::Start(mid(), High)
     );
 }
+
+#[test]
+fn an_agent_woken_after_its_task_is_done_keeps_that_tasks_list_unless_a_model_is_picked() {
+    use x100_core::task::TaskEvent;
+
+    let mut p = Project::new(&[CHEAP, DEAR], EffortRange::FULL, Money::from_dollars(50));
+    let task = p.task_on(Low, vec![entry(large(), Medium)]);
+    let worker = p.warm(large(), Medium, 100).lease;
+    let daemon = daemon(8, &[]);
+    let installed = installed();
+    let occupancy = occupied(0, None);
+    let woken = |p: &Project, model: Option<HarnessModel>, effort: Option<Effort>| {
+        let need = Need {
+            agent: p.tech,
+            task: None,
+            purpose: RunPurpose::Work,
+            warm: None,
+            avoid: Default::default(),
+            in_flight: false,
+            pick: x100_router::Pick {
+                model: model.map(|m| m.model),
+                effort,
+                fixed: false,
+            },
+            advisory_effort: None,
+            wider_than: None,
+            resumes: None,
+        };
+        let w = world(&daemon, p.state(), &installed, &occupancy, START);
+        match choose(&w, &need) {
+            Ok(Decision::Start { choice, .. }) => (choice.model, choice.effort),
+            other => panic!("the woken agent gets no connection: {other:?}"),
+        }
+    };
+
+    p.b.report(worker, task, "Done.");
+    assert_eq!(woken(&p, None, None), (large().model, Medium), "in review");
+
+    let done = [
+        (
+            Actor::Agent(p.lead),
+            TaskEvent::Reviewed(x100_core::task::Verdict::Accept),
+        ),
+        (
+            Actor::Daemon,
+            TaskEvent::Merged {
+                commit: x100_core::testing::commit("merge"),
+            },
+        ),
+    ];
+    for (by, event) in done {
+        p.b.push(by, ProjectEvent::Task { task, event });
+    }
+    assert!(p.state().task(task).unwrap().state.is_finished());
+    assert_eq!(woken(&p, None, None), (large().model, Medium), "done");
+    for effort in [Low, Medium, High] {
+        assert_eq!(
+            woken(&p, None, Some(effort)),
+            (large().model, Medium),
+            "only the effort {effort:?} is picked"
+        );
+    }
+    assert_eq!(woken(&p, Some(small()), None).0, small().model, "picked");
+}
