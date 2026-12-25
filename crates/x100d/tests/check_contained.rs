@@ -90,7 +90,7 @@ fn probe(env: &Env, o: &Outside, network: bool) -> String {
     } else {
         ""
     };
-    let reach = if common::contained::MACOS_HAS_NO_PROC {
+    let reach = if common::contained::in_seatbelt() {
         common::contained::outward_probe()
     } else {
         "echo interfaces $(tail -n +3 /proc/net/dev | grep -cv ' lo:')".to_owned()
@@ -190,7 +190,7 @@ async fn the_check_runs_contained_with_no_home_no_writes_outside_its_copy_and_no
         return;
     };
     let run = checked(&env, &client, probe(&env, &o, false), false).await;
-    if common::contained::MACOS_HAS_NO_PROC {
+    if common::contained::in_seatbelt() {
         assert_eq!(lines(&run).first(), Some(&"wrote-scratch"), "{run:?}");
         assert_eq!(lines(&run).len(), 2, "{run:?}");
         common::contained::reaches_no_network("the check", &run.output);

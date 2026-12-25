@@ -4167,8 +4167,9 @@ lead to the crash reporter, in the same place. So a crash inside leaves no repor
 - *Another process's task.* `task_for_pid`, `task_name_for_pid` and `ptrace` on a process outside are refused.
 - *Priority.* `(allow system-sched (target self))` lets a program lower its own priority and put itself in the
   background, so `nice` and `taskpolicy -b` work and the cargo shim can run builds. *Measured:* without it both failed
-  with `setpriority(): Operation not permitted`, and `taskpolicy` exited 70. Raising the priority again is refused by
-  the kernel, as outside. Still refused: a command's own child by its number, a process outside, its process group,
+  with `setpriority(): Operation not permitted`, and `taskpolicy` exited 70. Raising `nice` again is refused by
+  the kernel, as outside. The background is not one way: a program can take itself out of it again, which harms
+  nothing outside, and the shim's `nice -n 19` still holds then. Still refused: a command's own child by its number, a process outside, its process group,
   and all of the user's processes. *Measured:* a bare `(allow system-sched)` let a command lower a process outside.
 - *Setuid programs* such as `crontab`, `at`, `su`, `sudo` and `ps` do not start.
 
@@ -4329,6 +4330,9 @@ the daemon made for it (point 5). It also lets a command change the modes of a t
 Without that Claude Code draws its screen and can't take a key at a time, so its connection never starts. The rule names
 every terminal, since the one of a connection isn't known when its sandbox is made. It helps only with a terminal that
 is open already: opening another one is refused, for reading and for writing, and a test holds that.
+A command can't type into its own terminal either (`TIOCSTI`), as one that Claude Code runs might to answer a question
+on Claude's screen. *Measured:* macOS allows it outside a sandbox, and asks the profile for `hid-control`, which is
+not allowed and must stay so. A test holds this too.
 `x100d --test claude_token` runs Claude Code in it through a real daemon.
 
 ### What a sandbox shows of a login
@@ -4737,7 +4741,7 @@ where there is one, else from `x100d-sandbox memory`, which prints the total and
 `x100_sandbox::memory::memory` reads them, the same function the daemon's room uses. Then it runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
 on macOS; without them it runs cargo as it is. In a Seatbelt sandbox the profile allows
 `(allow system-sched (target self))`, so a program may lower its own priority and `nice` and `taskpolicy -b` run
-cargo. Raising it again, its child by pid, an outside process, a process group and the user's processes stay
+cargo. Raising `nice` again, its child by pid, an outside process, a process group and the user's processes stay
 refused ([Seatbelt on macOS](#seatbelt-on-macos), point 5). While every slot is held it says so
 and tries again every two seconds. The held slot goes down as `X100_BUILD_SLOT`, so a cargo started under it
 takes no second one. Anything else goes straight through, and so does `cargo run`, which would hold a slot as

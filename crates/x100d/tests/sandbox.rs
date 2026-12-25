@@ -14,8 +14,6 @@ use x100_core::task::TaskState;
 use x100_core::thread::ItemBody as Item;
 use x100_proto::{LogId, LogPage, Page, ReadLog};
 
-const SEATBELT_SERVES_ONLY_ON_THE_AGENTS_PORTS: bool = cfg!(target_os = "macos");
-
 const SCRIPT: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -207,7 +205,8 @@ fn read(path: &Path) -> String {
 }
 
 fn the_crashed_connections_route_answers_nothing(curl_exit: &str) {
-    let seatbelt_holds_its_ports_and_drops_an_unrouted_connection = cfg!(target_os = "macos");
+    let seatbelt_holds_its_ports_and_drops_an_unrouted_connection =
+        common::contained::in_seatbelt();
     let closed: &[&str] = if seatbelt_holds_its_ports_and_drops_an_unrouted_connection {
         &["52", "56"]
     } else {
@@ -312,7 +311,8 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
     );
 
     let (_held, web_port) = common::server_port();
-    let (serve, fetch) = if SEATBELT_SERVES_ONLY_ON_THE_AGENTS_PORTS {
+    let serves_only_on_the_agents_ports = common::contained::in_seatbelt();
+    let (serve, fetch) = if serves_only_on_the_agents_ports {
         ("LISTEN".to_owned(), "COLLECT".to_owned())
     } else {
         (
@@ -369,7 +369,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
             .processes
             .contains_key(&ProcessName("web".into()))
     );
-    let marker = if SEATBELT_SERVES_ONLY_ON_THE_AGENTS_PORTS {
+    let marker = if serves_only_on_the_agents_ports {
         format!("http.server {}", read(&work_a.join("port.txt")).trim())
     } else {
         format!("http.server {web_port}")

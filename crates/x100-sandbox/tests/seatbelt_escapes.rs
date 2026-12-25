@@ -800,6 +800,50 @@ async fn a_terminal_of_the_builders_is_not_opened() {
     rig.sandbox.destroy().await.unwrap();
 }
 
+const TYPES: &str = r#"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+int main(void) {
+    int terminal = open("/dev/tty", O_RDWR);
+    if (terminal < 0) return 1;
+    int typed = ioctl(terminal, TIOCSTI, "x") == 0;
+    printf("%s\n", typed ? "TYPED" : strerror(errno));
+    return 0;
+}
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_does_not_type_into_its_own_terminal() {
+    let base = scratch();
+    let rig = rig(base.path(), "types").await;
+    let types = build(&rig.work, "types", TYPES);
+    let in_a_terminal = |line: String| {
+        let out = Command::new("/usr/bin/script")
+            .args(["-q", "/dev/null", "/bin/sh", "-c", &line])
+            .env_clear()
+            .envs(base_env(&rig.sandbox))
+            .current_dir(&rig.work)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        stdout(&out)
+    };
+    let outside = in_a_terminal(types.display().to_string());
+    assert!(outside.contains("TYPED"), "{outside}");
+    let line = rig.sandbox.wrap().apply(sh("./types"));
+    let quoted: Vec<String> = std::iter::once(line.program.into_os_string())
+        .chain(line.args)
+        .map(|a| format!("'{}'", a.to_string_lossy().replace('\'', "'\\''")))
+        .collect();
+    let inside = in_a_terminal(quoted.join(" "));
+    assert!(inside.contains("Operation not permitted"), "{inside}");
+    assert!(!inside.contains("TYPED"), "{inside}");
+    rig.sandbox.destroy().await.unwrap();
+}
+
 const TERMINAL: &str = "X100_TEST_IN_A_TERMINAL";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -850,14 +894,16 @@ async fn a_program_lowers_its_own_priority_and_no_other() {
     let base = scratch();
     let rig = rig(base.path(), "priority").await;
     let own = r#"perl -e 'print getpriority(0, 0), " ", getpriority(4, 0), "\n"'"#;
+    let leaves = r#"perl -e 'setpriority(4, 0, 0); print getpriority(4, 0), "\n"'"#;
     let script = format!(
         "nice -n 3 {own}
          nice -n 5 nice -n -5 {own} 2>/dev/null
          /usr/sbin/taskpolicy -b {own}
+         /usr/sbin/taskpolicy -b {leaves}
          sleep 5 >/dev/null & renice -n 1 -p $! >/dev/null 2>&1 && echo CHILD; kill $!"
     );
     let out = run(&rig.sandbox, &script).await;
-    assert_eq!(stdout(&out), "3 0\n5 0\n0 1", "{}", text(&out));
+    assert_eq!(stdout(&out), "3 0\n5 0\n0 1\n0", "{}", text(&out));
 
     let outside = Command::new("/bin/sleep")
         .arg("60")

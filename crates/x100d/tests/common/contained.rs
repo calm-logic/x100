@@ -1,17 +1,16 @@
 use std::net::UdpSocket;
 
-pub const SEATBELT_SETS_NO_HOSTNAME: bool = cfg!(target_os = "macos");
-
-pub const MACOS_HAS_NO_PROC: bool = cfg!(target_os = "macos");
-
-pub const SEATBELT_SHOWS_A_FOLDERS_CHILDREN_BUT_CANNOT_LIST_IT: bool = cfg!(target_os = "macos");
+pub fn in_seatbelt() -> bool {
+    std::env::var(x100d::SANDBOX_ENV).as_deref() == Ok("seatbelt")
+}
 
 const AWAY: (&str, u16) = ("192.0.2.1", 9);
 
 const OUTWARD: &str = "outward:";
 
 pub fn names_its_own_host(what: &str, said: &str, line: &str) {
-    if SEATBELT_SETS_NO_HOSTNAME {
+    let seatbelt_sets_no_host_name = in_seatbelt();
+    if seatbelt_sets_no_host_name {
         return;
     }
     assert!(said.contains(line), "{what} names its own host: {said}");

@@ -234,14 +234,15 @@ fn toolchain() -> (Vec<PathBuf>, Vec<(String, String)>) {
 }
 
 fn network_probe() -> String {
-    if common::contained::MACOS_HAS_NO_PROC {
+    if common::contained::in_seatbelt() {
         return common::contained::outward_probe();
     }
     format!("echo \"{NET} $(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | tr '\\n' ' ')\"")
 }
 
 fn beside_bin_probe(home: &Path) -> String {
-    if !common::contained::SEATBELT_SHOWS_A_FOLDERS_CHILDREN_BUT_CANNOT_LIST_IT {
+    let shows_what_is_in_a_folder_but_does_not_list_it = common::contained::in_seatbelt();
+    if !shows_what_is_in_a_folder_but_does_not_list_it {
         return format!(
             "echo \"{BESIDE} $(ls -A {}/.cargo | tr '\\n' ' ')\"",
             home.display()
@@ -486,7 +487,7 @@ async fn builds_itself(
         &printed,
         &format!("{HOST} x100"),
     );
-    if common::contained::MACOS_HAS_NO_PROC {
+    if common::contained::in_seatbelt() {
         common::contained::reaches_no_network("the worker's sandbox", &printed);
     } else {
         assert!(printed.contains(&format!("{NET} lo \n")), "{printed}");
