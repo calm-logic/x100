@@ -1697,6 +1697,11 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   - On the first review any fault that happened again sends the work back, small ones too. After a
     repair only something that breaks the ask does. Why: a reviewer told to judge what a person would plainly notice repeated
     four visible faults, called them small and accepted.
+  - The lead reports as soon as every part has landed and the whole starts. **proposed (2026-12-25, #183)** Where such
+    a review follows, its guide tells it not to go over the work again first, to start no fixes of its own, and to
+    give what it knows is missing as not met (`pack/guide.rs` `LEAD_COVERAGE`). Why: it was also told to check each
+    requirement itself, as every agent is, and in one measured build it opened twelve fix tasks in 87 minutes before
+    its report, which moved neither score by more than a point.
   - The lead hears the verdict as `Reviewed`, on `accept` after the merge. On `send_back` it gets its task again with
     the note, and delegates the repairs. `discard` is refused: only the builder drops its own ask. The reviewer's
     comments do not wake the lead, so it acts on the verdict and not on half of it.

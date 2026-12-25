@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A lead reports before it goes over the work again (2026-12-25, issue 183).** Its instructions told it to report once
+  every part had landed, and also to check every requirement itself. In a benchmark build it did the second and spent
+  87 minutes on fixes before its final review. They now say that the review comes first. Checked by
+  `x100-orch/src/pack/tests.rs`, which holds the words only: no build has been measured with them yet.
 - **A woken agent keeps its task's models (2026-12-24, issue 170).** A comment on a finished task woke its agent in a
   run with no task, so no model list applied and the router took the cheapest model. The agent now keeps the list of
   the last task it worked on, unless the builder picks a model. Checked by `x100-router/tests/choice.rs`, in review and

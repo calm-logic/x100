@@ -69,13 +69,17 @@ pub(super) fn guide(lead: bool, specs: bool, agents: AgentsReview) -> String {
         false => format!("\n\n{PACE}\n\n{TESTS}"),
     };
     let links = if lead { BUILDER_LINKS } else { "" };
+    let coverage = match lead {
+        true => format!("{LEAD_COVERAGE} {COVERAGE}"),
+        false => COVERAGE.to_owned(),
+    };
     let reviewed = match agents {
         AgentsReview::EveryPart => REVIEWED,
         AgentsReview::FinishedWork => LANDS,
     };
     let hard = crate::tools::HARD_INPUTS;
     format!(
-        "{who}\n\n{INBOX}\n\n{talk}{links}\n\n{CONVERSATIONS}\n\n{questions}\n\n{work}\n\n{DELEGATING}\n\n{IMAGES}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{reviewed}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
+        "{who}\n\n{INBOX}\n\n{talk}{links}\n\n{CONVERSATIONS}\n\n{questions}\n\n{work}\n\n{DELEGATING}\n\n{IMAGES}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{reviewed}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {coverage}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
         sizing()
     )
 }
@@ -442,6 +446,13 @@ const COVERAGE: &str = "Before you report work completed, check it yourself agai
      requirement of the ask and each hard input it names, with inputs of your own and not only \
      the happy path, and record evidence for each. Give the list as `coverage` on `report`. A known limit that breaks something the ask requires is \
      not met, not a footnote.";
+
+const LEAD_COVERAGE: &str = "When a review of the finished whole follows your report, do not go \
+     over the work again before it: see that every part has landed, and that the whole starts and \
+     does its main thing once. Take `coverage` from the reports of the parts, and give what you \
+     know is missing as not met, so that the review sends it back with the rest in one batch. \
+     Start no fixes of your own before that review, unless the whole does not start or cannot do \
+     its main thing. When no such review follows, this holds.";
 
 const LEAD_QUESTIONS: &str = "Ask decisions as cards with a recommendation, one decision per \
      card. Use `ask` with the question in `text`, a short `header` and 2 to 4 `options`, each \

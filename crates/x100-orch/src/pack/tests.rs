@@ -1255,6 +1255,21 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
 }
 
 #[test]
+fn a_lead_whose_whole_gets_a_review_reports_before_it_checks_or_fixes_more() {
+    let first = "When a review of the finished whole follows your report, do not go over the work \
+                 again before it";
+    let fixes = "Start no fixes of your own before that review, unless the whole does not start or \
+                 cannot do its main thing. When no such review follows, this holds. Before you \
+                 report work completed, check it yourself against each requirement";
+    for agents in x100_core::review::AgentsReview::ALL {
+        let lead = guide::guide(true, true, agents);
+        assert!(lead.contains(first), "{agents:?}: {lead}");
+        assert!(lead.contains(fixes), "{agents:?}: {lead}");
+        assert!(!guide::guide(false, true, agents).contains(first));
+    }
+}
+
+#[test]
 fn a_task_handed_on_whole_is_done_at_its_merge_and_the_lead_tells_the_builder() {
     let (f, s) = scenario();
     let done = "once it is accepted, its merge makes the task Done: no report of yours follows.";
