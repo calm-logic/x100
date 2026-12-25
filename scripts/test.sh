@@ -26,8 +26,8 @@ for given in "$@"; do
     [[ $given == -p || $given == --package || $given == -p* || $given == --package=* ]] && packages=()
 done
 case $where in
-    nested) shift; set -- "${packages[@]}" -E "default() and not ($(<scripts/host-only.filter))" "$@" ;;
-    host) shift; set -- "${packages[@]}" -E "default() and ($(<scripts/host-only.filter))" "$@" ;;
+    nested) shift; set -- ${packages[@]+"${packages[@]}"} -E "default() and not ($(<scripts/host-only.filter))" "$@" ;;
+    host) shift; set -- ${packages[@]+"${packages[@]}"} -E "default() and ($(<scripts/host-only.filter))" "$@" ;;
     *) where= ;;
 esac
 
@@ -49,7 +49,7 @@ status=0
 if "$doctests" || [[ $where == nested && ${#packages[@]} -gt 0 ]]; then
     scripts/time-stage.sh doc-tests cargo test --workspace --doc || status=$?
 fi
-scripts/time-stage.sh nextest cargo nextest run --profile "$profile" "${workspace[@]}" "$@" || status=$?
+scripts/time-stage.sh nextest cargo nextest run --profile "$profile" ${workspace[@]+"${workspace[@]}"} "$@" || status=$?
 if [[ -f $report ]]; then
     python3 scripts/test-summary.py "$report" || exit
 elif (( status == 0 )); then
