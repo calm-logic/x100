@@ -7,6 +7,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use common::*;
+use x100_sandbox::toolchain::LOCKS_CARGO_GOES_ON_WITHOUT;
 use x100_sandbox::{Backend, Mount, Sandbox};
 
 struct Ended(std::process::Child);
@@ -408,6 +409,47 @@ async fn a_file_outside_is_refused_by_each_of_its_names() {
     rig.sandbox.destroy().await.unwrap();
 }
 
+const BY_NUMBER: &str = r#"
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/attr.h>
+#include <sys/fsgetpath.h>
+#include <sys/mount.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+int openbyid_np(fsid_t *, fsobj_id_t *, int);
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+int main(int c, char **a) {
+    struct statfs at;
+    char path[4096];
+    if (statfs(a[1], &at)) return 1;
+    unsigned long long number = strtoull(a[2], 0, 10);
+    fsobj_id_t id = {(unsigned)number, (unsigned)(number >> 32)};
+    int named = fsgetpath(path, sizeof path, &at.f_fsid, number) > 0;
+    int named_too = syscall(SYS_fsgetpath_ext, path, sizeof path, &at.f_fsid, number, 0) > 0;
+    int opened = openbyid_np(&at.f_fsid, &id, O_RDONLY) >= 0;
+    printf("named %d %d opened %d\n", named, named_too, opened);
+}
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_is_not_named_or_opened_by_its_number() {
+    use std::os::unix::fs::MetadataExt;
+    let base = scratch();
+    let rig = rig(base.path(), "number").await;
+    let program = build(&rig.work, "number", BY_NUMBER);
+    let secret = base.path().join("secret");
+    std::fs::write(&secret, "theirs").unwrap();
+    let number = secret.metadata().unwrap().ino().to_string();
+    let work = rig.work.to_str().unwrap();
+    let outside = stdout(&host(program.to_str().unwrap(), &[work, &number]));
+    assert!(outside.starts_with("named 1"), "{outside}");
+    let out = run(&rig.sandbox, &format!("./number . {number}")).await;
+    assert_eq!(stdout(&out), "named 0 0 opened 0", "{}", text(&out));
+    rig.sandbox.destroy().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_homebrews_services_keep_is_not_read() {
     let kept = Path::new("/opt/homebrew/var");
@@ -415,6 +457,17 @@ async fn what_homebrews_services_keep_is_not_read() {
         return missing("homebrew", "there is no /opt/homebrew/var on this machine");
     }
     let base = scratch();
+    let work = dir(base.path().join("whole"));
+    let mut whole = spec("whole", base.path(), &work);
+    whole.programs.push("/opt/homebrew".into());
+    let sandbox = seatbelt().create(whole).await.unwrap();
+    let script = "ls /opt/homebrew/bin >/dev/null && echo programs
+         ls /opt/homebrew/var 2>/dev/null; ls /opt/homebrew/etc 2>/dev/null
+         ls /opt/homebrew/etc/openssl@*/private 2>/dev/null; echo done";
+    let out = run(&sandbox, script).await;
+    assert_eq!(stdout(&out), "programs\ndone", "{}", text(&out));
+    sandbox.destroy().await.unwrap();
+
     let rig = rig(base.path(), "homebrew").await;
     let script = "ls /opt/homebrew/bin >/dev/null && echo programs
          ls /opt/homebrew/var 2>/dev/null; ls /opt/homebrew/etc 2>/dev/null; echo done";
@@ -508,6 +561,158 @@ async fn a_socket_in_a_hidden_folder_is_not_reached() {
         client.read_to_string(&mut said).unwrap();
         assert_eq!(said, "hidden", "{name}");
     }
+    sandbox.destroy().await.unwrap();
+}
+
+const FILE_ASKS: &str = "cat 'P'; stat 'P'; echo mine > 'P'";
+
+const FOLDER_ASKS: &str = "ls 'P'; stat 'P'; echo mine > 'P/new'";
+
+async fn answer_for(sandbox: &Sandbox, path: &Path, asks: &str) -> String {
+    let p = path.display().to_string();
+    let script = asks.replace('P', &p);
+    let out = run(sandbox, &format!("({script}; echo done) 2>&1")).await;
+    stdout(&out).replace(&p, "P")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_path_looks_like_one_that_does_not_exist() {
+    let base = scratch();
+    let real = base.path().canonicalize().unwrap();
+    let work = dir(real.join("w"));
+    let shared = dir(real.join("s"));
+    let hidden = dir(shared.join("h"));
+    std::fs::write(hidden.join("f"), "hidden").unwrap();
+    let theirs = dir(real.join("theirs"));
+    std::fs::write(theirs.join("f"), "theirs").unwrap();
+    std::fs::write(real.join("secret"), "theirs").unwrap();
+    let mut spec = spec("missing", base.path(), &work);
+    spec.paths = vec![Mount::read_write(&shared), Mount::hidden(&hidden)];
+    let sandbox = seatbelt().create(spec).await.unwrap();
+
+    let nowhere = real.join("nowhere");
+    let files = [
+        real.join("secret"),
+        theirs.join("f"),
+        hidden.join("f"),
+        hidden.join("nowhere"),
+    ];
+    let folders = [theirs.clone(), hidden.clone()];
+    for (asks, refused) in [(FILE_ASKS, &files[..]), (FOLDER_ASKS, &folders[..])] {
+        let missing = answer_for(&sandbox, &nowhere, asks).await;
+        for path in refused {
+            let said = answer_for(&sandbox, path, asks).await;
+            assert_eq!(said, missing, "{} with {asks}", path.display());
+        }
+        assert_eq!(
+            missing.matches("No such file or directory").count(),
+            3,
+            "{missing}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(real.join("secret")).unwrap(),
+        "theirs"
+    );
+    assert_eq!(std::fs::read_to_string(hidden.join("f")).unwrap(), "hidden");
+    assert!(!hidden.join("nowhere").exists() && !nowhere.exists());
+    assert!(!theirs.join("new").exists() && !hidden.join("new").exists());
+    sandbox.destroy().await.unwrap();
+}
+
+const CARGO_INSTALL_RECORDS: &[&str] = &[".crates.toml", ".crates2.json"];
+
+const FINDERS_OWN: &str = ".DS_Store";
+
+fn locked_version(name: &str) -> String {
+    let lock = include_str!("../../../Cargo.lock");
+    let entry = format!("name = \"{name}\"\nversion = \"");
+    let at = lock.find(&entry).expect("the workspace locks the crate") + entry.len();
+    lock[at..].split('"').next().unwrap().to_owned()
+}
+
+fn unexpected_cargo_files(home: &Path) -> Vec<String> {
+    std::fs::read_dir(home)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with('.'))
+        .filter(|n| !LOCKS_CARGO_GOES_ON_WITHOUT.contains(&n.as_str()))
+        .filter(|n| !CARGO_INSTALL_RECORDS.contains(&n.as_str()))
+        .filter(|n| n != FINDERS_OWN)
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cargo_builds_offline_with_its_locks_refused() {
+    let Some(cargo) = installed("cargo") else {
+        return;
+    };
+    let cargo_home = std::env::var_os("CARGO_HOME").map_or_else(
+        || PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cargo"),
+        PathBuf::from,
+    );
+    let rustup = std::env::var_os("RUSTUP_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| cargo_home.with_file_name(".rustup"));
+    assert_eq!(
+        unexpected_cargo_files(&cargo_home),
+        Vec::<String>::new(),
+        "cargo keeps a file in its home that the profile does not refuse plainly"
+    );
+
+    let base = scratch();
+    let project = dir(base.path().join("p"));
+    let version = locked_version("itoa");
+    std::fs::write(
+        project.join("Cargo.toml"),
+        format!(
+            "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n\n\
+             [dependencies]\nitoa = \"={version}\"\n"
+        ),
+    )
+    .unwrap();
+    dir(project.join("src"));
+    std::fs::write(
+        project.join("src/main.rs"),
+        "fn main() { println!(\"{}\", itoa::Buffer::new().format(18)); }\n",
+    )
+    .unwrap();
+    let mut spec = spec("cargo", base.path(), &project);
+    spec.programs = ["bin", "registry", "git"]
+        .iter()
+        .map(|d| cargo_home.join(d))
+        .filter(|d| d.is_dir())
+        .chain([rustup.clone()])
+        .collect();
+    let sandbox = seatbelt().create(spec).await.unwrap();
+    let mut env = base_env(&sandbox);
+    env.retain(|(k, _)| k != "PATH");
+    env.extend([
+        (
+            "PATH".into(),
+            format!("{}:/usr/bin:/bin", cargo.parent().unwrap().display()),
+        ),
+        ("CARGO_HOME".into(), cargo_home.display().to_string()),
+        ("RUSTUP_HOME".into(), rustup.display().to_string()),
+    ]);
+
+    let built = run_env(&sandbox, "cargo build --offline && ./target/debug/p", &env).await;
+    assert!(built.status.success(), "{}", text(&built));
+    assert_eq!(stdout(&built), "18");
+    for lock in LOCKS_CARGO_GOES_ON_WITHOUT {
+        let at = cargo_home.join(lock);
+        let read = run(&sandbox, &format!("cat '{}' 2>&1", at.display())).await;
+        assert!(
+            stdout(&read).ends_with("Operation not permitted"),
+            "{lock}: {}",
+            text(&read)
+        );
+    }
+    assert_eq!(
+        unexpected_cargo_files(&cargo_home),
+        Vec::<String>::new(),
+        "cargo keeps a file in its home that the profile does not refuse plainly"
+    );
     sandbox.destroy().await.unwrap();
 }
 
@@ -651,6 +856,50 @@ async fn a_terminal_of_the_builders_is_not_opened() {
     rig.sandbox.destroy().await.unwrap();
 }
 
+const TYPES: &str = r#"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+int main(void) {
+    int terminal = open("/dev/tty", O_RDWR);
+    if (terminal < 0) return 1;
+    int typed = ioctl(terminal, TIOCSTI, "x") == 0;
+    printf("%s\n", typed ? "TYPED" : strerror(errno));
+    return 0;
+}
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_does_not_type_into_its_own_terminal() {
+    let base = scratch();
+    let rig = rig(base.path(), "types").await;
+    let types = build(&rig.work, "types", TYPES);
+    let in_a_terminal = |line: String| {
+        let out = Command::new("/usr/bin/script")
+            .args(["-q", "/dev/null", "/bin/sh", "-c", &line])
+            .env_clear()
+            .envs(base_env(&rig.sandbox))
+            .current_dir(&rig.work)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        stdout(&out)
+    };
+    let outside = in_a_terminal(types.display().to_string());
+    assert!(outside.contains("TYPED"), "{outside}");
+    let line = rig.sandbox.wrap().apply(sh("./types"));
+    let quoted: Vec<String> = std::iter::once(line.program.into_os_string())
+        .chain(line.args)
+        .map(|a| format!("'{}'", a.to_string_lossy().replace('\'', "'\\''")))
+        .collect();
+    let inside = in_a_terminal(quoted.join(" "));
+    assert!(inside.contains("Operation not permitted"), "{inside}");
+    assert!(!inside.contains("TYPED"), "{inside}");
+    rig.sandbox.destroy().await.unwrap();
+}
+
 const TERMINAL: &str = "X100_TEST_IN_A_TERMINAL";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -701,14 +950,26 @@ async fn a_program_lowers_its_own_priority_and_no_other() {
     let base = scratch();
     let rig = rig(base.path(), "priority").await;
     let own = r#"perl -e 'print getpriority(0, 0), " ", getpriority(4, 0), "\n"'"#;
+    let leaves = r#"perl -e 'setpriority(4, 0, 0); print getpriority(4, 0), "\n"'"#;
     let script = format!(
         "nice -n 3 {own}
          nice -n 5 nice -n -5 {own} 2>/dev/null
          /usr/sbin/taskpolicy -b {own}
+         /usr/sbin/taskpolicy -b {leaves}
          sleep 5 >/dev/null & renice -n 1 -p $! >/dev/null 2>&1 && echo CHILD; kill $!"
     );
+    let started_at: i32 = nice_of("0").parse().unwrap();
     let out = run(&rig.sandbox, &script).await;
-    assert_eq!(stdout(&out), "3 0\n5 0\n0 1", "{}", text(&out));
+    assert_eq!(
+        stdout(&out),
+        format!(
+            "{} 0\n{} 0\n{started_at} 1\n0",
+            started_at + 3,
+            started_at + 5
+        ),
+        "{}",
+        text(&out)
+    );
 
     let outside = Command::new("/bin/sleep")
         .arg("60")
@@ -726,17 +987,19 @@ async fn a_program_lowers_its_own_priority_and_no_other() {
     assert_eq!(nice_of(&pid), (before + 2).to_string());
 
     let user = format!("renice -n 0 -u {}", nix::unistd::getuid());
-    let out = run(&rig.sandbox, &user).await;
-    assert!(
-        !out.status.success() && text(&out).contains("Operation not permitted"),
-        "{}",
-        text(&out)
-    );
     let seen = host("/bin/sh", &["-c", &user]);
     assert!(
         !text(&seen).contains("Operation not permitted"),
         "{}",
         text(&seen)
+    );
+    let out = run(&rig.sandbox, &user).await;
+    let the_kernel_refuses_it_anywhere = text(&seen).contains("Permission denied");
+    assert!(
+        !out.status.success()
+            && (text(&out).contains("Operation not permitted") || the_kernel_refuses_it_anywhere),
+        "{}",
+        text(&out)
     );
     rig.sandbox.destroy().await.unwrap();
 }

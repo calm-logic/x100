@@ -365,7 +365,15 @@ async fn the_hosts_loopback_is_refused() {
             .await
             .unwrap();
     tokio::spawn(conn);
-    for target in ["127.0.0.1:22", "localhost:5432", "[::1]:80", "0.0.0.0:80"] {
+    for target in [
+        "127.0.0.1:22",
+        "localhost:5432",
+        "[::1]:80",
+        "0.0.0.0:80",
+        "127.1:22",
+        "2130706433:22",
+        "[::ffff:127.0.0.1]:80",
+    ] {
         let connect = Request::connect(target)
             .header("proxy-authorization", proxy_auth(&route))
             .body(empty())

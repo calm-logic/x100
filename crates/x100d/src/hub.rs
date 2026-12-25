@@ -34,6 +34,7 @@ struct Projects {
 
 struct ExeIdentity {
     path: PathBuf,
+    open: Mutex<std::fs::File>,
     stamp: Stamp,
     same: Mutex<Option<Stamp>>,
 }
@@ -61,15 +62,32 @@ impl Stamp {
             modified: meta.modified().ok(),
         }
     }
+
+    fn same_file(&self, other: &Stamp) -> bool {
+        #[cfg(unix)]
+        {
+            self.dev == other.dev && self.ino == other.ino
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = other;
+            false
+        }
+    }
 }
 
 impl ExeIdentity {
     fn current() -> Option<Self> {
-        let path = std::env::current_exe().ok()?;
-        let meta = std::fs::metadata(&path).ok()?;
+        Self::at(std::env::current_exe().ok()?)
+    }
+
+    fn at(path: PathBuf) -> Option<Self> {
+        let open = std::fs::File::open(&path).ok()?;
+        let stamp = Stamp::of(&open.metadata().ok()?);
         Some(Self {
             path,
-            stamp: Stamp::of(&meta),
+            open: Mutex::new(open),
+            stamp,
             same: Mutex::new(None),
         })
     }
@@ -82,11 +100,15 @@ impl ExeIdentity {
         if stamp == self.stamp {
             return false;
         }
+        if cfg!(target_os = "macos") && self.stamp.same_file(&stamp) {
+            return true;
+        }
         let mut same = self.same.lock().expect("exe lock");
         if same.as_ref() == Some(&stamp) {
             return false;
         }
-        if running_program_is(&self.path) {
+        let mut open = self.open.lock().expect("exe lock");
+        if same_bytes(&mut open, &self.path) {
             *same = Some(stamp);
             return false;
         }
@@ -94,44 +116,32 @@ impl ExeIdentity {
     }
 }
 
-fn running_program_is(path: &std::path::Path) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        use std::io::Read;
-        let (Ok(a), Ok(b)) = (
-            std::fs::File::open(path),
-            std::fs::File::open("/proc/self/exe"),
-        ) else {
+fn same_bytes(open: &mut std::fs::File, path: &std::path::Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let (Ok(mut new), Ok(_)) = (std::fs::File::open(path), open.seek(SeekFrom::Start(0))) else {
+        return false;
+    };
+    let (mut x, mut y) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
+    loop {
+        let (Ok(n), Ok(m)) = (read_full(&mut new, &mut y), read_full(&mut *open, &mut x)) else {
             return false;
         };
-        let (mut a, mut b) = (std::io::BufReader::new(a), std::io::BufReader::new(b));
-        let (mut x, mut y) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
-        loop {
-            let (Ok(n), Ok(m)) = (read_full(&mut a, &mut x), read_full(&mut b, &mut y)) else {
-                return false;
-            };
-            if n != m || x[..n] != y[..m] {
-                return false;
-            }
-            if n == 0 {
-                return true;
-            }
+        if n != m || x[..n] != y[..n] {
+            return false;
         }
-        fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
-            let mut filled = 0;
-            while filled < buf.len() {
-                match r.read(&mut buf[filled..])? {
-                    0 => break,
-                    n => filled += n,
-                }
-            }
-            Ok(filled)
+        if n == 0 {
+            return true;
         }
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = path;
-        false
+    fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
+        let mut filled = 0;
+        while filled < buf.len() {
+            match r.read(&mut buf[filled..])? {
+                0 => break,
+                n => filled += n,
+            }
+        }
+        Ok(filled)
     }
 }
 
@@ -490,5 +500,94 @@ impl Hub {
         };
         p.watchers.push(new_tx);
         Ok(registered)
+    }
+}
+
+#[cfg(test)]
+mod exe_identity_tests {
+    use super::*;
+    use std::os::fd::AsRawFd;
+
+    fn installed(path: &std::path::Path, bytes: &[u8]) {
+        let copy = path.with_extension("new");
+        std::fs::write(&copy, bytes).unwrap();
+        std::fs::rename(&copy, path).unwrap();
+    }
+
+    fn running(bytes: &[u8]) -> (tempfile::TempDir, PathBuf, ExeIdentity) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x100d");
+        std::fs::write(&path, bytes).unwrap();
+        let exe = ExeIdentity::at(path.clone()).unwrap();
+        (dir, path, exe)
+    }
+
+    #[test]
+    fn the_same_program_put_in_place_again_is_not_a_replacement() {
+        let (_dir, path, exe) = running(b"build one");
+        installed(&path, b"build one");
+        assert!(!exe.replaced_on_disk());
+        assert!(!exe.replaced_on_disk(), "a second look agrees");
+    }
+
+    #[test]
+    fn another_build_put_in_place_is_a_replacement() {
+        let (_dir, path, exe) = running(b"build one");
+        installed(&path, b"build two");
+        assert!(exe.replaced_on_disk());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_changed_in_place_to_another_length_is_a_replacement() {
+        let (_dir, path, exe) = running(b"build one");
+        std::fs::write(&path, b"build one, longer").unwrap();
+        assert!(exe.replaced_on_disk());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_changed_in_place_at_the_same_length_is_a_replacement_by_its_time() {
+        let (_dir, path, exe) = running(b"build one");
+        std::fs::write(&path, b"build two").unwrap();
+        touch(&path);
+        assert!(exe.replaced_on_disk());
+    }
+
+    fn touch(path: &std::path::Path) {
+        let later =
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_touch_of_the_running_program_is_a_replacement() {
+        let (_dir, path, exe) = running(b"build one");
+        touch(&path);
+        assert!(exe.replaced_on_disk());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_touch_of_the_running_program_is_not_a_replacement_on_linux() {
+        let (_dir, path, exe) = running(b"build one");
+        touch(&path);
+        assert!(!exe.replaced_on_disk());
+    }
+
+    #[test]
+    fn the_open_program_is_close_on_exec() {
+        let (_dir, _path, exe) = running(b"build one");
+        let fd = exe.open.lock().unwrap().as_raw_fd();
+        let flags = nix::fcntl::fcntl(fd, nix::fcntl::FcntlArg::F_GETFD).unwrap();
+        assert!(
+            nix::fcntl::FdFlag::from_bits_truncate(flags).contains(nix::fcntl::FdFlag::FD_CLOEXEC)
+        );
     }
 }

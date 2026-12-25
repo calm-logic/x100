@@ -82,6 +82,13 @@ fn playwright(cache: &Path, browsers: &Path) -> PathBuf {
     prefix
 }
 
+fn sandbox_browsers(env: &Env, seen: &Path) -> bool {
+    let Ok(inside) = seen.strip_prefix(env.data.join("sb")) else {
+        return false;
+    };
+    inside.components().count() == 3 && inside.ends_with("seatbelt/browsers")
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_leads_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_its_pack_says_so() {
     if skip_without_sandbox() {
@@ -91,7 +98,10 @@ async fn the_leads_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_i
     std::fs::write(env.scripts.join("fake.toml"), script()).unwrap();
     let home = env.dir.path().join("builder");
     let node = nvm(&home);
-    let cache = home.join(".cache");
+    let cache = match cfg!(target_os = "macos") {
+        true => home.join("Library/Caches"),
+        false => home.join(".cache"),
+    };
     let browsers = cache.join("ms-playwright");
     let prefix = playwright(&cache, &browsers);
     let mut daemon = DaemonProc::spawn_adding(
@@ -141,10 +151,16 @@ async fn the_leads_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_i
         has("v40.0.0-standin"),
         "the newest long-term Node runs: {out}"
     );
-    assert!(
-        has(&format!("BROWSERS {}", browsers.display())),
-        "pointed at the browsers: {out}"
+    let seen = PathBuf::from(
+        out.lines()
+            .find_map(|l| l.strip_prefix("BROWSERS "))
+            .unwrap_or_default(),
     );
+    let shown = match std::env::var("X100_SANDBOX").as_deref() {
+        Ok("seatbelt") => sandbox_browsers(&env, &seen),
+        _ => seen == browsers,
+    };
+    assert!(shown, "pointed at the browsers: {out}");
     assert!(
         has(&format!(
             "MODULES {}",

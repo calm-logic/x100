@@ -2,7 +2,8 @@ mod common;
 
 use common::*;
 use x100_client::Client;
-use x100_core::harness::{HarnessAuth, HarnessProvider};
+use x100_core::fold::DaemonState;
+use x100_core::harness::{HarnessAuth, HarnessKind, HarnessProvider};
 use x100_core::id::HarnessId;
 use x100_proto::{ConnectAuth, ErrorCode, Secret};
 
@@ -14,6 +15,30 @@ async fn connect(client: &Client, label: &str, auth: ConnectAuth) -> HarnessId {
         .connect_harness(HarnessProvider::ClaudeCode, Some(label.into()), auth)
         .await
         .unwrap()
+}
+
+fn a_claude_login_is_not_possible_on_macos_where_it_is_in_the_keychain(
+    d: &DaemonState,
+    login: HarnessId,
+) {
+    if !cfg!(target_os = "macos") {
+        assert_eq!(d.harness(login).unwrap().credential, None);
+        return;
+    }
+    let why: Vec<_> = d
+        .machines()
+        .flat_map(|m| &m.passed_over)
+        .filter(|p| p.kind == HarnessKind::ClaudeCodeTerminal)
+        .map(|p| p.why.as_str())
+        .collect();
+    if why.is_empty() {
+        return available::missing("claude", "the daemon found no Claude Code to pass over");
+    }
+    assert!(d.harness(login).is_none(), "{why:?}");
+    assert!(
+        why.iter().any(|w| w.contains("Keychain")),
+        "a sandbox cannot read the Keychain, which holds Claude Code's login on macOS: {why:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -54,7 +79,7 @@ async fn accounts_of_every_kind_read_the_same_after_a_restart() {
         .collect();
     let bound = |id| before.harness(id).unwrap().credential;
     let (key, token) = (bound(on_key).unwrap(), bound(on_token).unwrap());
-    assert_eq!(bound(on_login), None);
+    a_claude_login_is_not_possible_on_macos_where_it_is_in_the_keychain(&before, on_login);
     assert_eq!(
         kinds[1..],
         [

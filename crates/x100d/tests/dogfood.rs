@@ -233,12 +233,39 @@ fn toolchain() -> (Vec<PathBuf>, Vec<(String, String)>) {
     (show, env)
 }
 
+fn network_probe() -> String {
+    if common::contained::in_seatbelt() {
+        return common::contained::outward_probe();
+    }
+    format!("echo \"{NET} $(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | tr '\\n' ' ')\"")
+}
+
+fn beside_bin_probe(home: &Path) -> String {
+    let shows_what_is_in_a_folder_but_does_not_list_it = common::contained::in_seatbelt();
+    if !shows_what_is_in_a_folder_but_does_not_list_it {
+        return format!(
+            "echo \"{BESIDE} $(ls -A {}/.cargo | tr '\\n' ' ')\"",
+            home.display()
+        );
+    }
+    let cargo = home.join(".cargo");
+    let mut names: Vec<String> = std::fs::read_dir(&cargo)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    format!(
+        "echo \"{BESIDE} $(for f in {}; do [ -e {}/$f ] && printf '%s ' $f; done)\"",
+        names.join(" "),
+        cargo.display()
+    )
+}
+
 fn work(home: &Path, commands: &str) -> String {
     format!(
-        "echo \"{HOST} $(hostname)\"; echo \"{NET} $(tail -n +3 /proc/net/dev | cut -d: -f1 | \
-         tr -d ' ' | tr '\\n' ' ')\"; echo \"{BESIDE} $(ls -A {}/.cargo | tr '\\n' ' ')\"; \
-         {commands}",
-        home.display()
+        "echo \"{HOST} $(hostname)\"; {}; {}; {commands}",
+        network_probe(),
+        beside_bin_probe(home)
     )
 }
 
@@ -455,8 +482,16 @@ async fn builds_itself(
     let worker = p.agents().find(|a| a.name == "Rust").unwrap();
 
     let printed = run.printed(worker.id).await;
-    assert!(printed.contains(&format!("{HOST} x100")), "{printed}");
-    assert!(printed.contains(&format!("{NET} lo \n")), "{printed}");
+    common::contained::names_its_own_host(
+        "the worker's sandbox",
+        &printed,
+        &format!("{HOST} x100"),
+    );
+    if common::contained::in_seatbelt() {
+        common::contained::reaches_no_network("the worker's sandbox", &printed);
+    } else {
+        assert!(printed.contains(&format!("{NET} lo \n")), "{printed}");
+    }
     assert!(printed.contains(&format!("{BESIDE} bin \n")), "{printed}");
     for line in finds {
         assert!(

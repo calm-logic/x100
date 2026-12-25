@@ -55,7 +55,10 @@ async fn a_slots_folder_that_would_show_more_than_its_own_is_refused() {
         (elsewhere.join("link"), "is a link"),
         (elsewhere.join("link/../real"), "reached through a link"),
         (PathBuf::from("/"), "is too broad"),
-        (PathBuf::from("/tmp"), "is too broad"),
+        (
+            PathBuf::from("/tmp").canonicalize().unwrap(),
+            "is too broad",
+        ),
         (elsewhere.join(".git/slots"), "is inside a git directory"),
         (home.clone(), "would show your home"),
         (root.clone(), "would show your home"),

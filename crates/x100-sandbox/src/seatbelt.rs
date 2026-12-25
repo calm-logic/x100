@@ -14,6 +14,7 @@ use crate::browser::Browsers;
 use crate::expose::Ways;
 use crate::marks::Marks;
 use crate::ports::{AGENT_PORTS, DAEMON_PORTS, Ports};
+use crate::toolchain::{LOCKS_CARGO_GOES_ON_WITHOUT, cargo_home};
 use crate::{
     Access, Backend, CommandLine, Enter, Error, Layout, Mount, Placing, ProcessId, Sandbox,
     SandboxSpec, Source, io, mounts, watcher,
@@ -22,6 +23,8 @@ use crate::{
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 const ENV: &str = "/usr/bin/env";
+
+const LOOKS_MISSING: &str = "file-read* file-write* (with errno ENOENT)";
 
 const LOWERS_ONLY_ITS_OWN_PRIORITY: &str = "(allow system-sched (target self))\n";
 
@@ -75,6 +78,11 @@ const CLOSED: &str = r##"(deny mach-lookup
   (iokit-property-regex #".*"))
 (deny syscall-unix
   (syscall-number SYS_shmget SYS_shmsys SYS_semget SYS_semsys SYS_msgget SYS_msgsys))
+(deny syscall-unix
+  (syscall-number SYS_fsgetpath SYS_fsgetpath_ext SYS_openbyid_np SYS_searchfs))
+(allow syscall-unix (require-all
+  (syscall-number SYS_fsgetpath)
+  (process-path "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild")))
 (deny network-outbound
   (literal "/private/var/run/syslog"))
 "##;
@@ -163,6 +171,23 @@ impl Rules {
             .collect();
         self.text
             .push_str(&format!("(allow {ops}\n  {})\n", filters.join("\n  ")));
+    }
+
+    fn services_keep(&mut self, within: &Path) {
+        let inside = |paths: &[&str]| -> Vec<PathBuf> {
+            let paths = paths.iter().map(PathBuf::from);
+            paths
+                .filter(|p| p.starts_with(within) && p != within)
+                .collect()
+        };
+        let kept = inside(SERVICES_KEEP);
+        if kept.is_empty() {
+            return;
+        }
+        self.rule("deny", "file-read*", "(subpath {})", &kept);
+        self.rule("allow", "file-read-metadata", "(subpath {})", &kept);
+        self.rule("allow", "file-read*", "(prefix {})", &inside(PROGRAMS_NEED));
+        self.rule("deny", "file-read*", "(regex {})", &[OPENSSL_KEYS.into()]);
     }
 
     pub(crate) fn marked(&mut self, marks: &Marks) {
@@ -254,9 +279,9 @@ pub(crate) fn profile(
     net: &Net,
 ) -> Profile {
     let mut r = Rules::default();
-    r.text.push_str(
-        "(version 1)\n(deny default)\n(import \"system.sb\")\n(allow process-fork process-exec)\n",
-    );
+    r.text.push_str(&format!(
+        "(version 1)\n(deny default)\n(deny {LOOKS_MISSING})\n(import \"system.sb\")\n(allow process-fork process-exec)\n"
+    ));
     r.text.push_str(LOWERS_ONLY_ITS_OWN_PRIORITY);
     r.text.push_str("(allow signal (target same-sandbox))\n");
     r.text.push_str(CLOSED);
@@ -283,16 +308,7 @@ pub(crate) fn profile(
     metadata.dedup();
 
     r.rule("allow", "file-read*", "(subpath {})", &trees);
-    let kept: Vec<PathBuf> = SERVICES_KEEP.iter().map(PathBuf::from).collect();
-    r.rule("deny", "file-read*", "(subpath {})", &kept);
-    r.rule("allow", "file-read-metadata", "(subpath {})", &kept);
-    r.rule(
-        "allow",
-        "file-read*",
-        "(prefix {})",
-        &PROGRAMS_NEED.iter().map(PathBuf::from).collect::<Vec<_>>(),
-    );
-    r.rule("deny", "file-read*", "(regex {})", &[OPENSSL_KEYS.into()]);
+    r.services_keep(Path::new("/"));
     r.rule("allow", "file-read*", "(literal {})", &files);
     r.rule(
         "allow",
@@ -310,6 +326,10 @@ pub(crate) fn profile(
     );
     r.rule("allow", "file-read*", "(literal {})", &[real(helper)]);
     let unmovable = holding_kept(&shown);
+    let locks = cargo_locks(&shown);
+    let is_a_program = |m: &Mount| {
+        spec.programs.contains(&m.path) && !spec.paths.iter().any(|shared| shared.path == m.path)
+    };
     for (m, at) in shown {
         let at = [at];
         if m.source == Source::Prefix {
@@ -322,7 +342,7 @@ pub(crate) fn profile(
         }
         match (&m.source, m.access) {
             (Source::Nothing, _) => {
-                r.rule("deny", "file-read* file-write*", "(subpath {})", &at);
+                r.rule("deny", LOOKS_MISSING, "(subpath {})", &at);
                 r.rule(
                     "deny",
                     "network-bind network-inbound",
@@ -339,6 +359,9 @@ pub(crate) fn profile(
             (_, Access::ReadOnly) => {
                 r.rule("allow", "file-read*", "(subpath {})", &at);
                 r.rule("deny", "file-write*", "(subpath {})", &at);
+                if is_a_program(&m) {
+                    r.services_keep(&at[0]);
+                }
             }
             (_, Access::ReadWrite) => {
                 r.rule("allow", "file-read* file-write*", "(subpath {})", &at);
@@ -357,13 +380,9 @@ pub(crate) fn profile(
             }
         }
     }
+    r.rule("deny", "file-read* file-write*", "(literal {})", &locks);
     r.rule("deny", "file-write-unlink", "(literal {})", &unmovable);
-    r.rule(
-        "deny",
-        "file-read* file-write*",
-        "(subpath {})",
-        &[real(marks.dir())],
-    );
+    r.rule("deny", LOOKS_MISSING, "(subpath {})", &[real(marks.dir())]);
     r.marked(marks);
     r.rule(
         "allow",
@@ -373,6 +392,21 @@ pub(crate) fn profile(
     );
     r.reach(net);
     r.done()
+}
+
+fn cargo_locks(shown: &[(Mount, PathBuf)]) -> Vec<PathBuf> {
+    let seen: Vec<PathBuf> = shown
+        .iter()
+        .filter(|(m, _)| m.source != Source::Nothing)
+        .map(|(_, at)| at.clone())
+        .collect();
+    let Some(home) = cargo_home(&seen) else {
+        return Vec::new();
+    };
+    LOCKS_CARGO_GOES_ON_WITHOUT
+        .iter()
+        .map(|lock| real(&home.join(lock)))
+        .collect()
 }
 
 fn refuse(spec: &SandboxSpec) -> Result<(), Error> {
@@ -472,6 +506,7 @@ impl Backend for Seatbelt {
         let browsers = self
             .browsers
             .as_deref()
+            .filter(|installed| installed.is_dir())
             .map(|installed| Browsers::open(installed, &own))
             .transpose()?;
         let mut shown = spec.clone();
@@ -794,6 +829,44 @@ mod tests {
         assert!(rule_at(&made, &heads, "allow file-read* file-write*") > store_denied);
     }
 
+    fn profile_of(spec: &SandboxSpec) -> Profile {
+        let layout = Layout::make(spec).unwrap();
+        profile(
+            spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        )
+    }
+
+    #[test]
+    fn cargos_locks_are_refused_plainly_wherever_its_registry_is_shown_from() {
+        let base = tempfile::tempdir().unwrap();
+        let cargo = base.path().join("home/.cargo");
+        let registry = cargo.join("registry");
+        std::fs::create_dir_all(&registry).unwrap();
+        let routes: [(Vec<PathBuf>, Vec<Mount>); 2] = [
+            (vec![registry.clone()], Vec::new()),
+            (Vec::new(), vec![Mount::read_only(&registry)]),
+        ];
+        for (programs, paths) in routes {
+            let mut spec = spec_in(base.path());
+            spec.programs = programs;
+            spec.paths = paths;
+            let made = profile_of(&spec);
+            let shown = rule_at(&made, &registry, "allow file-read*");
+            for lock in LOCKS_CARGO_GOES_ON_WITHOUT {
+                let at = rule_at(&made, &cargo.join(lock), "deny file-read* file-write*\n");
+                assert!(at > shown, "{lock}: {}", made.text);
+            }
+        }
+        let mut spec = spec_in(base.path());
+        spec.paths = vec![Mount::hidden(&registry)];
+        let made = profile_of(&spec);
+        assert!(names_of(&made, &cargo.join(".package-cache")).is_empty());
+    }
+
     #[test]
     fn a_writable_folder_around_a_kept_path_cannot_be_moved_or_removed() {
         let base = tempfile::tempdir().unwrap();
@@ -925,6 +998,48 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_program_shown_whole_does_not_show_what_services_keep_in_it() {
+        let base = tempfile::tempdir().unwrap();
+        let homebrew = Path::new("/opt/homebrew");
+        let kept = [
+            (Path::new("/opt/homebrew/etc"), "deny file-read*"),
+            (Path::new("/opt/homebrew/var"), "deny file-read*"),
+            (Path::new(OPENSSL_KEYS), "deny file-read*"),
+        ];
+        let last = |made: &Profile, path: &Path, verdict: &str| {
+            let names = names_of(made, path);
+            made.text
+                .split("\n(")
+                .collect::<Vec<_>>()
+                .iter()
+                .rposition(|rule| {
+                    rule.starts_with(verdict) && names.iter().any(|n| rule.contains(n.as_str()))
+                })
+        };
+        let mut spec = spec_in(base.path());
+        spec.programs = vec![homebrew.to_path_buf()];
+        let made = profile_of(&spec);
+        for (path, verdict) in kept {
+            assert!(
+                last(&made, path, verdict) > last(&made, homebrew, "allow file-read*"),
+                "{}: {}",
+                path.display(),
+                made.text
+            );
+        }
+
+        spec.paths = vec![Mount::read_only("/opt/homebrew/etc")];
+        let made = profile_of(&spec);
+        let shared = last(&made, kept[0].0, "allow file-read*\n");
+        assert!(shared > last(&made, kept[0].0, "deny file-read*"));
+        assert!(last(&made, kept[1].0, "deny file-read*") > last(&made, homebrew, "allow"));
+
+        spec.paths = vec![Mount::read_only(homebrew)];
+        let made = profile_of(&spec);
+        assert!(last(&made, homebrew, "allow file-read*") > last(&made, kept[1].0, "deny"));
     }
 
     #[test]

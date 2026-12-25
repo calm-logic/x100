@@ -5,6 +5,16 @@ pub const PLAYWRIGHT: &str = "1.64.1";
 
 const NODE_MIN_MAJOR: u32 = 18;
 
+pub const LOCKS_CARGO_GOES_ON_WITHOUT: &[&str] =
+    &[".package-cache", ".package-cache-mutate", ".global-cache"];
+
+pub fn cargo_home(programs: &[PathBuf]) -> Option<&Path> {
+    programs
+        .iter()
+        .find(|p| p.ends_with(".cargo/registry"))
+        .and_then(|p| p.parent())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Node {
     pub root: PathBuf,

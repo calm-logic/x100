@@ -946,7 +946,7 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
     std::fs::write(code_dir.join("index.html"), "hello preview").unwrap();
     let (mut hold, port) = common::server_port();
     hold.free();
-    let command = format!("python3 -m http.server {port} --bind 127.0.0.1");
+    let command = "python3 -m http.server $PORT --bind 127.0.0.1".to_owned();
     let log = d.handle.project_log(project).unwrap();
     let proc_name = x100_core::process::ProcessName("dev".into());
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));

@@ -9,7 +9,7 @@ use std::time::Duration;
 use common::*;
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::Pid;
-use x100_sandbox::{Backend, Error, Sandbox};
+use x100_sandbox::{Backend, Error, Mount, Sandbox};
 
 struct Rig {
     sandbox: Sandbox,
@@ -212,6 +212,55 @@ async fn a_dropped_sandbox_ends_everything() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dropped_sandbox_whose_folder_is_removed_ends_everything() {
+    let base = scratch();
+    let beat = base.path().join("beats/beat");
+    std::fs::create_dir_all(beat.parent().unwrap()).unwrap();
+    let work = dir(base.path().join("removed"));
+    let mut spec = spec("removed", base.path(), &work);
+    spec.paths = vec![Mount::read_write(beat.parent().unwrap())];
+    let sandbox = seatbelt().create(spec).await.unwrap();
+    let folder = sandbox.dir().to_path_buf();
+    let _connection = spawn(
+        &sandbox,
+        &format!("{} & sleep 1000", beating(beat.to_str().unwrap())),
+        &base_env(&sandbox),
+    );
+    assert_stops(&beat, async {
+        drop(sandbox);
+        let _ = std::fs::remove_dir_all(&folder);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sandbox_whose_folder_was_already_gone_is_ended_and_leaves_no_folder() {
+    let base = scratch();
+    let beat = base.path().join("beats/beat");
+    std::fs::create_dir_all(beat.parent().unwrap()).unwrap();
+    let work = dir(base.path().join("gone"));
+    let mut spec = spec("gone", base.path(), &work);
+    spec.paths = vec![Mount::read_write(beat.parent().unwrap())];
+    let sandbox = seatbelt().create(spec).await.unwrap();
+    let folder = sandbox.dir().to_path_buf();
+    let _connection = spawn(
+        &sandbox,
+        &format!("{} & sleep 1000", beating(beat.to_str().unwrap())),
+        &base_env(&sandbox),
+    );
+    grows(&beat).await;
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_stops(&beat, async { drop(sandbox) }).await;
+    for _ in 0..100 {
+        if !folder.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{} was left", folder.display());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_cannot_read_list_or_change_the_marks() {
     let base = scratch();
     let rig = rig(base.path(), "marks").await;
@@ -228,7 +277,7 @@ async fn an_agent_cannot_read_list_or_change_the_marks() {
          for f in {names}; do
            cat {m}/$f </dev/null && echo READ $f
            (echo x >> {m}/$f) && echo WROTE $f
-           rm -f {m}/$f && echo REMOVED $f
+           rm {m}/$f </dev/null && echo REMOVED $f
          done
          touch {m}/new && echo MADE
          mv {m} {m}-gone && echo MOVED

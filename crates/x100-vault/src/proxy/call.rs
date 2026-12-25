@@ -100,7 +100,7 @@ impl Proxy {
             answer: Err(why),
         };
         let plain_to = match call.scheme {
-            Scheme::Https if shared.is_refused(&call.host) => {
+            Scheme::Https if shared.is_refused_to_the_daemon(&call.host) => {
                 return refused(format!("the proxy refuses {}", call.host));
             }
             Scheme::Https => None,
