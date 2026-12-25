@@ -8,6 +8,7 @@ pub async fn on_any_host(client: &Client) {
     let mut settings = vec![
         DaemonSetting::MemoryFloor(ByteCount(0)),
         DaemonSetting::DiskFloor(ByteCount(0)),
+        DaemonSetting::BuildMemoryFloor(ByteCount(0)),
     ];
     if !super::available::sandbox_works() {
         settings.push(DaemonSetting::RunWithoutSandbox(true));

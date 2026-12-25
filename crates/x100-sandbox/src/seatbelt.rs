@@ -23,6 +23,8 @@ pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 const ENV: &str = "/usr/bin/env";
 
+const LOWERS_ONLY_ITS_OWN_PRIORITY: &str = "(allow system-sched (target self))\n";
+
 const SYSTEM_TREES: &[&str] = &[
     "/usr",
     "/bin",
@@ -51,6 +53,8 @@ const SYSTEM_FILES: &[&str] = &[
 const SYSTEM_LINKS: &[&str] = &["/tmp", "/var", "/etc"];
 
 const DEVICES_WRITTEN: &[&str] = &["/dev/null", "/dev/tty", "/dev/dtracehelper"];
+
+const TERMINALS: &str = "^/dev/tty(s[0-9]+)?$";
 
 const CLOSED: &str = r##"(deny mach-lookup
   (global-name-prefix "")
@@ -251,9 +255,10 @@ pub(crate) fn profile(
 ) -> Profile {
     let mut r = Rules::default();
     r.text.push_str(
-        "(version 1)\n(deny default)\n(import \"system.sb\")\n\
-         (allow process-fork process-exec)\n(allow signal (target same-sandbox))\n",
+        "(version 1)\n(deny default)\n(import \"system.sb\")\n(allow process-fork process-exec)\n",
     );
+    r.text.push_str(LOWERS_ONLY_ITS_OWN_PRIORITY);
+    r.text.push_str("(allow signal (target same-sandbox))\n");
     r.text.push_str(CLOSED);
     let trees = existing(SYSTEM_TREES);
     let files = existing(SYSTEM_FILES);
@@ -295,6 +300,7 @@ pub(crate) fn profile(
         "(literal {})",
         &existing(DEVICES_WRITTEN),
     );
+    r.rule("allow", "file-ioctl", "(regex {})", &[TERMINALS.into()]);
     r.rule("allow", "file-read-metadata", "(literal {})", &metadata);
     r.rule(
         "allow",

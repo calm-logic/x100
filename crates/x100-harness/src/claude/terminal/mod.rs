@@ -10,6 +10,7 @@ pub(crate) mod protocol;
 mod replay_tests;
 mod transcript;
 
+use std::net::SocketAddr;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -154,12 +155,12 @@ impl ClaudeTerminal {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
     }
 
-    fn settings(&self, port: u16, secret: &str, status_line: &str) -> serde_json::Value {
+    fn settings(&self, hooks_at: SocketAddr, secret: &str, status_line: &str) -> serde_json::Value {
         let mut hooks = serde_json::Map::new();
         for event in HOOKS {
             let mut hook = json!({
                 "type": "http",
-                "url": format!("http://127.0.0.1:{port}/hook/{event}"),
+                "url": format!("http://{hooks_at}/hook/{event}"),
                 "headers": { hooks::SECRET_HEADER: secret },
             });
             if *event == "PermissionRequest" {
@@ -401,11 +402,14 @@ impl Harness for ClaudeTerminal {
             }
         };
         wire.tasks.push(server);
-        if let Err(e) = spec.expose.expose(([127, 0, 0, 1], port).into()).await {
-            wire.abandon().await;
-            remove_dir(cleanup.as_ref()).await;
-            return Err(StartError::Prepare(e));
-        }
+        let hooks_at = match spec.expose.expose(([127, 0, 0, 1], port).into()).await {
+            Ok(at) => at,
+            Err(e) => {
+                wire.abandon().await;
+                remove_dir(cleanup.as_ref()).await;
+                return Err(StartError::Prepare(e));
+            }
+        };
 
         let write = |name: &str, content: &str| {
             let path = own.join(name);
@@ -421,7 +425,7 @@ impl Harness for ClaudeTerminal {
             let status_line = shell_quote(&status_line.display().to_string());
             let settings = write(
                 "settings.json",
-                &self.settings(port, &secret, &status_line).to_string(),
+                &self.settings(hooks_at, &secret, &status_line).to_string(),
             )?;
             let pack = write("start-pack.md", &spec.system_prompt)?;
             let mcp = match &spec.tools {

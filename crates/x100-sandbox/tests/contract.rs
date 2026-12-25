@@ -25,6 +25,7 @@ on_both!(
     destroy_ends_everything,
     endpoints_reach_the_host,
     a_dropped_mapping_frees_its_address_inside,
+    addresses_inside_are_the_hosts_own,
     a_sandbox_with_no_proxy_has_no_way_out,
     login_link_is_writable,
     real_harnesses_start,
@@ -1271,6 +1272,24 @@ async fn a_dropped_mapping_frees_its_address_inside(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
+async fn addresses_inside_are_the_hosts_own(backend: &dyn Backend) {
+    let (route, _) = server("routed").await;
+    let (tools, _) = server("tooled").await;
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let mut spec = spec("same", base.path(), &work);
+    spec.endpoints = vec![tools];
+    let sandbox = backend.create(spec).await.unwrap();
+    assert_eq!(sandbox.forward(route).await.unwrap().inside(), route);
+    assert_eq!(sandbox.endpoint(tools), Some(tools));
+    let started = sandbox
+        .start_process(sh("sleep 30"), base_env(&sandbox), Some(8000))
+        .await
+        .unwrap();
+    assert_eq!(started.port, Some(8000));
+    sandbox.destroy().await.unwrap();
+}
+
 #[cfg(target_os = "macos")]
 const PROBE: &str = r#"use IO::Socket::INET;
 $| = 1;
@@ -1591,9 +1610,9 @@ async fn terminal_reaches_inside(backend: &dyn Backend) {
         .create(spec("tty", base.path(), &work))
         .await
         .unwrap();
-    let line = sandbox
-        .wrap()
-        .apply(sh("test -t 0 && test -t 1 && echo has-a-terminal"));
+    let line = sandbox.wrap().apply(sh(
+        "test -t 0 && test -t 1 && stty -echo raw && stty sane && echo has-a-terminal",
+    ));
     let quoted: Vec<String> = std::iter::once(line.program.into_os_string())
         .chain(line.args)
         .map(|a| format!("'{}'", a.to_string_lossy().replace('\'', "'\\''")))

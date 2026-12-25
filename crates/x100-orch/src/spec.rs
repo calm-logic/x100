@@ -118,7 +118,7 @@ pub(crate) fn build(
         tmp: placed.tmp.clone(),
         system_prompt,
         initial_context: session.initial_context,
-        tools: Some(tools),
+        tools: Some(placed.tools(tools)),
         env,
         stall: StallPolicy::from_settings(&(shared.settings)()),
         permissions: PERMISSIONS,

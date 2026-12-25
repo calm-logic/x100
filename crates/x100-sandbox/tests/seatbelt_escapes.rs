@@ -4,6 +4,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use common::*;
 use x100_sandbox::{Backend, Mount, Sandbox};
@@ -608,6 +609,48 @@ async fn an_agent_gets_nothing_of_the_machine_from_the_kernel() {
     rig.sandbox.destroy().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_terminal_of_the_builders_is_not_opened() {
+    let base = scratch();
+    let named = base.path().join("named");
+    let hold = format!("tty > '{}'; sleep 60", named.display());
+    let _held = Ended(
+        Command::new("/usr/bin/script")
+            .args(["-q", "/dev/null", "/bin/sh", "-c", &hold])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let until = Instant::now() + Duration::from_secs(10);
+    let terminal = loop {
+        let said = std::fs::read_to_string(&named).unwrap_or_default();
+        if said.ends_with('\n') {
+            break said.trim().to_owned();
+        }
+        assert!(Instant::now() < until, "no terminal was made");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(terminal.starts_with("/dev/ttys"), "{terminal}");
+    let tries = format!(
+        "(: < {terminal}) 2>/dev/null && echo read
+         (: > {terminal}) 2>/dev/null && echo written
+         (: <> {terminal}) 2>/dev/null && echo both
+         stty -f {terminal} 2>/dev/null
+         echo done"
+    );
+    let outside = host("/bin/sh", &["-c", &tries]);
+    assert!(
+        stdout(&outside).starts_with("read\nwritten\nboth\nspeed"),
+        "{}",
+        text(&outside)
+    );
+    let rig = rig(base.path(), "terminals").await;
+    let out = run(&rig.sandbox, &tries).await;
+    assert_eq!(stdout(&out), "done", "{}", text(&out));
+    rig.sandbox.destroy().await.unwrap();
+}
+
 const TERMINAL: &str = "X100_TEST_IN_A_TERMINAL";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -643,4 +686,57 @@ async fn a_server_does_not_get_the_terminal_the_daemon_was_started_from() {
         "{}",
         text(&out)
     );
+}
+
+fn nice_of(pid: &str) -> String {
+    stdout(&host(
+        "perl",
+        &["-e", &format!("print getpriority(0, {pid})")],
+    ))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_program_lowers_its_own_priority_and_no_other() {
+    use std::os::unix::process::CommandExt;
+    let base = scratch();
+    let rig = rig(base.path(), "priority").await;
+    let own = r#"perl -e 'print getpriority(0, 0), " ", getpriority(4, 0), "\n"'"#;
+    let script = format!(
+        "nice -n 3 {own}
+         nice -n 5 nice -n -5 {own} 2>/dev/null
+         /usr/sbin/taskpolicy -b {own}
+         sleep 5 >/dev/null & renice -n 1 -p $! >/dev/null 2>&1 && echo CHILD; kill $!"
+    );
+    let out = run(&rig.sandbox, &script).await;
+    assert_eq!(stdout(&out), "3 0\n5 0\n0 1", "{}", text(&out));
+
+    let outside = Command::new("/bin/sleep")
+        .arg("60")
+        .process_group(0)
+        .spawn();
+    let outside = Ended(outside.unwrap());
+    let pid = outside.0.id().to_string();
+    let before: i32 = nice_of(&pid).parse().unwrap();
+    let theirs = format!("renice -n 1 -p {pid} && echo PID; renice -n 1 -g {pid} && echo GROUP");
+    let out = run(&rig.sandbox, &format!("({theirs}) 2>/dev/null; echo done")).await;
+    assert_eq!(stdout(&out), "done", "{}", text(&out));
+    assert_eq!(nice_of(&pid), before.to_string());
+    let seen = host("/bin/sh", &["-c", &format!("({theirs}) >/dev/null")]);
+    assert!(seen.status.success(), "{}", text(&seen));
+    assert_eq!(nice_of(&pid), (before + 2).to_string());
+
+    let user = format!("renice -n 0 -u {}", nix::unistd::getuid());
+    let out = run(&rig.sandbox, &user).await;
+    assert!(
+        !out.status.success() && text(&out).contains("Operation not permitted"),
+        "{}",
+        text(&out)
+    );
+    let seen = host("/bin/sh", &["-c", &user]);
+    assert!(
+        !text(&seen).contains("Operation not permitted"),
+        "{}",
+        text(&seen)
+    );
+    rig.sandbox.destroy().await.unwrap();
 }

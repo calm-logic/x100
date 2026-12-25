@@ -331,11 +331,9 @@ impl Env {
         config.fake_program = Some(env!("CARGO_BIN_EXE_x100d-fake-harness").into());
         config.sandbox_helper = Some(env!("CARGO_BIN_EXE_x100d-sandbox").into());
         config.no_keychain = true;
-        if let Some(kind) = std::env::var(x100d::SANDBOX_ENV)
-            .ok()
-            .and_then(|name| x100d::SandboxKind::parse(&name))
-        {
-            config.sandbox = kind;
+        if let Ok(name) = std::env::var(x100d::SANDBOX_ENV) {
+            config.sandbox = x100d::SandboxKind::parse(&name)
+                .unwrap_or_else(|| panic!("{} names no sandbox: {name}", x100d::SANDBOX_ENV));
         }
         let [(_, docker), (_, glab), (_, gh), (_, ssh)] = no_integrations();
         config.ssh_programs = Some(ssh.into());

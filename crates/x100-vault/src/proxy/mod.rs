@@ -290,10 +290,10 @@ impl Route {
     }
 
     pub fn url(&self) -> String {
-        self.url_at(&self.addr.to_string())
+        self.url_at(self.addr)
     }
 
-    pub(crate) fn url_at(&self, addr: &str) -> String {
+    pub fn url_at(&self, addr: SocketAddr) -> String {
         format!("http://x100:{}@{addr}", self.token)
     }
 }
