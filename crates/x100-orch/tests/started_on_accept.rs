@@ -120,7 +120,7 @@ fn accepted_and_started(s: &ProjectState, lease: Lease, task: TaskId) -> (bool, 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_delegated_task_stays_pending_until_its_prompt_is_accepted_and_starts_in_that_commit() {
+async fn a_delegated_task_starts_in_the_commit_that_accepts_its_prompt() {
     let w = World::new(Setup::new(&script(WORKS))).await;
     w.send("Hand out X").await;
     w.until("Coder's turn runs", |s| {
@@ -129,12 +129,6 @@ async fn a_delegated_task_stays_pending_until_its_prompt_is_accepted_and_starts_
     .await;
     let s = w.state();
     let (x, lease) = (titled(&s, "Part X").unwrap(), coder_lease(&s).unwrap());
-    assert!(
-        matches!(&s.task(x).unwrap().state, TaskState::Pending(a) if a.assignee == agent(&s, "Coder")),
-        "Pending while the prompt is not accepted: {:?}",
-        s.task(x).unwrap().state
-    );
-    assert_eq!(accepted_and_started(&s, lease, x), (false, false));
     w.until("X is in progress", |s| {
         let (accepted, started) = accepted_and_started(s, lease, x);
         assert_eq!(accepted, started, "accepted and started land in one commit");
@@ -155,6 +149,12 @@ async fn a_crash_before_the_prompt_is_accepted_leaves_the_task_pending_and_count
     .await;
     let s = w.state();
     let (x, lease) = (titled(&s, "Part X").unwrap(), coder_lease(&s).unwrap());
+    assert!(
+        matches!(&s.task(x).unwrap().state, TaskState::Pending(a) if a.assignee == agent(&s, "Coder")),
+        "Pending while the prompt is not accepted: {:?}",
+        s.task(x).unwrap().state
+    );
+    assert_eq!(accepted_and_started(&s, lease, x), (false, false));
     w.rescript(&script(WORKS));
     w.crash().await;
     w.until("the next connection starts X", |s| {
