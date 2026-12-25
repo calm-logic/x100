@@ -116,7 +116,7 @@ fn lists_only(what: &str, out: &str, marker: &str, shown: &[&str]) {
     let listed = line[marker.len()..].trim();
     if cfg!(target_os = "macos") {
         assert!(
-            listed.starts_with("ls: ") && listed.ends_with(": Operation not permitted"),
+            listed.starts_with("ls: ") && listed.ends_with(": No such file or directory"),
             "{what}: {marker}: Seatbelt shows these files one by one and refuses to list their folder: {out}"
         );
         return;

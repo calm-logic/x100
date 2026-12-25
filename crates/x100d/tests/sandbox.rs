@@ -14,6 +14,8 @@ use x100_core::task::TaskState;
 use x100_core::thread::ItemBody as Item;
 use x100_proto::{LogId, LogPage, Page, ReadLog};
 
+const SEATBELT_SERVES_ONLY_ON_THE_AGENTS_PORTS: bool = cfg!(target_os = "macos");
+
 const SCRIPT: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -106,6 +108,26 @@ steps = [
   { text = "fetched" },
 ]
 
+[[turn]]
+when = { input_contains = "LISTEN" }
+repeat = true
+steps = [
+  { write = "page.txt", content = "served by the last connection" },
+  { call = { start_process = { name = "web", command = "echo $PORT > port.txt; exec /usr/bin/python3 -m http.server $PORT --bind 127.0.0.1", port = 8470 } }, save = "web" },
+  { run = "for i in $(seq 1 40); do curl -s -m 1 http://127.0.0.1:$(cat port.txt 2>/dev/null)/page.txt && break; sleep 0.5; done" },
+  { run = "echo \"$HTTP_PROXY\" | sed -E 's#^[a-z]+://([^@]*@)?##; s#/.*$##' > route.txt" },
+  { text = "serving: {{web}}" },
+]
+
+[[turn]]
+when = { input_contains = "COLLECT" }
+repeat = true
+steps = [
+  { run = "cat page.txt > seen.txt; curl -s -m 5 http://127.0.0.1:$(cat port.txt)/page.txt > fetched.txt" },
+  { run = "curl -s -m 5 --noproxy '*' http://$(cat route.txt)/ >/dev/null 2>&1; echo $? > last-route.txt" },
+  { text = "fetched" },
+]
+
 # The project lead starts a task before handing its work to Ops.
 [[turn]]
 when = { input_contains = "SHIP" }
@@ -184,6 +206,19 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
+fn the_crashed_connections_route_answers_nothing(curl_exit: &str) {
+    let seatbelt_holds_its_ports_and_drops_an_unrouted_connection = cfg!(target_os = "macos");
+    let closed: &[&str] = if seatbelt_holds_its_ports_and_drops_an_unrouted_connection {
+        &["52", "56"]
+    } else {
+        &["7"]
+    };
+    assert!(
+        closed.contains(&curl_exit.trim()),
+        "the crashed connection's route still answers: curl exited {curl_exit}"
+    );
+}
+
 fn processes_with(needle: &str) -> Vec<u32> {
     let out = std::process::Command::new("ps")
         .args(["-eo", "pid=,args="])
@@ -244,7 +279,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
         })
         .collect();
     let said = printed.concat();
-    assert!(said.contains("host-x100"), "{said}");
+    common::contained::names_its_own_host("the agent's sandbox", &said, "host-x100");
     for escaped in [
         "home-still-there-inside",
         "wrote-outside",
@@ -277,7 +312,15 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
     );
 
     let (_held, web_port) = common::server_port();
-    ask(&client, a, &format!("SERVE\nPort: {web_port}"), "serving").await;
+    let (serve, fetch) = if SEATBELT_SERVES_ONLY_ON_THE_AGENTS_PORTS {
+        ("LISTEN".to_owned(), "COLLECT".to_owned())
+    } else {
+        (
+            format!("SERVE\nPort: {web_port}"),
+            format!("FETCH\nPort: {web_port}"),
+        )
+    };
+    ask(&client, a, &serve, "serving").await;
     let said = client
         .project(a)
         .unwrap()
@@ -299,7 +342,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
     })
     .await;
     ask(&client, a, "CRASH", "taken over").await;
-    ask(&client, a, &format!("FETCH\nPort: {web_port}"), "fetched").await;
+    ask(&client, a, &fetch, "fetched").await;
     let s = client.project(a).unwrap();
     let leases = &s.agent(lead_a).unwrap().leases;
     assert_eq!(leases.len(), before.len() + 1, "a new connection fetched");
@@ -319,14 +362,18 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
         read(&work_a.join("fetched.txt")),
         "served by the last connection"
     );
-    assert_eq!(read(&work_a.join("last-route.txt")).trim(), "7");
+    the_crashed_connections_route_answers_nothing(&read(&work_a.join("last-route.txt")));
     assert!(
         s.agent(lead_a)
             .unwrap()
             .processes
             .contains_key(&ProcessName("web".into()))
     );
-    let marker = format!("http.server {web_port}");
+    let marker = if SEATBELT_SERVES_ONLY_ON_THE_AGENTS_PORTS {
+        format!("http.server {}", read(&work_a.join("port.txt")).trim())
+    } else {
+        format!("http.server {web_port}")
+    };
     let server = processes_with(&marker);
     assert!(!server.is_empty(), "the server runs");
 

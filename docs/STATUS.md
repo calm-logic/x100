@@ -5,6 +5,26 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Agents in Seatbelt share the builder's browsers, and a grant taken back ends the sandbox that had it (2026-12-24,
+  #57).** The daemon makes its `Seatbelt` with `browsers` set to the builder's Playwright cache, and an agent's toolchain
+  points `PLAYWRIGHT_BROWSERS_PATH` at `Sandbox::browsers` when the sandbox has its own. A sandbox made before the
+  browsers are installed is made without them, where it failed before. The toolchain test looked for Playwright under
+  `~/.cache`, where the daemon on macOS does not, since its cache is `~/Library/Caches`; it now uses the platform's place
+  and, in Seatbelt, expects the sandbox's own browsers folder. Checked by the toolchain test in Seatbelt, which fails
+  when the toolchain keeps the host's path, and by `x100-sandbox/tests/seatbelt_browser.rs`, which fails when a
+  missing browsers folder is not skipped. Grants already showed at their real path, as `Source::Same` mounts. Taking
+  one back ends every open sandbox whose shown paths differ from the project's grants, with its processes, in shared
+  code, so the next command gets a new sandbox without the path, as on Linux, where bubblewrap cannot change a running
+  sandbox's mounts either. The two access tests for grants fail only on the error's text: the profile answers
+  "Operation not permitted" where Linux answers "No such file or directory". A separate task gives the profile that
+  answer. No rule was added to the profile. With `X100_SANDBOX=seatbelt`, 54 of the 62 x100d tests that run in a
+  sandbox pass, the toolchain test among them. Not checked: Linux.
+- **A program in Seatbelt can lower its own priority (2026-12-24, #57).** The profile allows `system-sched` for a
+  process's own self only, so `nice` and `taskpolicy -b` work and the cargo shim runs builds. Raising it again, a
+  command's own child, a process outside, its group and the user's processes are still refused. This answers the open
+  question "May a Seatbelt sandbox lower its own priority?": the builder approved exactly this rule. Checked by
+  `x100-sandbox/tests/seatbelt_escapes.rs`, which fails with the rule removed and with it widened to every process.
+  The merge check's test list leaves out `x100-sandbox`, so that test is run by hand. With `X100_SANDBOX=seatbelt` the
 - **Where agents in Seatbelt stand (2026-12-24, #57).** All of `x100d` with `X100_SANDBOX=seatbelt` on macOS 27.3: 282
   of 294 pass, where it was 55 of 253 that morning. The 12 that are left: three about granted folders, one about the
   shared browser, `start_preview`, whose command has a port of its own, `accounts`, which wants a login file that macOS
@@ -13,19 +33,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   modes, so its connection never started. The profile now allows that for a terminal that is open already, and opening
   another one stays refused. Checked by `x100d/tests/claude_token.rs` with `X100_SANDBOX=seatbelt`, where it runs on a
   token that its agent never holds, against a stand-in for the provider. Not checked: a real token.
-- **A program in Seatbelt can lower its own priority (2026-12-24, #57).** The profile allows `system-sched` for a
-  process's own self only, so `nice` and `taskpolicy -b` work and the cargo shim runs builds. Raising it again, a
-  command's own child, a process outside, its group and the user's processes are still refused. Checked by
-  `x100-sandbox/tests/seatbelt_escapes.rs`, which fails with the rule removed and with it widened to every process.
-  With `X100_SANDBOX=seatbelt` the
-  dogfood test's worker now builds and tests inside. The test still fails on three probes written for Linux: the host
-  name is not `x100`, there is no `/proc/net/dev`, and `$HOME/.cargo` cannot be listed. Not checked: Linux.
 - **A Seatbelt sandbox can take a build slot (2026-12-24, #57).** The builds folder reaches a sandbox read-only, and the
   helper's `lock` opened its slot for writing, so in Seatbelt every build and every check failed with exit 125. It
   now opens an existing file read-only, as `flock(1)` does, and makes the file only when it is missing. Checked by
   the helper's unit tests, and in Seatbelt by hand: the slot is taken, a second exclusive lock is refused, and a new file in
   that folder is still refused. The profile then refused `system-sched`, so `taskpolicy -b` exited 70 without running
   cargo; the entry above allows it for a program's own self. The daemon tests set the build memory floor to 0, as they do the other floors, so a busy machine does not hold
+  them. With `X100_SANDBOX=seatbelt`, 52 of the 62 x100d tests that run in a sandbox pass, the same 10 failing as
+  before. Not checked: Linux.
   them. Not checked: Linux.
 - **A Seatbelt check sees only what x100 shows of ~/.cargo (2026-12-24, #57).** `ls ~/.cargo` is refused in Seatbelt
   by design: the sandbox shows `bin`, `git`, `registry` and `.rustup` one by one and cannot make a folder that lists
@@ -106,8 +121,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   its own test runner with four browsers at once, the end of the browser with its stand-in and with the sandbox, no
   reach to `launchd` from a sandbox with a browser, and no reach to another sandbox's rendezvous port. The seatbelt unit
   test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
-  launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
-  `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+  launcher's help. Not checked: other browsers, and Linux. The daemon's use of it is in the entry on shared browsers
+  above.
 - **A gateway for paired phones (2026-12-23).** The daemon serves JSON-RPC over WebSocket and TLS to phones with a
   paired P-256 key, off until `x100 gateway on` (see ARCHITECTURE, "Gateway"). `x100 gateway`, `x100 pair` and
   `x100 devices` manage it. Checked by `x100d/tests/gateway.rs`, `x100-tui/tests/gateway.rs` and the stored-log

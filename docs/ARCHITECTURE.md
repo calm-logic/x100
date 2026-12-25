@@ -3696,6 +3696,47 @@ profile took about 16 ms in the first trial.
 - Denying `file-write-unlink` on a writable folder that holds a read-only or hidden path, and on each folder between
   them, after the allows, so that it cannot be renamed or removed. See the write list below.
 
+**A refused path looks missing. built (2026-12-24, T-018)** Seatbelt answers "Operation not permitted" for a path
+that exists and is refused, and "No such file or directory" only for one that does not exist, so without more an agent
+could test which of the builder's paths exist. On Linux a path the sandbox is not shown does not exist inside it. So
+the profile's second line, right after `(deny default)` and before `system.sb`, is
+`(deny file-read* file-write* (with errno ENOENT))`, and the deny of a hidden folder (`Source::Nothing`) carries the
+same errno. Every file call the profile does not allow then fails as if the path were not there. A deny with no errno
+still says "Operation not permitted". That is kept where a path is shown and only writing is refused (read-only
+folders, Git's kept files), since the agent sees the path and "not permitted" is the true answer.
+- *What it does not change.* Reading, writing, making, moving and listing stay refused. An allowed path still works.
+  `sandbox_check_by_audit_token` still answers 1 for a refused path, so the marks (point 3) work as before.
+- *What still shows a path exists.* The kernel looks a name up before it asks the sandbox, and some calls fail on what
+  that lookup found. *Measured* on macOS 27.3: for a refused path that exists, `mkdir` and `open` with
+  `O_CREAT|O_EXCL` answer "File exists", opening a folder for writing answers "Is a directory", `rmdir` and `chdir` of a
+  file answer "Not a directory", `readlink` answers "Invalid argument", `link` answers "Operation not permitted", and
+  `chdir` into a refused folder succeeds. No rule can change these. A hidden folder is also listed by its shown parent,
+  as on Linux. So the line narrows the leak and does not close it: the common calls no longer tell a refused path from
+  a missing one, and the calls above still do.
+- *What to suspect in a strange fault.* A program that gets "no such file" for a file it was meant to have may go on
+  without it: it may use its defaults, make a new file elsewhere, or report a missing file when the cause is a
+  missing allow rule. Whoever looks into a strange fault under Seatbelt should read "No such file or directory" as
+  possibly "refused", and check the path against the profile in the sandbox's `seatbelt/profile.sb`. *Measured*: Cargo
+  goes on without its package cache lock when opening `$CARGO_HOME/.package-cache` is not permitted, and stops with
+  "failed to acquire package cache lock" when it is not there. The sandbox shows `~/.cargo/bin`, `registry` and `git`
+  and not `~/.cargo` itself, so with this line alone every Cargo build in a Seatbelt sandbox failed that way.
+- *Cargo's locks.* **Decided by the builder, 2026-12-24.** After the rules for what is shown, a deny with no errno
+  refuses `.package-cache`, `.package-cache-mutate` and `.global-cache` (`LOCKS_CARGO_GOES_ON_WITHOUT` in
+  `x100-sandbox`'s `toolchain`) in the cargo home: the folder above a `.cargo/registry` the sandbox shows, among the
+  daemon's toolchain or the project's shown paths. `CARGO_HOME` is taken from the same folder. Cargo opens these, is refused, and goes on without them. That shows only that these three
+  files exist. If another program takes "missing" worse than "refused", it is decided case by case, not by widening
+  this list.
+- *Tests.* `a_refused_path_looks_like_one_that_does_not_exist` in `tests/seatbelt_escapes.rs` compares, word for word,
+  the answers to reading, `stat` and writing for a missing path with those for an existing file outside every shown
+  path, a file in a hidden folder and a missing name in one, and the answers to listing, `stat` and writing a new file
+  inside for an existing folder outside and the hidden folder itself. It fails with the line removed, and with the
+  hidden folder's errno removed. `cargo_builds_offline_with_its_locks_refused` builds a project with a cached
+  dependency offline in a Seatbelt sandbox with the builder's toolchain shown, and fails with the locks' deny removed.
+  It also fails on a dot-file in the cargo home that is neither one of the three locks nor one of cargo's install
+  records, so a lock a later cargo adds shows up there.
+  `cargos_locks_are_refused_plainly_wherever_its_registry_is_shown_from` checks the deny for both ways of showing it. In `x100d`, `daemon_socket` expects "No such file or directory" where Seatbelt refuses
+  to list the builder's `.cargo`.
+
 A path shown from another place (`Source::Host`) is refused with an error that says Seatbelt cannot move a path, and so
 are the network and the host's addresses until step 2. So the orchestration folder, skill assets and a login file,
 all shown from another place on Linux, reach a Seatbelt sandbox only when their steps land.
@@ -4202,6 +4243,9 @@ inherited. Every other name goes to the system's calls unchanged. The crate's `b
 - `Seatbelt::browsers` names the installed browsers. The sandbox then writes the library into a folder of its own and
   makes a second folder (`Sandbox::browsers`), for `PLAYWRIGHT_BROWSERS_PATH`, in which the browser's program is a
   stand-in. The agent may read both and write neither.
+- The daemon sets `Seatbelt::browsers` to the builder's Playwright cache, and an agent's toolchain points
+  `PLAYWRIGHT_BROWSERS_PATH` at `Sandbox::browsers` when the sandbox has one. Until the browsers are installed, a
+  sandbox is made without that folder.
 - The stand-in is a script that sets `DYLD_INSERT_LIBRARIES` to the library and execs the real headless browser. It adds
   `--no-sandbox` when that is missing, since Chromium cannot make a sandbox inside another. The browser's helpers
   inherit the setting.

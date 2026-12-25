@@ -7,6 +7,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use common::*;
+use x100_sandbox::toolchain::LOCKS_CARGO_GOES_ON_WITHOUT;
 use x100_sandbox::{Backend, Mount, Sandbox};
 
 struct Ended(std::process::Child);
@@ -508,6 +509,151 @@ async fn a_socket_in_a_hidden_folder_is_not_reached() {
         client.read_to_string(&mut said).unwrap();
         assert_eq!(said, "hidden", "{name}");
     }
+    sandbox.destroy().await.unwrap();
+}
+
+const FILE_ASKS: &str = "cat 'P'; stat 'P'; echo mine > 'P'";
+
+const FOLDER_ASKS: &str = "ls 'P'; stat 'P'; echo mine > 'P/new'";
+
+async fn answer_for(sandbox: &Sandbox, path: &Path, asks: &str) -> String {
+    let p = path.display().to_string();
+    let script = asks.replace('P', &p);
+    let out = run(sandbox, &format!("({script}; echo done) 2>&1")).await;
+    stdout(&out).replace(&p, "P")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_path_looks_like_one_that_does_not_exist() {
+    let base = scratch();
+    let real = base.path().canonicalize().unwrap();
+    let work = dir(real.join("w"));
+    let shared = dir(real.join("s"));
+    let hidden = dir(shared.join("h"));
+    std::fs::write(hidden.join("f"), "hidden").unwrap();
+    let theirs = dir(real.join("theirs"));
+    std::fs::write(theirs.join("f"), "theirs").unwrap();
+    std::fs::write(real.join("secret"), "theirs").unwrap();
+    let mut spec = spec("missing", base.path(), &work);
+    spec.paths = vec![Mount::read_write(&shared), Mount::hidden(&hidden)];
+    let sandbox = seatbelt().create(spec).await.unwrap();
+
+    let nowhere = real.join("nowhere");
+    let files = [
+        real.join("secret"),
+        theirs.join("f"),
+        hidden.join("f"),
+        hidden.join("nowhere"),
+    ];
+    let folders = [theirs.clone(), hidden.clone()];
+    for (asks, refused) in [(FILE_ASKS, &files[..]), (FOLDER_ASKS, &folders[..])] {
+        let missing = answer_for(&sandbox, &nowhere, asks).await;
+        for path in refused {
+            let said = answer_for(&sandbox, path, asks).await;
+            assert_eq!(said, missing, "{} with {asks}", path.display());
+        }
+        assert_eq!(
+            missing.matches("No such file or directory").count(),
+            3,
+            "{missing}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(real.join("secret")).unwrap(),
+        "theirs"
+    );
+    assert_eq!(std::fs::read_to_string(hidden.join("f")).unwrap(), "hidden");
+    assert!(!hidden.join("nowhere").exists() && !nowhere.exists());
+    assert!(!theirs.join("new").exists() && !hidden.join("new").exists());
+    sandbox.destroy().await.unwrap();
+}
+
+const CARGO_INSTALL_RECORDS: &[&str] = &[".crates.toml", ".crates2.json"];
+
+fn locked_version(name: &str) -> String {
+    let lock = include_str!("../../../Cargo.lock");
+    let entry = format!("name = \"{name}\"\nversion = \"");
+    let at = lock.find(&entry).expect("the workspace locks the crate") + entry.len();
+    lock[at..].split('"').next().unwrap().to_owned()
+}
+
+fn unexpected_cargo_files(home: &Path) -> Vec<String> {
+    std::fs::read_dir(home)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with('.'))
+        .filter(|n| !LOCKS_CARGO_GOES_ON_WITHOUT.contains(&n.as_str()))
+        .filter(|n| !CARGO_INSTALL_RECORDS.contains(&n.as_str()))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cargo_builds_offline_with_its_locks_refused() {
+    let Some(cargo) = installed("cargo") else {
+        return;
+    };
+    let cargo_home = cargo.parent().and_then(Path::parent).unwrap().to_owned();
+    let rustup = std::env::var_os("RUSTUP_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| cargo_home.with_file_name(".rustup"));
+    assert_eq!(
+        unexpected_cargo_files(&cargo_home),
+        Vec::<String>::new(),
+        "cargo keeps a file in its home that the profile does not refuse plainly"
+    );
+
+    let base = scratch();
+    let project = dir(base.path().join("p"));
+    let version = locked_version("itoa");
+    std::fs::write(
+        project.join("Cargo.toml"),
+        format!(
+            "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n\n\
+             [dependencies]\nitoa = \"={version}\"\n"
+        ),
+    )
+    .unwrap();
+    dir(project.join("src"));
+    std::fs::write(
+        project.join("src/main.rs"),
+        "fn main() { println!(\"{}\", itoa::Buffer::new().format(18)); }\n",
+    )
+    .unwrap();
+    let mut spec = spec("cargo", base.path(), &project);
+    spec.programs = ["bin", "registry", "git"]
+        .iter()
+        .map(|d| cargo_home.join(d))
+        .chain([rustup.clone()])
+        .collect();
+    let sandbox = seatbelt().create(spec).await.unwrap();
+    let mut env = base_env(&sandbox);
+    env.retain(|(k, _)| k != "PATH");
+    env.extend([
+        (
+            "PATH".into(),
+            format!("{}:/usr/bin:/bin", cargo_home.join("bin").display()),
+        ),
+        ("CARGO_HOME".into(), cargo_home.display().to_string()),
+        ("RUSTUP_HOME".into(), rustup.display().to_string()),
+    ]);
+
+    let built = run_env(&sandbox, "cargo build --offline && ./target/debug/p", &env).await;
+    assert!(built.status.success(), "{}", text(&built));
+    assert_eq!(stdout(&built), "18");
+    for lock in LOCKS_CARGO_GOES_ON_WITHOUT {
+        let at = cargo_home.join(lock);
+        let read = run(&sandbox, &format!("cat '{}' 2>&1", at.display())).await;
+        assert!(
+            stdout(&read).ends_with("Operation not permitted"),
+            "{lock}: {}",
+            text(&read)
+        );
+    }
+    assert_eq!(
+        unexpected_cargo_files(&cargo_home),
+        Vec::<String>::new(),
+        "cargo keeps a file in its home that the profile does not refuse plainly"
+    );
     sandbox.destroy().await.unwrap();
 }
 

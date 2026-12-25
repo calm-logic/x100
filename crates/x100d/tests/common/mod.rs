@@ -10,6 +10,7 @@ pub mod available;
 pub mod program;
 
 pub mod any_host;
+pub mod contained;
 #[allow(unused_imports)]
 pub use any_host::on_any_host;
 pub mod cards;
