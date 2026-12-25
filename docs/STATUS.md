@@ -9,10 +9,6 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   run with no task, so no model list applied and the router took the cheapest model. The agent now keeps the list of
   the last task it worked on, unless the builder picks a model. Checked by `x100-router/tests/choice.rs`, in review and
   done. Folding one real project's log up to each of its five such wakes gave the list the builder had asked for.
-- **Where agents in Seatbelt stand (2026-12-24, #57).** All of `x100d` with `X100_SANDBOX=seatbelt` on macOS 27.3: 282
-  of 294 pass, where it was 55 of 253 that morning. The 12 that are left: three about granted folders, one about the
-  shared browser, `start_preview`, whose command has a port of its own, `accounts`, which wants a login file that macOS
-  doesn't show, four that ask for something only Linux has, a `/tmp` that is a link, and #146.
 - **What the security review of Seatbelt found is fixed, but for small things (2026-12-24, #57).** An agent could list
   every file name on the disk by inode number, though not read the files. Homebrew's service data and OpenSSL's keys
   were readable when a program shown whole was all of `/opt/homebrew`. A sandbox dropped just before its folder was
