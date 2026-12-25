@@ -5987,8 +5987,12 @@ at the start.
 
 **proposed (2026-12-01)** An install replaces the daemon's program on disk while the daemon runs, and the
 daemon moves onto it by itself, between agent turns (`x100d` `upgrade`). Every `upgrade_check` (30 s) it compares
-its program on disk with what it started from: `/proc/self/exe` marked deleted, or another device, inode, length
-or modification time at its path. Once the program was replaced, the daemon's log says the upgrade is pending,
+its program on disk with the program it started from. At start it opens its program file and keeps it open,
+close-on-exec, so no child process inherits it. On macOS, a file at its path with the same device and inode as that open
+file, and another length or modification time, was changed in place: a replacement, even when its bytes are the same.
+On Linux this in-place rule does not apply, so a touch of the running program is not a replacement there. Any other
+file at its path is a replacement unless its bytes equal the open file's, so an install of the same build by rename is
+not one. Once the program was replaced, the daemon's log says the upgrade is pending,
 and the daemon starts again on the new program at the first moment no agent turn or compaction runs in any
 project. Connected clients do not hold it: each connects again by itself, and follows the new daemon when it is
 the same build, or says the daemon is another build in the words of `Stale::says`. A warm connection is ended as at
