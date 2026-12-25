@@ -150,13 +150,14 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         && rank.role >= crate::rank::Role::Delegator;
     let list = if picked { &[][..] } else { list };
     let target = assignment
-        .filter(|a| !picked && matches!(a.delegator, Party::Agent(_)))
-        .map(|a| {
-            let delegators = a.parent_tier.unwrap_or(Tier::Mid);
-            match need.purpose {
-                RunPurpose::Review => delegators,
-                RunPurpose::Work | RunPurpose::Lead => crate::tier::child_tier(delegators),
+        .filter(|_| !picked)
+        .and_then(|a| match (a.delegator, need.purpose) {
+            (Party::Agent(_), RunPurpose::Review) => Some(a.parent_tier.unwrap_or(Tier::Mid)),
+            (Party::Agent(_), RunPurpose::Work | RunPurpose::Lead) => {
+                Some(crate::tier::child_tier(a.parent_tier.unwrap_or(Tier::Mid)))
             }
+            (Party::Builder, RunPurpose::Review) => tier_of(world, a.assignee),
+            (Party::Builder, RunPurpose::Work | RunPurpose::Lead) => None,
         });
     let warm = need.warm.as_ref().and_then(|warm| {
         let rec = world.project.lease(warm.lease)?;
@@ -225,6 +226,12 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         *replaced = ending;
     }
     Ok(decision)
+}
+
+fn tier_of(world: &World, agent: AgentId) -> Option<Tier> {
+    let last = world.project.agent(agent)?.leases.last()?;
+    let grant = &world.project.lease(*last)?.grant;
+    world.daemon.model_tier(grant.harness, &grant.model)
 }
 
 fn not_offered(ask: &Ask, model: Option<&ModelName>, why: Vec<Incompatible>) -> Vec<Incompatible> {

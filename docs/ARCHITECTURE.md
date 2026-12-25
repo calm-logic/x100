@@ -1700,6 +1700,9 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   - The lead hears the verdict as `Reviewed`, on `accept` after the merge. On `send_back` it gets its task again with
     the note, and delegates the repairs. `discard` is refused: only the builder drops its own ask. The reviewer's
     comments do not wake the lead, so it acts on the verdict and not on half of it.
+  - **decided (owner, 2026-12-25, #172)** The reviewer aims at the tier of the model the lead last ran on, as the review
+    of a delegated task aims at its delegator's. The builder's task has no agent that delegated it, so without this the
+    review of the whole went to the cheapest model allowed.
   - The report is kept from the builder's chat until the task is done (`ProjectState::is_held_back`), since it says
     the work is done before anyone independent agrees. A report that was sent back stays hidden.
   - The reviewer's checkout is the reported commit with main merged in, so it holds every part that landed.
