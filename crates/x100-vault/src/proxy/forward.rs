@@ -209,7 +209,7 @@ async fn relay(req: Request<Incoming>, target: Target, ctx: &Arc<RouteCtx>) -> R
 }
 
 async fn tcp(target: &Target, ctx: &RouteCtx) -> Result<TcpStream, String> {
-    ctx.shared.tcp(&target.host, target.port).await
+    ctx.shared.tcp_elsewhere(&target.host, target.port).await
 }
 
 async fn tunnel(upgraded: hyper::upgrade::Upgraded, target: Target, ctx: Arc<RouteCtx>) {

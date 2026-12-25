@@ -2,6 +2,7 @@ mod body;
 mod call;
 mod environment;
 mod forward;
+mod own_machine;
 pub(crate) mod tls;
 
 use std::collections::{BTreeSet, HashMap};
@@ -11,7 +12,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, RwLock};
 
 use async_trait::async_trait;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use x100_core::action::{GitService, Request as Action};
@@ -140,21 +141,31 @@ pub(crate) struct Shared {
 
 impl Shared {
     fn is_refused(&self, host: &str) -> bool {
-        let host = canonical_host(host);
-        if self.resolve.contains_key(&host) {
-            return self.refused.read().expect("refused hosts").contains(&host);
-        }
-        let bare = host.trim_start_matches('[').trim_end_matches(']');
-        let loopback = bare == "localhost"
-            || bare.ends_with(".localhost")
-            || bare
-                .parse::<IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
-        self.closed || loopback || self.refused.read().expect("refused hosts").contains(&host)
+        self.refuses(host, own_machine::is_named_by)
     }
 
-    async fn tcp(&self, host: &str, port: u16) -> Result<tokio::net::TcpStream, String> {
-        use tokio::net::TcpStream;
+    fn is_refused_to_the_daemon(&self, host: &str) -> bool {
+        self.refuses(host, own_machine::is_loopback)
+    }
+
+    fn refuses(&self, host: &str, is_own: fn(&str) -> bool) -> bool {
+        let host = canonical_host(host);
+        let listed = self.refused.read().expect("refused hosts").contains(&host);
+        listed || !self.resolve.contains_key(&host) && (self.closed || is_own(&host))
+    }
+
+    async fn tcp_elsewhere(&self, host: &str, port: u16) -> Result<TcpStream, String> {
+        if self.resolve.contains_key(&canonical_host(host)) {
+            return self.tcp(host, port).await;
+        }
+        match own_machine::found_elsewhere(host, port).await {
+            Ok(there) => TcpStream::connect(&there[..]).await,
+            Err(e) => Err(e),
+        }
+        .map_err(|e| format!("connecting to {host}:{port}: {e}"))
+    }
+
+    async fn tcp(&self, host: &str, port: u16) -> Result<TcpStream, String> {
         match self.resolve.get(&canonical_host(host)) {
             Some(r) => TcpStream::connect((r.ip, r.port.unwrap_or(port))).await,
             None => TcpStream::connect((host, port)).await,

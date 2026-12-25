@@ -3504,11 +3504,11 @@ backend maps endpoints into the sandbox: the daemon's tool address, and for each
 vault's proxy. Neither harness takes a Unix socket for either, so on both backends the helper that anchors the
 sandbox listens inside at each endpoint's own loopback address and carries every connection over its standard
 input and output to the daemon, which connects it on the host. A container runs with no network at all. A route
-carries the lease's token, relays the hosts a terminal program's login needs untouched, intercepts every other
-host, and refuses the host machine's loopback. (2026-11-18) A lease's addresses, its route and any its harness
-maps, such as Claude Code's hook server, stop listening inside when the lease ends, and a process's route when
-the process does: the host may give the same port to the next route, whose mapping must find it free inside. The
-tool address stays for the sandbox's life.
+carries the lease's token, relays the hosts a terminal program's login needs untouched, intercepts every other host,
+and refuses the host machine itself ("The machine's own addresses"). (2026-11-18) A lease's addresses, its route and
+any its harness maps, such as Claude Code's hook server, stop listening inside when the lease ends, and a process's
+route when the process does: the host may give the same port to the next route, whose mapping must find it free
+inside. The tool address stays for the sandbox's life.
 
 **decided (owner, 2026-11-14)** An agent can make a server it runs reachable by the builder on the builder's
 machine. The tunnel then carries connections the other way too, for declared ports only, and only on the host's
@@ -5266,6 +5266,15 @@ a link to something in an integration. Connections and links are events and fiel
   project attaches and before merges into `main`, and automatically pushes `main` after a merge lands. The OAuth
   device flow is built behind `X100_GITHUB_CLIENT_ID` and is not usable until an OAuth app is registered. A deploy
   through it is not built.
+- **The machine's own addresses.** The proxy connects no lease's route to the machine it runs on: loopback, the
+  unspecified address, link-local and multicast ones, and every address of its own network cards, which it knows by
+  whether a socket can be bound there. (2026-12-25) It decides by the address and not by its spelling, so `127.1`,
+  `2130706433`, `0x7f.1` and an IPv4 address inside an IPv6 one are refused too, and so is any name whose last part is a
+  number. A name is looked up once: if any address it leads to is this machine's, the connection is refused, and
+  otherwise the proxy connects to the addresses it just checked. A host that a test maps to an address is exempt. On a
+  Linux host with `net.ipv4.ip_nonlocal_bind` set, every address can be bound, so the proxy refuses them all. The
+  daemon's own `Proxy::call` goes only to hosts that the builder or x100 chose, so it is refused loopback alone, and
+  a Homebox on this machine still answers under its own name.
 - **Loopback.** The proxy refuses loopback for connections. `Proxy::open_loopback` adds a port to a set that only
   the daemon's own `Proxy::call` reads, for plain HTTP to a literal loopback address. A lease's route never
   reads it.

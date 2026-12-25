@@ -20,6 +20,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   open sandbox with its processes, as on Linux.
 - **`/private/tmp` can't be the build slots' folder on macOS (2026-12-24, #57).** `/tmp` was refused as a link and
   `/private/tmp`, the same folder, was taken, though it is as broad. Checked by `x100d/tests/build_slots.rs`.
+- **The vault's proxy refuses its own machine however it is written (2026-12-25).** It refused `127.0.0.1` and
+  `localhost`, but let through other spellings of the same address, names that lead to it, and the addresses of the
+  machine's network cards, so an agent's sandbox could reach servers that listen on the host. It now decides by the
+  address it is about to connect to. The daemon's own calls, as to a Homebox on this machine, go on as before. Checked
+  by `x100-vault/src/proxy/own_machine.rs`, `x100-vault/tests/proxy.rs` and `daemon_call.rs`.
 - **Claude Code runs in the macOS sandbox through a real daemon (2026-12-24, #57).** It could not set its terminal's
   modes, so its connection never started. The profile now allows that for a terminal that is open already, and opening
   another one stays refused. Checked by `x100d/tests/claude_token.rs` with `X100_SANDBOX=seatbelt`, where it runs on a
