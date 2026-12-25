@@ -9,6 +9,7 @@ use x100_core::party::Party;
 use x100_core::run::{
     BringUnder, Chosen, Incompatible, Lease, OverShare, RetireReason, RunPurpose, Unfit,
 };
+use x100_core::task::Assignment;
 
 use crate::rank::rank;
 use crate::rules::{self, Ask, Candidate, RULES};
@@ -64,6 +65,15 @@ impl Need {
         let current = project.current_task(self.agent).map(|t| t.task.id);
         project.task(x100_core::run::acts_for(self.task, current)?)
     }
+
+    fn finished_with_a_list<'a>(&self, project: &'a ProjectState) -> Option<&'a Assignment> {
+        if self.purpose != RunPurpose::Work || self.pick.model.is_some() {
+            return None;
+        }
+        project
+            .last_assignment(self.agent)
+            .filter(|a| !a.models.is_empty())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,7 +120,8 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
             _ => None,
         })
         .filter(|a| a.assignee == need.agent)
-        .or(reviewed);
+        .or(reviewed)
+        .or_else(|| need.finished_with_a_list(world.project));
     let needs = rules::minimum_effort(assignment, range);
     let mut ask = Ask::new(
         *world,

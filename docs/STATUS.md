@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A woken agent keeps its task's models (2026-12-24, issue 170).** A comment on a finished task woke its agent in a
+  run with no task, so no model list applied and the router took the cheapest model. The agent now keeps the list of
+  the last task it worked on, unless the builder picks a model. Checked by `x100-router/tests/choice.rs`, in review and
+  done. Folding one real project's log up to each of its five such wakes gave the list the builder had asked for.
 - **What the security review of Seatbelt found is fixed, but for small things (2026-12-24, #57).** An agent could list
   every file name on the disk by inode number, though not read the files. Homebrew's service data and OpenSSL's keys
   were readable when a program shown whole was all of `/opt/homebrew`. A sandbox dropped just before its folder was
