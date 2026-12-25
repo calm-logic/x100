@@ -115,10 +115,15 @@ fn what(state: &ProjectState, request: &Request) -> String {
             format!("Run the command `{}`", shorten(command, 300))
         }
         Request::Egress {
-            host, method, path, ..
+            host,
+            method,
+            path,
+            private,
+            ..
         } => format!(
-            "Send {}",
-            x100_core::action::egress_phrase(method, &shorten(host, 200), &shorten(path, 200))
+            "Send {}{}",
+            x100_core::action::egress_phrase(method, &shorten(host, 200), &shorten(path, 200)),
+            x100_core::action::leads_to(host, private)
         ),
         Request::Merge { run, task: None } => format!("Merge the work of run {run} into main"),
         Request::Merge {

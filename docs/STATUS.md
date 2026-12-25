@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A private address waits for the builder the first time (2026-12-25).** An agent's request to a router, a file
+  server, a container or a company's own server was ruled by its name alone, so a read could go through unasked. The
+  gate now holds it, and an approval is remembered for that host at that address in the project. Checked by
+  `x100-vault/tests/proxy.rs`, `x100-gate/tests/lookups.rs` and `x100d/tests/gate.rs`. Not checked: a VPN.
 - **A lead reports before it goes over the work again (2026-12-25, issue 183).** Its instructions told it to report once
   every part had landed, and also to check every requirement itself. In a benchmark build it did the second and spent
   87 minutes on fixes before its final review. They now say that the review comes first. Checked by

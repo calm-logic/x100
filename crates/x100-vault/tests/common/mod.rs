@@ -297,6 +297,8 @@ pub struct AdmitAll {
     pub asked: Mutex<Vec<(String, String)>>,
     pub targets: Mutex<Vec<(String, Option<x100_core::action::GitService>)>>,
     pub refuse: Mutex<Vec<String>>,
+    pub private: Mutex<Vec<(String, Vec<IpAddr>)>>,
+    pub private_approved: Mutex<Vec<String>>,
 }
 
 pub const REFUSED_WHY: &str = "held for the builder";
@@ -310,12 +312,18 @@ impl Admission for AdmitAll {
         host: &str,
         path: &str,
         git: Option<x100_core::action::GitService>,
+        private: &[IpAddr],
     ) -> Admit {
         self.targets.lock().unwrap().push((path.to_owned(), git));
         let mut asked = self.asked.lock().unwrap();
         asked.push((method.to_owned(), host.to_owned()));
         let action = ActionId::from_u128(asked.len() as u128);
-        if self.refuse.lock().unwrap().iter().any(|h| h == host) {
+        let unknown = !private.is_empty() && self.asks(host);
+        if !private.is_empty() {
+            let asked = (host.to_owned(), private.to_vec());
+            self.private.lock().unwrap().push(asked);
+        }
+        if unknown || self.refuse.lock().unwrap().iter().any(|h| h == host) {
             Admit::Refuse {
                 action: Some(action),
                 why: REFUSED_WHY.into(),
@@ -323,6 +331,17 @@ impl Admission for AdmitAll {
         } else {
             Admit::Go { action }
         }
+    }
+
+    async fn asks_about(&self, _: Requester, host: &str, _: &[IpAddr]) -> bool {
+        self.asks(host)
+    }
+}
+
+impl AdmitAll {
+    fn asks(&self, host: &str) -> bool {
+        let approved = self.private_approved.lock().unwrap();
+        !approved.iter().any(|h| h == host)
     }
 }
 
@@ -334,7 +353,18 @@ pub fn scope(hosts: &[&str], projects: Projects) -> CredentialScope {
     }
 }
 
+pub const NAS: &str = "nas.x100.test";
+
 pub fn setup_with(hosts: &[&str], projects: Projects, upstream: Option<UpstreamTrust>) -> Setup {
+    setup_leading(hosts, projects, upstream, IpAddr::V4(Ipv4Addr::LOCALHOST))
+}
+
+pub fn setup_leading(
+    hosts: &[&str],
+    projects: Projects,
+    upstream: Option<UpstreamTrust>,
+    nas: IpAddr,
+) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let vault = Vault::open(&dir.path().join("vault"), &NoKeychain).unwrap();
     let reference = CredentialRef::from_u128(0x0001_7f3a);
@@ -358,6 +388,7 @@ pub fn setup_with(hosts: &[&str], projects: Projects, upstream: Option<UpstreamT
         resolve: [ALLOWED, OTHER, PROVIDER]
             .into_iter()
             .map(|h| (h.to_owned(), local.into()))
+            .chain([(NAS.to_owned(), nas.into())])
             .collect(),
         closed: false,
     };

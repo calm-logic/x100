@@ -960,6 +960,9 @@ This is in the desktop app. Nothing here changes the repository.
   view shows every event in the record.
 - **v1 (owner, 2026-12-16)** An agent reading `read_log` skips successful routine network traffic,
   including the harness's own model connections. Failures and decisions remain visible.
+- **v1** **decided (owner, 2026-12-25)** The first time an agent sends something to a private address, such as a
+  router, a file server, a container or a company's own server, x100 asks the builder, and says which address the name
+  leads to. An approval holds for that name at that address, for the whole project, from then on.
 - **v1** A network request that the rules let through at low risk is one event in the record, with how it
   ended. Every other action is recorded step by step: proposed, rated, allowed or held, decided, and carried out
   or failed.

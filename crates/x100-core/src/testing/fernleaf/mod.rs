@@ -339,6 +339,7 @@ pub fn fernleaf() -> Fernleaf {
             method: "POST".into(),
             path: String::new(),
             git: None,
+            private: Vec::new(),
         };
         email = b.propose(marketing, request);
         let call = b.id(OneOffCallId::new);

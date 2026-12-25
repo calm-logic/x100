@@ -1,3 +1,5 @@
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
 mod common;
 
 use std::collections::BTreeSet;
@@ -843,5 +845,99 @@ async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
         (refused.status, refused.text().as_str()),
         (403, REFUSED_WHY)
     );
+    assert_eq!(s.report().await.outcome, EgressOutcome::NotAdmitted);
+}
+
+async fn get_plainly(route: &x100_vault::Route, url: String) -> Seen {
+    let tcp = tokio::net::TcpStream::connect(route.addr()).await.unwrap();
+    let (mut sender, conn) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(tcp))
+            .await
+            .unwrap();
+    tokio::spawn(conn);
+    let request = Request::get(url)
+        .header("proxy-authorization", proxy_auth(route))
+        .body(empty())
+        .unwrap();
+    read(sender.send_request(request).await.unwrap()).await
+}
+
+#[tokio::test]
+async fn a_name_that_leads_to_a_private_address_is_asked_about_before_anything_is_sent() {
+    let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    if let Err(e) = probe.connect("192.0.2.1:9") {
+        return available::missing("network", &format!("no address of its own to try: {e}"));
+    }
+    let own = probe.local_addr().unwrap().ip();
+    if !matches!(own, std::net::IpAddr::V4(ip) if ip.is_private()) {
+        return available::missing("network", &format!("its own address {own} is not private"));
+    }
+    let listener = tokio::net::TcpListener::bind((own, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let reached = Log::default();
+    let log = Arc::clone(&reached);
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((mut stream, _)) = listener.accept().await {
+            log.lock().unwrap().push("reached".into());
+            let _ = stream.read(&mut [0; 4096]).await;
+            let answer = b"HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 2\r\n\r\nok";
+            let _ = stream.write_all(answer).await;
+        }
+    });
+    let mut s = setup_leading(&[], Projects::All, None, own);
+    let route = s
+        .proxy
+        .open_route(requester(RunPurpose::Work), &[], &[])
+        .await
+        .unwrap();
+
+    let url = format!("http://{NAS}:{port}/");
+    let held = get_plainly(&route, url.clone()).await;
+    assert_eq!((held.status, held.text().as_str()), (403, REFUSED_WHY));
+    assert!(reached.lock().unwrap().is_empty(), "nothing was sent");
+    let by_name = s.report().await;
+    assert!(by_name.private.is_empty());
+    assert!(
+        matches!(&by_name.outcome, EgressOutcome::Failed(why) if why.contains("private address")),
+        "{:?}",
+        by_name.outcome
+    );
+    let by_address = s.report().await;
+    assert_eq!(by_address.private, [own]);
+    assert_eq!(by_address.outcome, EgressOutcome::NotAdmitted);
+    assert_ne!(by_name.action, by_address.action);
+    let asked = s.admitted.private.lock().unwrap().clone();
+    assert_eq!(asked, [(NAS.to_owned(), vec![own])]);
+
+    s.admitted.private_approved.lock().unwrap().push(NAS.into());
+    let went = get_plainly(&route, url).await;
+    assert_eq!((went.status, went.text().as_str()), (200, "ok"));
+    assert_eq!(s.report().await.outcome, EgressOutcome::Answered(200));
+    assert_eq!(s.admitted.private.lock().unwrap().len(), 1, "asked once");
+}
+
+#[tokio::test]
+async fn a_private_address_is_asked_about_at_once_and_a_refused_name_is_never_looked_up() {
+    let mut s = setup();
+    let route = s
+        .proxy
+        .open_route(requester(RunPurpose::Work), &[], &[])
+        .await
+        .unwrap();
+    let held = get_plainly(&route, "http://10.255.255.1/".into()).await;
+    assert_eq!(held.status, 403);
+    let report = s.report().await;
+    assert_eq!(report.outcome, EgressOutcome::NotAdmitted);
+    assert_eq!(
+        report.private,
+        ["10.255.255.1".parse::<std::net::IpAddr>().unwrap()]
+    );
+    assert_eq!(s.admitted.asked.lock().unwrap().len(), 1);
+
+    let secret = "a-secret-in-a-name.invalid";
+    s.admitted.refuse.lock().unwrap().push(secret.into());
+    let held = get_plainly(&route, format!("http://{secret}/")).await;
+    assert_eq!((held.status, held.text().as_str()), (403, REFUSED_WHY));
     assert_eq!(s.report().await.outcome, EgressOutcome::NotAdmitted);
 }

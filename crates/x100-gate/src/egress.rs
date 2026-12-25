@@ -1,4 +1,6 @@
-use x100_core::action::{GitService, Risk, egress_line, normal_host};
+use std::net::IpAddr;
+
+use x100_core::action::{GitService, Risk, egress_line, leads_to, normal_host};
 use x100_core::fold::ProjectState;
 
 pub use x100_core::action::http_is_read as is_read;
@@ -177,9 +179,14 @@ pub fn read(
     method: &str,
     path: &str,
     git: Option<GitService>,
+    private: &[IpAddr],
 ) -> Reading {
     let host = normal_host(host);
     let detail = egress_line(method, &host, path);
+    if !state.private_approved(&host, private) {
+        let detail = format!("{detail}{}", leads_to(&host, private));
+        return Reading::Matched(Matched::because(&rule::EGRESS_PRIVATE, detail));
+    }
     match git {
         Some(GitService::Push) => {
             return Reading::Matched(Matched::because(&rule::EGRESS_GIT_PUSH, detail));

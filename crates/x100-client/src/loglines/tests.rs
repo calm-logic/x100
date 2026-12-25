@@ -67,6 +67,7 @@ impl Log {
             method: method.into(),
             path: String::new(),
             git: None,
+            private: Vec::new(),
         };
         self.push(
             Actor::Agent(agent),

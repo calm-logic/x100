@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use x100_core::action::{Action, Request};
@@ -123,6 +124,7 @@ impl x100_vault::Admission for Gatekeeper {
         host: &str,
         path: &str,
         git: Option<x100_core::action::GitService>,
+        private: &[IpAddr],
     ) -> x100_vault::Admit {
         let shared = &self.0.shared;
         let Ok(ctx) = self.0.ctx(requester.project) else {
@@ -137,10 +139,28 @@ impl x100_vault::Admission for Gatekeeper {
             method: method.to_owned(),
             path: shared.redactor.redact_str(path),
             git,
+            private: private.to_vec(),
         };
         match admit::admit(shared, &ctx, requester.agent, request).await {
             admit::Admitted::Go(action) => x100_vault::Admit::Go { action },
             admit::Admitted::Refused { action, why } => x100_vault::Admit::Refuse { action, why },
         }
+    }
+
+    async fn asks_about(
+        &self,
+        requester: x100_vault::Requester,
+        host: &str,
+        private: &[IpAddr],
+    ) -> bool {
+        let Ok(ctx) = self.0.ctx(requester.project) else {
+            return true;
+        };
+        let (host, private) = (host.to_owned(), private.to_vec());
+        blocking(move || {
+            ctx.writer()
+                .read(|s| x100_gate::asks_about_private(s, &host, &private))
+        })
+        .await
     }
 }

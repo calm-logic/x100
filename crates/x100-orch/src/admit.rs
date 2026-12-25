@@ -167,6 +167,11 @@ fn grant(
     request: &Request,
 ) -> Option<ActionId> {
     let in_flight = shared.in_flight.lock().expect("in-flight lock");
+    if let Request::Egress { host, private, .. } = request
+        && !state.private_approved(host, private)
+    {
+        return None;
+    }
     let mut once = AllowedOnce::for_request(state, agent, request);
     let task = state.current_task(agent).map(|t| t.task.id);
     while let Some(granted) = once.take(agent, task, request) {

@@ -1,6 +1,7 @@
 mod common;
 
 use std::collections::HashMap;
+use std::net::{IpAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -24,6 +25,7 @@ const DEPLOY_HOST: &str = "api.vercel.com";
 const REGISTRY_HOST: &str = "registry.npmjs.org";
 const UNKNOWN_HOST: &str = "mail.x100.test";
 const GIT_HOST: &str = "github.com";
+const NAS_HOST: &str = "nas.x100.test";
 
 const SCRIPT: &str = r##"
 [harness]
@@ -75,6 +77,20 @@ steps = [
 ]
 
 [[turn]]
+when = { input_contains = "NAS" }
+repeat = true
+steps = [
+  { run = "curl -s -o /dev/null -w '%{http_code}\n' http://nas.x100.test:{{input:Port}}/status >> nas.txt" },
+]
+
+[[turn]]
+when = { input_contains = "STORE" }
+repeat = true
+steps = [
+  { run = "curl -s -o /dev/null -w '%{http_code}\n' -X POST http://nas.x100.test:{{input:Port}}/files >> store.txt" },
+]
+
+[[turn]]
 when = { input_contains = "ASK A QUESTION" }
 repeat = true
 steps = [{ call = { ask = { text = "Gated.", header = "Next", options = [ { label = "Yes", description = "Go on", recommended = true }, { label = "No", description = "Hold off" } ] } } }]
@@ -109,7 +125,11 @@ steps = [{ text = "noted: {{input}}" }]
 type Seen = Arc<Mutex<HashMap<String, usize>>>;
 
 async fn server() -> (u16, Seen) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    server_at([127, 0, 0, 1].into()).await
+}
+
+async fn server_at(ip: IpAddr) -> (u16, Seen) {
+    let listener = TcpListener::bind((ip, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen: Seen = Arc::default();
     let log = Arc::clone(&seen);
@@ -148,11 +168,15 @@ fn sent(seen: &Seen, host: &str) -> usize {
 }
 
 fn spawn(env: &Env) -> DaemonProc {
+    spawn_with(env, [127, 0, 0, 1].into())
+}
+
+fn spawn_with(env: &Env, nas: IpAddr) -> DaemonProc {
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
     let mut args = env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness")));
     args.extend(["--fake-clock".into(), "1794000000000".into()]);
     let resolve = format!(
-        "{DEPLOY_HOST}=127.0.0.1,{REGISTRY_HOST}=127.0.0.1,{UNKNOWN_HOST}=127.0.0.1,{GIT_HOST}=127.0.0.1"
+        "{DEPLOY_HOST}=127.0.0.1,{REGISTRY_HOST}=127.0.0.1,{UNKNOWN_HOST}=127.0.0.1,{GIT_HOST}=127.0.0.1,{NAS_HOST}={nas}"
     );
     DaemonProc::spawn_adding(args, &[(x100d::PROXY_RESOLVE_ENV, resolve)])
 }
@@ -655,6 +679,109 @@ async fn a_git_fetch_goes_through_a_push_is_held_and_each_line_names_its_path() 
         !events.contains("x-git-receive-pack-request"),
         "a header value is in the log"
     );
+    daemon.terminate();
+}
+
+fn own_private_address() -> Option<IpAddr> {
+    let probe = UdpSocket::bind("0.0.0.0:0").unwrap();
+    let own = probe
+        .connect("192.0.2.1:9")
+        .and_then(|()| probe.local_addr())
+        .map(|at| at.ip());
+    match own {
+        Ok(IpAddr::V4(ip)) if ip.is_private() => Some(ip.into()),
+        other => {
+            let why = format!("it has no private address of its own: {other:?}");
+            common::available::missing("network", &why);
+            None
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn approving_a_request_to_a_name_does_not_approve_the_private_address_it_leads_to() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let Some(own) = own_private_address() else {
+        return;
+    };
+    let env = Env::new();
+    let (port, seen) = server_at(own).await;
+    let mut daemon = spawn_with(&env, own);
+    let client = env.client().await;
+    let p = project(&client, &env, "store", AskMeAbout::MediumAndUp).await;
+    for (n, private) in [(1, vec![]), (2, vec![own])] {
+        say(&client, &p, &format!("STORE\nPort: {port}")).await;
+        assert_eq!(lines(&p.work, "store.txt", n).await[n - 1], "403");
+        assert_eq!(sent(&seen, NAS_HOST), 0, "nothing reached it");
+        let held = action(&client, &p, |s| {
+            egress_to(s, NAS_HOST)
+                .find(|a| a.state == ActionState::Held)
+                .cloned()
+        })
+        .await;
+        assert!(
+            matches!(&held.action.request, Request::Egress { private: p, .. } if *p == private),
+            "{n}: {held:?}"
+        );
+        settled(&client, &p).await;
+        decide(&client, &p, held.action.id, Decision::Approved).await;
+        settled(&client, &p).await;
+    }
+    say(&client, &p, &format!("STORE\nPort: {port}")).await;
+    assert_eq!(lines(&p.work, "store.txt", 3).await[2], "200");
+    assert_eq!(sent(&seen, NAS_HOST), 1);
+    daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_private_address_waits_once_and_is_remembered_for_the_project() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let Some(own) = own_private_address() else {
+        return;
+    };
+    let env = Env::new();
+    let (port, seen) = server_at(own).await;
+    let mut daemon = spawn_with(&env, own);
+    let client = env.client().await;
+    let p = project(&client, &env, "nas", AskMeAbout::HighRiskOnly).await;
+    let ask = format!("NAS\nPort: {port}");
+    say(&client, &p, &ask).await;
+    assert_eq!(lines(&p.work, "nas.txt", 1).await, ["403"]);
+    assert_eq!(sent(&seen, NAS_HOST), 0, "nothing reached it");
+    let held = action(&client, &p, |s| {
+        egress_to(s, NAS_HOST)
+            .find(|a| a.state == ActionState::Held)
+            .cloned()
+    })
+    .await;
+    assert!(
+        matches!(&held.action.request, Request::Egress { private, .. } if *private == [own]),
+        "{held:?}"
+    );
+    let rated = held.classification.clone().expect("rated");
+    assert_eq!(rated.risk, Risk::High);
+    assert!(
+        rated.why.contains("[egress.private_address: ") && rated.why.contains(&own.to_string()),
+        "{}",
+        rated.why
+    );
+    settled(&client, &p).await;
+
+    decide(&client, &p, held.action.id, Decision::Approved).await;
+    settled(&client, &p).await;
+    for n in 2..4 {
+        say(&client, &p, &ask).await;
+        assert_eq!(lines(&p.work, "nas.txt", n).await[n - 1], "200");
+        settled(&client, &p).await;
+    }
+    assert_eq!(sent(&seen, NAS_HOST), 2);
+    let s = state(&client, &p).await;
+    let waits = egress_to(&s, NAS_HOST).filter(|a| a.state == ActionState::Held);
+    assert_eq!(waits.count(), 0, "it asked once");
     daemon.terminate();
 }
 

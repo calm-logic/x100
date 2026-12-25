@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
 
 use crate::action::{Action, ActionState, Permit, Request, normal_host};
 use crate::fold::records::{ActionRecord, TaskRecord};
@@ -8,6 +9,7 @@ use crate::id::{ActionId, AgentId, TaskId};
 pub(crate) struct GateIndex {
     unused: BTreeMap<AgentId, BTreeMap<Permit, BTreeSet<ActionId>>>,
     familiar: BTreeSet<String>,
+    private: BTreeSet<(String, IpAddr)>,
     assigned: BTreeSet<AgentId>,
 }
 
@@ -36,8 +38,11 @@ impl GateIndex {
     }
 
     pub(crate) fn approved(&mut self, action: &Action) {
-        if let Request::Egress { host, .. } = &action.request {
-            self.familiar.insert(normal_host(host));
+        if let Request::Egress { host, private, .. } = &action.request {
+            let host = normal_host(host);
+            self.private
+                .extend(private.iter().map(|ip| (host.clone(), *ip)));
+            self.familiar.insert(host);
         }
         if let Some(permit) = Permit::of(&action.request) {
             self.unused
@@ -82,6 +87,13 @@ impl GateIndex {
 
     pub(crate) fn is_familiar(&self, host: &str) -> bool {
         self.familiar.contains(host)
+    }
+
+    pub(crate) fn knows_private(&self, host: &str, private: &[IpAddr]) -> bool {
+        let host = normal_host(host);
+        private
+            .iter()
+            .all(|ip| self.private.contains(&(host.clone(), *ip)))
     }
 
     pub(crate) fn was_assigned(&self, agent: AgentId) -> bool {
@@ -155,6 +167,7 @@ mod tests {
             method: "POST".into(),
             path: String::new(),
             git: None,
+            private: Vec::new(),
         }
     }
 

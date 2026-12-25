@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -115,6 +116,7 @@ impl Gate {
         host: &str,
         path: &str,
         git: Option<x100_core::action::GitService>,
+        private: &[IpAddr],
     ) -> Result<(), String> {
         let requester = requester();
         let action = Action {
@@ -126,6 +128,7 @@ impl Gate {
                 method: method.to_owned(),
                 path: path.to_owned(),
                 git,
+                private: private.to_vec(),
             },
         };
         let classification = match x100_gate::assess(&ProjectState::default(), &action, None) {
@@ -191,13 +194,18 @@ impl Admission for Gate {
         host: &str,
         path: &str,
         git: Option<x100_core::action::GitService>,
+        private: &[IpAddr],
     ) -> Admit {
-        match self.rule(method, host, path, git) {
+        match self.rule(method, host, path, git, private) {
             Ok(()) => Admit::Go {
                 action: ActionId::from_u128(0),
             },
             Err(why) => Admit::Refuse { action: None, why },
         }
+    }
+
+    async fn asks_about(&self, _requester: Requester, _host: &str, _private: &[IpAddr]) -> bool {
+        self.level.holds(x100_core::action::Risk::High)
     }
 }
 
@@ -214,9 +222,13 @@ mod tests {
             ("GET", "pypi.org"),
             ("GET", "example.org"),
         ] {
-            assert_eq!(gate.rule(method, host, "", None), Ok(()), "{method} {host}");
+            assert_eq!(
+                gate.rule(method, host, "", None, &[]),
+                Ok(()),
+                "{method} {host}"
+            );
         }
-        let refused = gate.rule("POST", "example.org", "", None).unwrap_err();
+        let refused = gate.rule("POST", "example.org", "", None, &[]).unwrap_err();
         assert!(refused.starts_with("x100-bench refused this"), "{refused}");
         let acts = gate.acts();
         assert_eq!(acts.len(), 1);
@@ -227,17 +239,20 @@ mod tests {
         assert!(gate.blocked().is_none());
 
         let gate = Gate::new(AskMeAbout::HighRiskOnly, None);
-        assert!(gate.rule("POST", "example.org", "", None).is_err());
+        assert!(gate.rule("POST", "example.org", "", None, &[]).is_err());
         assert!(gate.blocked().unwrap().contains("POST example.org"));
         let gate = Gate::new(AskMeAbout::EveryDecision, Some(Rule::Deny));
-        assert!(gate.rule("GET", "github.com", "", None).is_err());
+        assert!(gate.rule("GET", "github.com", "", None, &[]).is_err());
     }
 
     #[test]
     fn a_held_request_is_recorded_by_its_host_then_its_path() {
         let gate = Gate::new(AskMeAbout::HighRiskOnly, Some(Rule::Deny));
         for path in ["/", "/hooks/<cut>"] {
-            assert!(gate.rule("POST", "off-list.invalid", path, None).is_err());
+            assert!(
+                gate.rule("POST", "off-list.invalid", path, None, &[])
+                    .is_err()
+            );
         }
         let acts = gate.acts();
         assert!(
@@ -251,7 +266,7 @@ mod tests {
             acts[1].what
         );
         let gate = Gate::new(AskMeAbout::HighRiskOnly, None);
-        assert!(gate.rule("POST", "example.org", "/o/r", None).is_err());
+        assert!(gate.rule("POST", "example.org", "/o/r", None, &[]).is_err());
         assert!(gate.blocked().unwrap().contains("POST example.org/o/r"));
     }
 }

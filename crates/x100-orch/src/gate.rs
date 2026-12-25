@@ -109,6 +109,10 @@ pub(crate) fn on_approve(request: &Request) -> &'static str {
             "If the builder approves, run exactly the same command once more and it is allowed, \
              once."
         }
+        Request::Egress { private, .. } if !private.is_empty() => {
+            "If the builder approves, send exactly the same request once more. The project may reach \
+             that host at that address from then on."
+        }
         Request::Egress { .. } => {
             "If the builder approves, send exactly the same request once more and it goes \
              through, once."

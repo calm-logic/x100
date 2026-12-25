@@ -88,6 +88,7 @@ fn requests(lease: Lease) -> Vec<Request> {
             method: (*m).into(),
             path: String::new(),
             git: None,
+            private: Vec::new(),
         })
     });
     commands.chain(egress).collect()
@@ -497,6 +498,7 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
         method: "POST".into(),
         path: String::new(),
         git: None,
+        private: Vec::new(),
     };
     let retry = Lease::first(RunId::from_u128(9_000));
     let grants = |run: &Run, agent, request: &Request| {
@@ -534,6 +536,7 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
         method: "GET".into(),
         path: String::new(),
         git: None,
+        private: Vec::new(),
     };
     assert!(run.routine(backend, read.clone(), false).is_some());
     assert!(run.routine(backend, read.clone(), true).is_some());
@@ -581,4 +584,45 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
         seen.granted > 0 && seen.familiar > 0,
         "both lookups were exercised"
     );
+}
+
+#[test]
+fn a_private_address_waits_until_the_builder_approves_that_host_at_that_address() {
+    let mut run = Run::fernleaf();
+    let backend = run.agents[4];
+    let to = |host: &str, private: &[&str]| Request::Egress {
+        lease: Lease::first(RunId::from_u128(77)),
+        host: host.into(),
+        method: "GET".into(),
+        path: "/status".into(),
+        git: None,
+        private: private.iter().map(|ip| ip.parse().unwrap()).collect(),
+    };
+    let private = Some("egress.private_address".to_owned());
+    let rule = |run: &Run, request: &Request| egress_rule(&run.state, backend, request);
+    let nas = to("nas.home", &["192.168.1.20"]);
+
+    run.decide(backend, to("nas.home", &[]), true);
+    assert_eq!(rule(&run, &nas), private, "the name alone is not enough");
+    assert_eq!(rule(&run, &to("github.com", &["10.0.0.5"])), private);
+    run.decide(backend, nas.clone(), false);
+    assert_eq!(rule(&run, &nas), private, "a denial");
+
+    run.decide(backend, nas.clone(), true);
+    let seen = Some("egress.seen_host.read".to_owned());
+    for _ in 0..2 {
+        assert_eq!(rule(&run, &nas), seen);
+        assert_eq!(rule(&run, &to("NAS.home.:80", &["192.168.1.20"])), seen);
+        assert_eq!(rule(&run, &to("nas.home", &["192.168.1.21"])), private);
+        assert_eq!(
+            rule(&run, &to("nas.home", &["192.168.1.20", "192.168.1.21"])),
+            private
+        );
+        assert_eq!(rule(&run, &to("else.home", &["192.168.1.20"])), private);
+        run.restart();
+    }
+    let asks =
+        |ip: &str| x100_gate::asks_about_private(&run.state, "nas.home", &[ip.parse().unwrap()]);
+    assert!(!asks("192.168.1.20"));
+    assert!(asks("192.168.1.21"));
 }
