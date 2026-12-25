@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The vault's proxy refuses its own machine however it is written (2026-12-25).** It refused `127.0.0.1` and
+  `localhost`, but let through other spellings of the same address, names that lead to it, and the addresses of the
+  machine's network cards, so an agent's sandbox could reach servers that listen on the host. It now decides by the
+  address it is about to connect to. The daemon's own calls, as to a Homebox on this machine, go on as before. Checked
+  by `x100-vault/src/proxy/own_machine.rs`, `x100-vault/tests/proxy.rs` and `daemon_call.rs`.
 - **Where agents in Seatbelt stand (2026-12-24, #57).** All of `x100d` with `X100_SANDBOX=seatbelt` on macOS 27.3: 282
   of 294 pass, where it was 55 of 253 that morning. The 12 that are left: three about granted folders, one about the
   shared browser, `start_preview`, whose command has a port of its own, `accounts`, which wants a login file that macOS
