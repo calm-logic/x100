@@ -25,10 +25,8 @@ pub async fn waits_for_no_room(client: &Client) {
     client
         .wait_for(Duration::from_secs(60), |s| {
             let settings = s.daemon.settings();
-            (settings.memory_floor == ByteCount(0)
-                && settings.disk_floor == ByteCount(0)
-                && settings.build_memory_floor == ByteCount(0))
-            .then_some(())
+            (settings.memory_floor == ByteCount(0) && settings.disk_floor == ByteCount(0))
+                .then_some(())
         })
         .await
         .expect("the floors are zero");

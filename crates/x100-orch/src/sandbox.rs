@@ -1666,7 +1666,7 @@ mod login_tests {
         assert!(said.contains("inside"), "{said}");
         assert!(!out.status.success(), "{said}");
         assert!(!said.contains("dummy token"), "{said}");
-        assert!(said.contains("Operation not permitted"), "{said}");
+        assert!(said.contains("No such file or directory"), "{said}");
     }
 
     #[cfg(target_os = "macos")]

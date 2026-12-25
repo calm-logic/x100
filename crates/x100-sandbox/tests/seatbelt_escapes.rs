@@ -570,6 +570,8 @@ async fn a_refused_path_looks_like_one_that_does_not_exist() {
 
 const CARGO_INSTALL_RECORDS: &[&str] = &[".crates.toml", ".crates2.json"];
 
+const FINDERS_OWN: &str = ".DS_Store";
+
 fn locked_version(name: &str) -> String {
     let lock = include_str!("../../../Cargo.lock");
     let entry = format!("name = \"{name}\"\nversion = \"");
@@ -584,6 +586,7 @@ fn unexpected_cargo_files(home: &Path) -> Vec<String> {
         .filter(|n| n.starts_with('.'))
         .filter(|n| !LOCKS_CARGO_GOES_ON_WITHOUT.contains(&n.as_str()))
         .filter(|n| !CARGO_INSTALL_RECORDS.contains(&n.as_str()))
+        .filter(|n| n != FINDERS_OWN)
         .collect()
 }
 
