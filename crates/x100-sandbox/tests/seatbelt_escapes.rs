@@ -987,17 +987,19 @@ async fn a_program_lowers_its_own_priority_and_no_other() {
     assert_eq!(nice_of(&pid), (before + 2).to_string());
 
     let user = format!("renice -n 0 -u {}", nix::unistd::getuid());
-    let out = run(&rig.sandbox, &user).await;
-    assert!(
-        !out.status.success() && text(&out).contains("Operation not permitted"),
-        "{}",
-        text(&out)
-    );
     let seen = host("/bin/sh", &["-c", &user]);
     assert!(
         !text(&seen).contains("Operation not permitted"),
         "{}",
         text(&seen)
+    );
+    let out = run(&rig.sandbox, &user).await;
+    let the_kernel_refuses_it_anywhere = text(&seen).contains("Permission denied");
+    assert!(
+        !out.status.success()
+            && (text(&out).contains("Operation not permitted") || the_kernel_refuses_it_anywhere),
+        "{}",
+        text(&out)
     );
     rig.sandbox.destroy().await.unwrap();
 }
