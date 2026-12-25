@@ -642,6 +642,17 @@ fn unexpected_cargo_files(home: &Path) -> Vec<String> {
         .collect()
 }
 
+#[test]
+fn cargo_home_listing_ignores_only_the_finders_file() {
+    let base = scratch();
+    let home = dir(base.path().join("cargo"));
+    assert_eq!(unexpected_cargo_files(&home), Vec::<String>::new());
+    std::fs::write(home.join(FINDERS_OWN), "").unwrap();
+    assert_eq!(unexpected_cargo_files(&home), Vec::<String>::new());
+    std::fs::write(home.join(".stray"), "").unwrap();
+    assert_eq!(unexpected_cargo_files(&home), [".stray".to_owned()]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cargo_builds_offline_with_its_locks_refused() {
     let Some(cargo) = installed("cargo") else {
