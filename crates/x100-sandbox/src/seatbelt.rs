@@ -14,6 +14,7 @@ use crate::browser::Browsers;
 use crate::expose::Ways;
 use crate::marks::Marks;
 use crate::ports::{AGENT_PORTS, DAEMON_PORTS, Ports};
+use crate::toolchain::{LOCKS_CARGO_GOES_ON_WITHOUT, cargo_home};
 use crate::{
     Access, Backend, CommandLine, Enter, Error, Layout, Mount, Placing, ProcessId, Sandbox,
     SandboxSpec, Source, io, mounts, watcher,
@@ -22,6 +23,8 @@ use crate::{
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 const ENV: &str = "/usr/bin/env";
+
+const LOOKS_MISSING: &str = "file-read* file-write* (with errno ENOENT)";
 
 const LOWERS_ONLY_ITS_OWN_PRIORITY: &str = "(allow system-sched (target self))\n";
 
@@ -254,9 +257,9 @@ pub(crate) fn profile(
     net: &Net,
 ) -> Profile {
     let mut r = Rules::default();
-    r.text.push_str(
-        "(version 1)\n(deny default)\n(import \"system.sb\")\n(allow process-fork process-exec)\n",
-    );
+    r.text.push_str(&format!(
+        "(version 1)\n(deny default)\n(deny {LOOKS_MISSING})\n(import \"system.sb\")\n(allow process-fork process-exec)\n"
+    ));
     r.text.push_str(LOWERS_ONLY_ITS_OWN_PRIORITY);
     r.text.push_str("(allow signal (target same-sandbox))\n");
     r.text.push_str(CLOSED);
@@ -310,6 +313,7 @@ pub(crate) fn profile(
     );
     r.rule("allow", "file-read*", "(literal {})", &[real(helper)]);
     let unmovable = holding_kept(&shown);
+    let locks = cargo_locks(&shown);
     for (m, at) in shown {
         let at = [at];
         if m.source == Source::Prefix {
@@ -322,7 +326,7 @@ pub(crate) fn profile(
         }
         match (&m.source, m.access) {
             (Source::Nothing, _) => {
-                r.rule("deny", "file-read* file-write*", "(subpath {})", &at);
+                r.rule("deny", LOOKS_MISSING, "(subpath {})", &at);
                 r.rule(
                     "deny",
                     "network-bind network-inbound",
@@ -357,6 +361,7 @@ pub(crate) fn profile(
             }
         }
     }
+    r.rule("deny", "file-read* file-write*", "(literal {})", &locks);
     r.rule("deny", "file-write-unlink", "(literal {})", &unmovable);
     r.rule(
         "deny",
@@ -373,6 +378,21 @@ pub(crate) fn profile(
     );
     r.reach(net);
     r.done()
+}
+
+fn cargo_locks(shown: &[(Mount, PathBuf)]) -> Vec<PathBuf> {
+    let seen: Vec<PathBuf> = shown
+        .iter()
+        .filter(|(m, _)| m.source != Source::Nothing)
+        .map(|(_, at)| at.clone())
+        .collect();
+    let Some(home) = cargo_home(&seen) else {
+        return Vec::new();
+    };
+    LOCKS_CARGO_GOES_ON_WITHOUT
+        .iter()
+        .map(|lock| real(&home.join(lock)))
+        .collect()
 }
 
 fn refuse(spec: &SandboxSpec) -> Result<(), Error> {
@@ -472,6 +492,7 @@ impl Backend for Seatbelt {
         let browsers = self
             .browsers
             .as_deref()
+            .filter(|installed| installed.is_dir())
             .map(|installed| Browsers::open(installed, &own))
             .transpose()?;
         let mut shown = spec.clone();
@@ -792,6 +813,44 @@ mod tests {
         assert!(rule_at(&made, &marker, "deny file-write*") > work);
         let store_denied = rule_at(&made, &store, "deny file-write*");
         assert!(rule_at(&made, &heads, "allow file-read* file-write*") > store_denied);
+    }
+
+    fn profile_of(spec: &SandboxSpec) -> Profile {
+        let layout = Layout::make(spec).unwrap();
+        profile(
+            spec,
+            &layout,
+            Path::new("/usr/bin/true"),
+            &marks_in(&spec.dir),
+            &NO_NET,
+        )
+    }
+
+    #[test]
+    fn cargos_locks_are_refused_plainly_wherever_its_registry_is_shown_from() {
+        let base = tempfile::tempdir().unwrap();
+        let cargo = base.path().join("home/.cargo");
+        let registry = cargo.join("registry");
+        std::fs::create_dir_all(&registry).unwrap();
+        let routes: [(Vec<PathBuf>, Vec<Mount>); 2] = [
+            (vec![registry.clone()], Vec::new()),
+            (Vec::new(), vec![Mount::read_only(&registry)]),
+        ];
+        for (programs, paths) in routes {
+            let mut spec = spec_in(base.path());
+            spec.programs = programs;
+            spec.paths = paths;
+            let made = profile_of(&spec);
+            let shown = rule_at(&made, &registry, "allow file-read*");
+            for lock in LOCKS_CARGO_GOES_ON_WITHOUT {
+                let at = rule_at(&made, &cargo.join(lock), "deny file-read* file-write*\n");
+                assert!(at > shown, "{lock}: {}", made.text);
+            }
+        }
+        let mut spec = spec_in(base.path());
+        spec.paths = vec![Mount::hidden(&registry)];
+        let made = profile_of(&spec);
+        assert!(names_of(&made, &cargo.join(".package-cache")).is_empty());
     }
 
     #[test]

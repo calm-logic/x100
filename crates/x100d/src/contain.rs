@@ -136,8 +136,7 @@ pub fn builds_dir_of(data: &Path) -> PathBuf {
 }
 
 pub fn build_shim(config: &Config, n: u32) -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let real = home
+    let real = home()
         .map(|h| h.join(".cargo/bin/cargo"))
         .filter(|p| p.is_file())
         .or_else(|| on_path("cargo"))?;
@@ -223,6 +222,14 @@ async fn end_leftovers(base: &Path, helper: &Path) -> Result<(), String> {
         .map_err(|e| format!("the sandboxes an earlier daemon left could not be ended: {e}"))
 }
 
+#[cfg(target_os = "macos")]
+fn seatbelt(helper: &Path) -> Seatbelt {
+    Seatbelt {
+        browsers: x100_sandbox::toolchain::browsers_dir(home().as_deref()),
+        ..Seatbelt::new(helper)
+    }
+}
+
 pub async fn first_backend(config: &Config) -> Result<Arc<dyn Backend>, String> {
     let helper = end_earlier(config).await?;
     let _ = std::fs::remove_dir_all(dir(config));
@@ -256,7 +263,7 @@ async fn tried_backend(config: &Config, helper: &Path) -> Result<Arc<dyn Backend
     let backend: Arc<dyn Backend> = match config.sandbox {
         SandboxKind::Bubblewrap => Arc::new(Bubblewrap::new(helper)),
         #[cfg(target_os = "macos")]
-        SandboxKind::Seatbelt => Arc::new(Seatbelt::new(helper)),
+        SandboxKind::Seatbelt => Arc::new(seatbelt(helper)),
         SandboxKind::Docker | SandboxKind::Podman => {
             let runtime = match config.sandbox {
                 SandboxKind::Podman => Runtime::podman(),
@@ -322,7 +329,7 @@ pub fn shared_toolchain() -> (Toolchain, Option<(Node, PathBuf, PathBuf)>) {
     use x100_sandbox::toolchain::{
         browsers_dir, find_node, nvm_dir, playwright_at, playwright_prefix, toolchain_dir,
     };
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = home();
     let node = find_node(
         std::env::var_os("PATH").as_deref(),
         nvm_dir(home.as_deref()).as_deref(),
@@ -351,7 +358,7 @@ pub fn prepare_shared_toolchain(
 }
 
 pub fn toolchain() -> Vec<PathBuf> {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    let Some(home) = home() else {
         return Vec::new();
     };
     [".cargo/bin", ".cargo/registry", ".cargo/git", ".rustup"]
@@ -359,6 +366,10 @@ pub fn toolchain() -> Vec<PathBuf> {
         .map(|d| home.join(d))
         .filter(|d| d.is_dir())
         .collect()
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
 }
 
 pub fn on_path(name: &str) -> Option<PathBuf> {

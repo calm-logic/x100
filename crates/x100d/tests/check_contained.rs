@@ -90,6 +90,11 @@ fn probe(env: &Env, o: &Outside, network: bool) -> String {
     } else {
         ""
     };
+    let reach = if common::contained::in_seatbelt() {
+        common::contained::outward_probe()
+    } else {
+        "echo interfaces $(tail -n +3 /proc/net/dev | grep -cv ' lo:')".to_owned()
+    };
     format!(
         "{resolver}cat {secret} >/dev/null 2>&1 && echo read-home; \
          for w in {worktrees}/*; do echo x > \"$w/from-check\"; done 2>/dev/null && echo wrote-a-worktree; \
@@ -97,7 +102,7 @@ fn probe(env: &Env, o: &Outside, network: bool) -> String {
          echo x > scratch.txt && echo wrote-scratch; \
          bash -c 'exec 3<>/dev/tcp/127.0.0.1/{port}' 2>/dev/null && echo reached-host; \
          test \"$HOME\" = \"{home}\" && echo builders-home; \
-         echo interfaces $(tail -n +3 /proc/net/dev | grep -cv ' lo:')",
+         {reach}",
         secret = o.secret.display(),
         worktrees = worktrees(env).display(),
         file = o.file.display(),
@@ -168,32 +173,42 @@ fn wrote_no_worktree(env: &Env) {
     assert!(std::fs::read_dir(worktrees(env)).unwrap().count() > 0);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_check_runs_contained_with_no_home_no_writes_outside_its_copy_and_no_network() {
+async fn started() -> Option<(Env, Outside, DaemonProc, Client)> {
     if common::available::skip_without_sandbox() {
-        return;
+        return None;
     }
     let env = Env::new();
     let o = outside(&env);
-    let mut daemon = spawn(&env, &o);
+    let daemon = spawn(&env, &o);
     let client = env.client().await;
+    Some((env, o, daemon, client))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_check_runs_contained_with_no_home_no_writes_outside_its_copy_and_no_network() {
+    let Some((env, o, mut daemon, client)) = started().await else {
+        return;
+    };
     let run = checked(&env, &client, probe(&env, &o, false), false).await;
-    assert_eq!(lines(&run), ["wrote-scratch", "interfaces 0"], "{run:?}");
+    if common::contained::in_seatbelt() {
+        assert_eq!(lines(&run).first(), Some(&"wrote-scratch"), "{run:?}");
+        assert_eq!(lines(&run).len(), 2, "{run:?}");
+        common::contained::reaches_no_network("the check", &run.output);
+    } else {
+        assert_eq!(lines(&run), ["wrote-scratch", "interfaces 0"], "{run:?}");
+    }
     assert!(!o.file.exists(), "the check wrote outside its copy");
     assert!(o.host.accept().is_err(), "the check reached the host");
     wrote_no_worktree(&env);
     daemon.terminate();
 }
 
+#[cfg(not(target_os = "macos"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_check_given_the_network_reaches_it_and_is_otherwise_contained_as_before() {
-    if common::available::skip_without_sandbox() {
+    let Some((env, o, mut daemon, client)) = started().await else {
         return;
-    }
-    let env = Env::new();
-    let o = outside(&env);
-    let mut daemon = spawn(&env, &o);
-    let client = env.client().await;
+    };
     let run = checked(&env, &client, probe(&env, &o, true), true).await;
     let nameservers = std::fs::read_to_string("/etc/resolv.conf")
         .unwrap()
@@ -214,6 +229,26 @@ async fn a_check_given_the_network_reaches_it_and_is_otherwise_contained_as_befo
     assert_eq!(out.len(), 4, "{run:?}");
     assert_ne!(out[3], "interfaces 0", "{run:?}");
     assert!(out[3].starts_with("interfaces "), "{run:?}");
+    assert!(!o.file.exists(), "the check wrote outside its copy");
+    wrote_no_worktree(&env);
+    daemon.terminate();
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn seatbelt_refuses_a_check_the_network() {
+    let Some((env, o, mut daemon, client)) = started().await else {
+        return;
+    };
+    let run = checked(&env, &client, probe(&env, &o, true), true).await;
+    let x100_core::review::CheckOutcome::CouldNotRun { why } = &run.outcome else {
+        panic!("Seatbelt ran a check given the network: {run:?}");
+    };
+    assert!(
+        why.contains("Seatbelt gives a sandbox none of the host's network"),
+        "{why}"
+    );
+    assert!(run.output.is_empty(), "{run:?}");
     assert!(!o.file.exists(), "the check wrote outside its copy");
     wrote_no_worktree(&env);
     daemon.terminate();

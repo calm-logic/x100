@@ -342,3 +342,55 @@ async fn an_environment_credential_refused_for_the_project_sends_nothing() {
     assert!(called.answer.is_err());
     assert!(got.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn an_address_of_this_machine_is_for_the_daemon_and_never_for_a_route() {
+    let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    if probe.connect("192.0.2.1:9").is_err() {
+        return;
+    }
+    let own = probe.local_addr().unwrap().ip();
+    let listener = tokio::net::TcpListener::bind((own, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut s = setup_with(&[], Projects::Only(Default::default()), None);
+
+    let request = DaemonCall {
+        method: CallMethod::Get,
+        scheme: Scheme::Https,
+        host: own.to_string(),
+        port: Some(port),
+        path: "/".into(),
+        credential: None,
+        headers: Vec::new(),
+        body: Vec::new(),
+        timeout: Duration::from_secs(10),
+        environment: None,
+    };
+    let (called, reached) = tokio::join!(s.proxy.call(request), async {
+        tokio::time::timeout(Duration::from_secs(10), listener.accept())
+            .await
+            .is_ok_and(|accepted| accepted.is_ok())
+    });
+    assert!(reached, "{:?}", called.answer);
+
+    let route = s
+        .proxy
+        .open_route(requester(x100_core::run::RunPurpose::Work), &[], &[])
+        .await
+        .unwrap();
+    let tcp = tokio::net::TcpStream::connect(route.addr()).await.unwrap();
+    let (mut sender, conn) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(tcp))
+            .await
+            .unwrap();
+    tokio::spawn(conn);
+    let connect = http::Request::connect(format!("{own}:{port}"))
+        .header("proxy-authorization", proxy_auth(&route))
+        .body(empty())
+        .unwrap();
+    assert_eq!(sender.send_request(connect).await.unwrap().status(), 403);
+    assert_eq!(
+        s.report().await.outcome,
+        x100_vault::EgressOutcome::HostRefused
+    );
+}

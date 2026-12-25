@@ -3504,11 +3504,11 @@ backend maps endpoints into the sandbox: the daemon's tool address, and for each
 vault's proxy. Neither harness takes a Unix socket for either, so on both backends the helper that anchors the
 sandbox listens inside at each endpoint's own loopback address and carries every connection over its standard
 input and output to the daemon, which connects it on the host. A container runs with no network at all. A route
-carries the lease's token, relays the hosts a terminal program's login needs untouched, intercepts every other
-host, and refuses the host machine's loopback. (2026-11-18) A lease's addresses, its route and any its harness
-maps, such as Claude Code's hook server, stop listening inside when the lease ends, and a process's route when
-the process does: the host may give the same port to the next route, whose mapping must find it free inside. The
-tool address stays for the sandbox's life.
+carries the lease's token, relays the hosts a terminal program's login needs untouched, intercepts every other host,
+and refuses the host machine itself ("The machine's own addresses"). (2026-11-18) A lease's addresses, its route and
+any its harness maps, such as Claude Code's hook server, stop listening inside when the lease ends, and a process's
+route when the process does: the host may give the same port to the next route, whose mapping must find it free
+inside. The tool address stays for the sandbox's life.
 
 **decided (owner, 2026-11-14)** An agent can make a server it runs reachable by the builder on the builder's
 machine. The tunnel then carries connections the other way too, for declared ports only, and only on the host's
@@ -3695,6 +3695,47 @@ profile took about 16 ms in the first trial.
 - Denying every hidden path, after all of that.
 - Denying `file-write-unlink` on a writable folder that holds a read-only or hidden path, and on each folder between
   them, after the allows, so that it cannot be renamed or removed. See the write list below.
+
+**A refused path looks missing. built (2026-12-24, T-018)** Seatbelt answers "Operation not permitted" for a path
+that exists and is refused, and "No such file or directory" only for one that does not exist, so without more an agent
+could test which of the builder's paths exist. On Linux a path the sandbox is not shown does not exist inside it. So
+the profile's second line, right after `(deny default)` and before `system.sb`, is
+`(deny file-read* file-write* (with errno ENOENT))`, and the deny of a hidden folder (`Source::Nothing`) carries the
+same errno. Every file call the profile does not allow then fails as if the path were not there. A deny with no errno
+still says "Operation not permitted". That is kept where a path is shown and only writing is refused (read-only
+folders, Git's kept files), since the agent sees the path and "not permitted" is the true answer.
+- *What it does not change.* Reading, writing, making, moving and listing stay refused. An allowed path still works.
+  `sandbox_check_by_audit_token` still answers 1 for a refused path, so the marks (point 3) work as before.
+- *What still shows a path exists.* The kernel looks a name up before it asks the sandbox, and some calls fail on what
+  that lookup found. *Measured* on macOS 27.3: for a refused path that exists, `mkdir` and `open` with
+  `O_CREAT|O_EXCL` answer "File exists", opening a folder for writing answers "Is a directory", `rmdir` and `chdir` of a
+  file answer "Not a directory", `readlink` answers "Invalid argument", `link` answers "Operation not permitted", and
+  `chdir` into a refused folder succeeds. No rule can change these. A hidden folder is also listed by its shown parent,
+  as on Linux. So the line narrows the leak and does not close it: the common calls no longer tell a refused path from
+  a missing one, and the calls above still do.
+- *What to suspect in a strange fault.* A program that gets "no such file" for a file it was meant to have may go on
+  without it: it may use its defaults, make a new file elsewhere, or report a missing file when the cause is a
+  missing allow rule. Whoever looks into a strange fault under Seatbelt should read "No such file or directory" as
+  possibly "refused", and check the path against the profile in the sandbox's `seatbelt/profile.sb`. *Measured*: Cargo
+  goes on without its package cache lock when opening `$CARGO_HOME/.package-cache` is not permitted, and stops with
+  "failed to acquire package cache lock" when it is not there. The sandbox shows `~/.cargo/bin`, `registry` and `git`
+  and not `~/.cargo` itself, so with this line alone every Cargo build in a Seatbelt sandbox failed that way.
+- *Cargo's locks.* **Decided by the builder, 2026-12-24.** After the rules for what is shown, a deny with no errno
+  refuses `.package-cache`, `.package-cache-mutate` and `.global-cache` (`LOCKS_CARGO_GOES_ON_WITHOUT` in
+  `x100-sandbox`'s `toolchain`) in the cargo home: the folder above a `.cargo/registry` the sandbox shows, among the
+  daemon's toolchain or the project's shown paths. `CARGO_HOME` is taken from the same folder. Cargo opens these, is refused, and goes on without them. That shows only that these three
+  files exist. If another program takes "missing" worse than "refused", it is decided case by case, not by widening
+  this list.
+- *Tests.* `a_refused_path_looks_like_one_that_does_not_exist` in `tests/seatbelt_escapes.rs` compares, word for word,
+  the answers to reading, `stat` and writing for a missing path with those for an existing file outside every shown
+  path, a file in a hidden folder and a missing name in one, and the answers to listing, `stat` and writing a new file
+  inside for an existing folder outside and the hidden folder itself. It fails with the line removed, and with the
+  hidden folder's errno removed. `cargo_builds_offline_with_its_locks_refused` builds a project with a cached
+  dependency offline in a Seatbelt sandbox with the builder's toolchain shown, and fails with the locks' deny removed.
+  It also fails on a dot-file in the cargo home that is neither one of the three locks nor one of cargo's install
+  records, so a lock a later cargo adds shows up there.
+  `cargos_locks_are_refused_plainly_wherever_its_registry_is_shown_from` checks the deny for both ways of showing it. In `x100d`, `daemon_socket` expects "No such file or directory" where Seatbelt refuses
+  to list the builder's `.cargo`.
 
 A path shown from another place (`Source::Host`) is refused with an error that says Seatbelt cannot move a path, and so
 are the network and the host's addresses until step 2. So the orchestration folder, skill assets and a login file,
@@ -4126,8 +4167,9 @@ lead to the crash reporter, in the same place. So a crash inside leaves no repor
 - *Another process's task.* `task_for_pid`, `task_name_for_pid` and `ptrace` on a process outside are refused.
 - *Priority.* `(allow system-sched (target self))` lets a program lower its own priority and put itself in the
   background, so `nice` and `taskpolicy -b` work and the cargo shim can run builds. *Measured:* without it both failed
-  with `setpriority(): Operation not permitted`, and `taskpolicy` exited 70. Raising the priority again is refused by
-  the kernel, as outside. Still refused: a command's own child by its number, a process outside, its process group,
+  with `setpriority(): Operation not permitted`, and `taskpolicy` exited 70. Raising `nice` again is refused by
+  the kernel, as outside. The background is not one way: a program can take itself out of it again, which harms
+  nothing outside, and the shim's `nice -n 19` still holds then. Still refused: a command's own child by its number, a process outside, its process group,
   and all of the user's processes. *Measured:* a bare `(allow system-sched)` let a command lower a process outside.
 - *Setuid programs* such as `crontab`, `at`, `su`, `sudo` and `ps` do not start.
 
@@ -4202,6 +4244,9 @@ inherited. Every other name goes to the system's calls unchanged. The crate's `b
 - `Seatbelt::browsers` names the installed browsers. The sandbox then writes the library into a folder of its own and
   makes a second folder (`Sandbox::browsers`), for `PLAYWRIGHT_BROWSERS_PATH`, in which the browser's program is a
   stand-in. The agent may read both and write neither.
+- The daemon sets `Seatbelt::browsers` to the builder's Playwright cache, and an agent's toolchain points
+  `PLAYWRIGHT_BROWSERS_PATH` at `Sandbox::browsers` when the sandbox has one. Until the browsers are installed, a
+  sandbox is made without that folder.
 - The stand-in is a script that sets `DYLD_INSERT_LIBRARIES` to the library and execs the real headless browser. It adds
   `--no-sandbox` when that is missing, since Chromium cannot make a sandbox inside another. The browser's helpers
   inherit the setting.
@@ -4285,6 +4330,9 @@ the daemon made for it (point 5). It also lets a command change the modes of a t
 Without that Claude Code draws its screen and can't take a key at a time, so its connection never starts. The rule names
 every terminal, since the one of a connection isn't known when its sandbox is made. It helps only with a terminal that
 is open already: opening another one is refused, for reading and for writing, and a test holds that.
+A command can't type into its own terminal either (`TIOCSTI`), as one that Claude Code runs might to answer a question
+on Claude's screen. *Measured:* macOS allows it outside a sandbox, and asks the profile for `hid-control`, which is
+not allowed and must stay so. A test holds this too.
 `x100d --test claude_token` runs Claude Code in it through a real daemon.
 
 ### What a sandbox shows of a login
@@ -4693,7 +4741,7 @@ where there is one, else from `x100d-sandbox memory`, which prints the total and
 `x100_sandbox::memory::memory` reads them, the same function the daemon's room uses. Then it runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
 on macOS; without them it runs cargo as it is. In a Seatbelt sandbox the profile allows
 `(allow system-sched (target self))`, so a program may lower its own priority and `nice` and `taskpolicy -b` run
-cargo. Raising it again, its child by pid, an outside process, a process group and the user's processes stay
+cargo. Raising `nice` again, its child by pid, an outside process, a process group and the user's processes stay
 refused ([Seatbelt on macOS](#seatbelt-on-macos), point 5). While every slot is held it says so
 and tries again every two seconds. The held slot goes down as `X100_BUILD_SLOT`, so a cargo started under it
 takes no second one. Anything else goes straight through, and so does `cargo run`, which would hold a slot as
@@ -5218,6 +5266,15 @@ a link to something in an integration. Connections and links are events and fiel
   project attaches and before merges into `main`, and automatically pushes `main` after a merge lands. The OAuth
   device flow is built behind `X100_GITHUB_CLIENT_ID` and is not usable until an OAuth app is registered. A deploy
   through it is not built.
+- **The machine's own addresses.** The proxy connects no lease's route to the machine it runs on: loopback, the
+  unspecified address, link-local and multicast ones, and every address of its own network cards, which it knows by
+  whether a socket can be bound there. (2026-12-25) It decides by the address and not by its spelling, so `127.1`,
+  `2130706433`, `0x7f.1` and an IPv4 address inside an IPv6 one are refused too, and so is any name whose last part is a
+  number. A name is looked up once: if any address it leads to is this machine's, the connection is refused, and
+  otherwise the proxy connects to the addresses it just checked. A host that a test maps to an address is exempt. On a
+  Linux host with `net.ipv4.ip_nonlocal_bind` set, every address can be bound, so the proxy refuses them all. The
+  daemon's own `Proxy::call` goes only to hosts that the builder or x100 chose, so it is refused loopback alone, and
+  a Homebox on this machine still answers under its own name.
 - **Loopback.** The proxy refuses loopback for connections. `Proxy::open_loopback` adds a port to a set that only
   the daemon's own `Proxy::call` reads, for plain HTTP to a literal loopback address. A lease's route never
   reads it.

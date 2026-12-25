@@ -8,10 +8,26 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Installing the same build again no longer restarts the daemon on macOS (2026-12-25, #146).** The daemon keeps its
   own program file open from the start and compares a new file with that, on Linux too, where it read `/proc/self/exe`.
   On macOS a file changed in place counts as replaced. Checked by `x100d/tests/upgrade.rs` and the hub's unit tests.
-- **Where agents in Seatbelt stand (2026-12-24, #57).** All of `x100d` with `X100_SANDBOX=seatbelt` on macOS 27.3: 282
-  of 294 pass, where it was 55 of 253 that morning. The 12 that are left: three about granted folders, one about the
-  shared browser, `start_preview`, whose command has a port of its own, `accounts`, which wants a login file that macOS
-  doesn't show, four that ask for something only Linux has, a `/tmp` that is a link, and #146.
+- **Where agents in Seatbelt stand (2026-12-24, #57).** All of `x100d` with `X100_SANDBOX=seatbelt` on macOS 27.3: 293
+  of 294 pass, where it was 55 of 253 that morning. The one left is #146. Seatbelt is still not the default, and a
+  security review of it as the daemon uses it is under way. A check that is given the network can't run in it (#174).
+- **What a Seatbelt sandbox doesn't show looks missing (2026-12-24, #57).** A refused path said "Operation not
+  permitted", so an agent could tell which files exist on the host. It now says "No such file or directory", as on
+  Linux, for hidden folders too. Where a path is shown and only writing is refused, the answer stays "not permitted".
+  Cargo's three lock files are refused plainly, since cargo goes on without a lock it may not open and stops at one that
+  is missing. Checked by `x100-sandbox/tests/seatbelt_escapes.rs`, also with a real build in a sandbox.
+- **Agents in Seatbelt use the shared browsers (2026-12-24, #57).** The daemon gives the backend the builder's
+  Playwright folder, and `PLAYWRIGHT_BROWSERS_PATH` points at the sandbox's own copy of its layout. A sandbox made before
+  the browsers are installed is made without them. Checked by `x100d/tests/toolchain.rs` and
+  `x100-sandbox/tests/seatbelt_browser.rs`. A folder granted to a project already worked, and taking it back ends the
+  open sandbox with its processes, as on Linux.
+- **`/private/tmp` can't be the build slots' folder on macOS (2026-12-24, #57).** `/tmp` was refused as a link and
+  `/private/tmp`, the same folder, was taken, though it is as broad. Checked by `x100d/tests/build_slots.rs`.
+- **The vault's proxy refuses its own machine however it is written (2026-12-25).** It refused `127.0.0.1` and
+  `localhost`, but let through other spellings of the same address, names that lead to it, and the addresses of the
+  machine's network cards, so an agent's sandbox could reach servers that listen on the host. It now decides by the
+  address it is about to connect to. The daemon's own calls, as to a Homebox on this machine, go on as before. Checked
+  by `x100-vault/src/proxy/own_machine.rs`, `x100-vault/tests/proxy.rs` and `daemon_call.rs`.
 - **Claude Code runs in the macOS sandbox through a real daemon (2026-12-24, #57).** It could not set its terminal's
   modes, so its connection never started. The profile now allows that for a terminal that is open already, and opening
   another one stays refused. Checked by `x100d/tests/claude_token.rs` with `X100_SANDBOX=seatbelt`, where it runs on a
@@ -35,7 +51,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   only some of them, as bubblewrap does. Cargo itself reads its registry there: a build of a project that depends on a
   cached crate worked in a Seatbelt sandbox, checked by hand. No rule was added and `~/.cargo` is not shown. The
   daemon_socket test now expects the listing of `~/.cargo` and of the preview's slots folder to name the files on Linux
-  and to be refused with "Operation not permitted" on macOS, and the check's and the agent's listing of the builds folder
+  and to be refused on macOS, and the check's and the agent's listing of the builds folder
   to be `bin slot0 slot1` there, which is shown whole. The test's probe skips `/System`, which its `find /` did not finish
   walking in Seatbelt (over 10 minutes). With `X100_SANDBOX=seatbelt` and the priority rule from main the test passes on
   macOS, and it reaches every assertion: the probes of the check, the agent and the preview, the preview's build running

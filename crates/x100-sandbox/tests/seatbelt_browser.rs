@@ -309,3 +309,21 @@ async fn a_second_sandboxs_browser_cannot_meet_the_first_ones_rendezvous_port() 
     first.destroy().await.unwrap();
     second.destroy().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sandbox_is_made_before_its_browsers_are_installed() {
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let backend = Seatbelt {
+        browsers: Some(base.path().join("ms-playwright")),
+        ..seatbelt()
+    };
+    let sandbox = backend
+        .create(spec("uninstalled", base.path(), &work))
+        .await
+        .unwrap();
+    assert_eq!(sandbox.browsers(), None);
+    let out = run(&sandbox, "echo made").await;
+    assert_eq!(stdout(&out).trim(), "made", "{}", text(&out));
+    sandbox.destroy().await.unwrap();
+}
