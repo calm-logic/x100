@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A lead no longer waits a day for an agent with no task (2026-12-25, issue 140).** An agent whose task was cancelled
+  could not be reused, did what its lead then asked in a message, and went idle without the lead hearing of it. It can
+  be reused once it is idle, its last text reaches the lead as its reply, and a lead that waits while only planned work
+  is left under it is told after 10 minutes. Checked by `x100-orch/tests/idle_child.rs`.
 - **A command gets only the projects it is about (2026-12-25, issue 148).** Every new client was sent the full state of
   every project, and a busy daemon stopped answering in time. A command of `x100` and a tool of `x100-mcp` now start
   with the daemon's state alone and hold the one project they are about. On a copy of 20 real projects, listing them

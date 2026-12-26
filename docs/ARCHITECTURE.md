@@ -580,6 +580,11 @@ piece of stuck work under it, urgent before normal before later, then the oldest
   completed one only when nothing under it is queued, in progress or in review. Told to the delegator.
 - `StuckWork::Open { tasks, since }`: tasks Open, with nobody assigned, for `OPEN_TOO_LONG` (1 day, **proposed
   by the builder, 2026-12-01**), all of them in one batched triage nudge. Told to the project lead.
+  An agent that waits while every unfinished task under its own is Open is told of those after `WAITS_ON_NOBODY`
+  (10 minutes, **proposed, 2026-12-25**, issue 140), counted from its `wait` or the last word on one of those tasks:
+  nobody is at work who could end its wait. It is not told while an agent under it works or waits for room, a process
+  or background work of its own runs, a job it scheduled is still to fire, the builder has a question or a held action
+  of its to answer, or one of those tasks is the builder's.
 - `StuckWork::Gone { task, agent, retired, since }`: a task whose assignee is retired or stopped by the builder.
   Its status does not change. Told to the task's reviewer at once, who reassigns it or cancels it.
 - `StuckWork::Room { agent, held, since }`: an agent waiting for room for `stuck_connection_after` (default 1h)
@@ -1495,8 +1500,9 @@ by the owner, 2026-12-08), except where a point says proposed. Built in K5b2.** 
   `continues: Some(<run>)` and `Assignment.reuse` naming it. `ProjectState::reuse_refused` decides, and is the
   one rule `delegate`, `schedule`, a fired job and `runs.list` use: the run is a Work run (a Review run is never
   reused), its parent is a run of the caller's agent (so a delegator that was itself reused keeps its children),
-  its agent is not retired, and its agent works one assignment at a time: it has no run open at all, no task open
-  or waiting for it, no connection working and no open child run.
+  its agent is not retired, and its agent works one assignment at a time: it has no run open on a task, no task open
+  or waiting for it, no connection working and no open child run. A run on no task does not count: one opens when an
+  agent whose task was cancelled is told so, and it never closes while the agent lives.
   Otherwise the call is refused `busy`, with the reason and that a fresh delegation works; nothing is queued.
 - **Resume.** The reused run's first lease resumes the earlier provider session when x100 still holds it and the
   router's choice keeps its harness, model and machine; the router prefers that choice for a reuse
@@ -1542,6 +1548,11 @@ built this way until the owner decides:
 
 Any agent can `message` the agent of its parent run, or any agent whose run is under its own in the run
 lineage, so the project lead can reach every agent; a message hands over no task.
+
+**proposed (2026-12-25, issue 140)** An agent answers a message from above. When it goes idle and has neither messaged
+the sender nor reported since the sender's last message, x100 sends the sender the last text the agent wrote, as a
+reply from it (`turns::answered_from_above`), or says that it wrote nothing. The sender may be waiting for just that,
+and an agent with no task has nothing to report on. A message that says it needs no reply gets none.
 
 **decided (owner, 2026-12-14)** Agents are not told about turns: "turns are not necessary for agents to know
 about". Their guide, start packs, inbox items, tool descriptions, answers and refusals, and the skills x100 ships
