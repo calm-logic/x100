@@ -225,6 +225,7 @@ pub fn is_alive(pid: &str) -> bool {
 }
 
 pub const LEAVES_A_CHILD: &str = "sleep 300 & echo $! >child; echo $$ >own; echo ready;";
+pub const REMOVES_THE_RECORDS: &str = "until rm -rf .x100-remote; do :; done;";
 
 pub fn kill(pid: &str) {
     let killed = std::process::Command::new("kill")
@@ -253,10 +254,12 @@ pub fn marked_in(processes: &str, operation: &OperationId) -> Vec<String> {
 
 pub async fn x100s_own(look: impl Fn() -> Vec<String>) -> Vec<String> {
     let mut mine = look();
-    for _ in 0..5 {
+    let mut looks = 1;
+    while looks <= 5 || (mine.len() > 6 && looks <= 40) {
         tokio::time::sleep(Duration::from_millis(250)).await;
         let still = look();
         mine.retain(|pid| still.contains(pid));
+        looks += 1;
     }
     assert_eq!(mine.len(), 6, "{mine:?}");
     mine
