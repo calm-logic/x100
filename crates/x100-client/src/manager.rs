@@ -1,19 +1,20 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::sync::{mpsc, oneshot};
+use x100_core::id::ProjectId;
 use x100_core::thread::ThreadItem;
 use x100_proto::{
-    BUILD, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Id, Message, Method, Mismatch,
-    Notice, PROTOCOL_VERSION, Request, Response, Subscribe, SubscribeTerminal, SubscribeThread,
-    Subscribed, SubscriptionId,
+    BUILD, Call, ClosedBecause, Cursor, ErrorCode, EventNotice, Hello, Id, Message, Method,
+    Mismatch, Notice, PROTOCOL_VERSION, Request, Response, Subscribe, SubscribeTerminal,
+    SubscribeThread, Subscribed, SubscriptionId,
 };
 
 use crate::transport::{Connection, Reader};
-use crate::{Awaiting, Change, ClientError, Cmd, Options, Shared, Target};
+use crate::{Awaiting, Change, ClientError, Cmd, Held, Options, Shared, Target};
 
 type Reply = oneshot::Sender<Result<Value, ClientError>>;
 
@@ -25,6 +26,7 @@ struct Manager {
     next_follower: u64,
     replaced: bool,
     rechecks: Vec<oneshot::Sender<()>>,
+    only: Option<BTreeSet<ProjectId>>,
 }
 
 struct Conn {
@@ -57,6 +59,7 @@ pub(crate) async fn run(
     ready: oneshot::Sender<Result<(), ClientError>>,
 ) {
     let mut m = Manager {
+        only: options.on_demand.then(BTreeSet::new),
         options,
         shared,
         cmds,
@@ -188,6 +191,9 @@ impl Manager {
             Cmd::Request(_, reply) => {
                 let _ = reply.send(Err(ClientError::Disconnected));
             }
+            Cmd::Hold { reply, .. } => {
+                let _ = reply.send(Err(ClientError::Disconnected));
+            }
             Cmd::Follow { target, reply } => {
                 let id = self.add_follower(target);
                 let _ = reply.send(Ok(id));
@@ -312,6 +318,14 @@ impl Manager {
                             Err(e) => Err(e),
                         });
                     }
+                    Some(Cmd::Hold { held, reply }) => {
+                        let done = self.hold(&mut conn, held).await;
+                        let failed = done.is_err();
+                        let _ = reply.send(done);
+                        if failed {
+                            return conn.lose();
+                        }
+                    }
                     Some(cmd) => self.on_command(&mut conn, cmd),
                 },
                 () = std::future::ready(()), if conn.lagged || !conn.lagged_follows.is_empty() => {},
@@ -370,15 +384,45 @@ impl Manager {
     async fn subscribe_events(&mut self, conn: &mut Conn) -> Result<(), ClientError> {
         let have = self.shared.have_snapshot.load(Ordering::SeqCst);
         let resume = have.then(|| self.shared.state.read().expect("state lock").cursor());
-        let answer = match self.rpc(conn, Subscribe { resume }).await {
+        match self.subscribe_after(conn, resume).await {
             Err(ClientError::Rpc(e)) if have && e.code == ErrorCode::Rejected => {
-                self.rpc(conn, Subscribe { resume: None }).await?
+                self.subscribe_after(conn, None).await
             }
-            other => other?,
-        };
+            other => other,
+        }
+    }
+
+    async fn hold(&mut self, conn: &mut Conn, held: Held) -> Result<(), ClientError> {
+        match (held, &mut self.only) {
+            (_, None) => return Ok(()),
+            (Held::Everything, only) => *only = None,
+            (Held::Project(id), Some(only)) => {
+                if !only.insert(id) {
+                    return Ok(());
+                }
+            }
+        }
+        if let Some(subscription) = conn.events.take() {
+            let (tx, _) = oneshot::channel();
+            conn.send(x100_proto::Unsubscribe { subscription }.into(), tx);
+        }
+        match self.only {
+            None => self.subscribe_after(conn, None).await,
+            Some(_) => self.subscribe_events(conn).await,
+        }
+    }
+
+    async fn subscribe_after(
+        &mut self,
+        conn: &mut Conn,
+        resume: Option<Cursor>,
+    ) -> Result<(), ClientError> {
+        let only = self.only.clone();
+        let answer = self.rpc(conn, Subscribe { resume, only }).await?;
         let Subscribed {
             subscription,
             snapshot,
+            added,
         } = answer;
         conn.events = Some(subscription);
         if let Some(snapshot) = snapshot {
@@ -388,6 +432,12 @@ impl Manager {
                 .awaiting
                 .store(Awaiting::code(None), Ordering::SeqCst);
             *self.shared.last_error.lock().expect("last error lock") = None;
+            self.announce(Change::Reset);
+        }
+        if !added.is_empty() {
+            let mut state = self.shared.state.write().expect("state lock");
+            state.projects.extend(added);
+            drop(state);
             self.announce(Change::Reset);
         }
         Ok(())
@@ -508,7 +558,7 @@ impl Manager {
     fn on_command(&mut self, conn: &mut Conn, cmd: Cmd) {
         match cmd {
             Cmd::Request(call, reply) => conn.send(*call, reply),
-            Cmd::Follow { .. } => unreachable!("the session loop follows"),
+            Cmd::Follow { .. } | Cmd::Hold { .. } => unreachable!("the session loop follows"),
             Cmd::Recheck(done) => {
                 let _ = done.send(());
             }

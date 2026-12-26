@@ -6,7 +6,7 @@ use x100_core::event::Seq;
 use x100_core::fold::{ChatItem, ProjectState};
 use x100_core::message::Route;
 
-use super::{failed, log_prefix, log_range, project};
+use super::{failed, log_prefix, log_range};
 use crate::tools::Args;
 use crate::view;
 
@@ -26,7 +26,7 @@ fn waiting_keys(p: &ProjectState) -> BTreeSet<x100_core::fold::Key> {
 }
 
 pub(super) async fn wait(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     let secs = a.number("timeout_secs").unwrap_or(60).min(600);
     let until = a.text("until").unwrap_or("event");
     let invocation = c.state();

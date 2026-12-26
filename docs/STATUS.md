@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A command gets only the projects it is about (2026-12-25, issue 148).** Every new client was sent the full state of
+  every project, and a busy daemon stopped answering in time. A command of `x100` and a tool of `x100-mcp` now start
+  with the daemon's state alone and hold the one project they are about. On a copy of 20 real projects, listing them
+  went from 25.8 MB to 72 KB, and from 4.5 s or more of a development build's daemon CPU to 0.03 s or less. Checked by
+  `x100d/tests/protocol.rs`. Not done: work shared between a client that gave up and its retry.
 - **A private address waits for the builder the first time (2026-12-25).** An agent's request to a router, a file
   server, a container or a company's own server was ruled by its name alone, so a read could go through unasked. The
   gate now holds it, and an approval is remembered for that host at that address in the project. Checked by

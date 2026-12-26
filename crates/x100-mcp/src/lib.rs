@@ -53,7 +53,7 @@ impl Server {
         if let Some(c) = held.as_ref() {
             return Ok(c.clone());
         }
-        match Client::connect(self.daemon.options.clone()).await {
+        match Client::connect(self.daemon.options.clone().on_demand()).await {
             Ok(c) => {
                 *held = Some(c.clone());
                 Ok(c)
@@ -124,7 +124,10 @@ impl ServerHandler for Server {
         if let Some(why) = stale() {
             return Ok(result(why, true));
         }
-        let answer = calls::call(&client, &self.daemon.confirms, spec.tool, &args).await;
+        let answer = match calls::hold_what_it_reads(&client, spec, args).await {
+            Ok(args) => calls::call(&client, &self.daemon.confirms, spec.tool, &args).await,
+            Err(e) => Err(e.to_string()),
+        };
         if let Some(why) = stale() {
             return Ok(result(
                 match answer {
