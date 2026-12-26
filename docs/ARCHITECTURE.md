@@ -5525,7 +5525,9 @@ group, so a script cut short by a lost link runs nothing. The rest of standard i
 - `~/.x100-remote/<operation id>` on the machine is made with a plain `mkdir`, which fails when it is there, so an
   operation never starts twice: the second call gives `AlreadyStarted`, which does not say that nothing ran. A record
   that was removed while its command runs does not open the way: the process table is asked for the operation's holder
-  before a start. If that table cannot be read, nothing is started and the answer is `Unchecked`, which says that an
+  before a start. Before x100 ends a run it writes `ending` in the record, making the record again if it was removed, and
+  a start looks for that after the table, so one that looks just as the holder goes does not run the command again
+  (2026-12-25). If that table cannot be read, nothing is started and the answer is `Unchecked`, which says that an
   earlier start may still run. The record holds how the run ended and a stop asked for from another connection. Records
   older than a week, counted in minutes because macOS rounds days up, are removed by `clean`, except of a run that goes
   on.

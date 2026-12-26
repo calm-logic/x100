@@ -5,6 +5,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A command on another machine can't run twice when a second start meets its end (2026-12-25).** If a command had
+  removed x100's records on that machine, and x100 started it again just as the first run ended, it could run again. A
+  run now leaves a mark before it is ended, and a start looks for it. Checked by `x100-remote/tests/endings.rs`.
 - **The benchmark's browser tests run alone in CI (2026-12-25, issue 137).** They failed now and then on pages that
   lost a request. Chrome can lose one, even to loopback, when a network interface comes or goes, as the Docker tests
   beside them make happen: 5 of 15 trial runs lost one with interfaces changing, none of 14 without. A failed scenario
