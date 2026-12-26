@@ -30,7 +30,10 @@ pub enum Stop {
 
 impl From<ClientError> for Stop {
     fn from(e: ClientError) -> Stop {
-        Stop::Failed(e.to_string())
+        match e {
+            ClientError::Timeout => Stop::Timeout,
+            e => Stop::Failed(e.to_string()),
+        }
     }
 }
 
