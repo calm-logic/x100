@@ -41,7 +41,7 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "MAIL" }
 repeat = true
 steps = [
-  { run = "curl -s -o /dev/null -w '%{http_code}\n' -X POST http://mail.x100.test:{{input:Port}}/send >> mail.txt" },
+  { run = "curl -s -o /dev/null -w '%{http_code}\n' -X POST http://mail.x100.test:{{input:Port}}/send/{{input:Letter}} >> mail.txt" },
 ]
 
 [[turn]]
@@ -139,13 +139,22 @@ fn known(r: &Rig, p: &Project, host: &str) -> HashSet<ActionId> {
     egress_to(&s, host).map(|a| a.action.id).collect()
 }
 
-async fn act(r: &Rig, p: &Project, body: &str, host: &str, n: usize) -> Vec<ActionRecord> {
-    let before = known(r, p, host);
-    let message = format!("{body}\nPort: {}", r.port);
+fn classified(r: &Rig) -> usize {
+    let received = r.standin.received();
+    received.iter().filter(|q| !q.is_turn_route()).count()
+}
+
+async fn say(r: &Rig, p: &Project, body: &str, letter: usize) {
+    let message = format!("{body}\nPort: {}\nLetter: {letter}", r.port);
     r.client
         .send_chat(p.id, &message, vec![], None)
         .await
         .unwrap();
+}
+
+async fn act(r: &Rig, p: &Project, body: &str, host: &str, n: usize) -> Vec<ActionRecord> {
+    let before = known(r, p, host);
+    say(r, p, body, before.len()).await;
     let id = p.id;
     let host = host.to_owned();
     r.client
@@ -287,6 +296,29 @@ async fn a_stricter_setting_while_classifying_holds_the_outgoing_request() {
     assert_eq!(record.classification.unwrap().risk, Risk::Medium);
     assert_eq!(record.state, ActionState::Held);
     assert_eq!(r.seen.lock().unwrap().get(MAIL_HOST), None);
+
+    let asked = classified(&r);
+    r.standin.say(Says::Labels {
+        kind: "none_of_these",
+        risk: "medium",
+        confidence: 0.99,
+    });
+    say(&r, &p, "MAIL", 0).await;
+    assert_eq!(lines(&p.work, "mail.txt", 2).await, ["403", "403"]);
+    assert_eq!(classified(&r), asked, "a held request is not judged again");
+    let s = r.client.project(p.id).unwrap();
+    assert_eq!(egress_to(&s, MAIL_HOST).count(), 1, "nor held again");
+
+    r.client
+        .request(ChangeProjectSetting {
+            project: p.id,
+            change: SettingChange::AskMeAbout(AskMeAbout::HighRiskOnly),
+        })
+        .await
+        .unwrap();
+    say(&r, &p, "MAIL", 0).await;
+    assert_eq!(lines(&p.work, "mail.txt", 3).await[2], "200");
+    assert_eq!(classified(&r), asked + 1, "the level no longer holds it");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -442,13 +474,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         risk: "low",
         confidence: 0.95,
     });
-    let classified = |r: &Rig| {
-        r.standin
-            .received()
-            .iter()
-            .filter(|q| !q.is_turn_route())
-            .count()
-    };
     let asked = classified(&r);
     let both = act(&r, &p, "TWICE", MAIL_HOST, 2).await;
     assert_eq!(classified(&r), asked + 1, "asked once");

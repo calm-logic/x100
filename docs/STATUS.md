@@ -9,6 +9,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   could not be reused, did what its lead then asked in a message, and went idle without the lead hearing of it. It can
   be reused once it is idle, its last text reaches the lead as its reply, and a lead that waits while only planned work
   is left under it is told after 10 minutes. Checked by `x100-orch/tests/idle_child.rs`.
+- **A held request tried again adds no card (2026-12-25, issue 186).** Each retry of a request that waited for the
+  builder added another card. The retry now gets the held one's answer, and the decision model is not asked again. The
+  Log no longer says "Sent" for a request x100 kept back. Checked by `x100d/tests/gate.rs` and `decision.rs`. Two copies
+  sent at the same moment can still add two cards when a decision model judges them.
 - **A command gets only the projects it is about (2026-12-25, issue 148).** Every new client was sent the full state of
   every project, and a busy daemon stopped answering in time. A command of `x100` and a tool of `x100-mcp` now start
   with the daemon's state alone and hold the one project they are about. On a copy of 20 real projects, listing them

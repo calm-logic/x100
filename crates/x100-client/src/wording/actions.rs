@@ -282,6 +282,7 @@ pub(super) fn action_event(n: &Names, action: ActionId, event: &ActionEvent) -> 
         A::Denied => format!("The builder denied: {what}"),
         A::CarriedOut => format!("Carried out: {what}"),
         A::Failed { error } => format!("Failed: {what}. {}", snippet(error)),
+        A::NotSent { why } => format!("Not sent: {what}, as {}.", snippet(why)),
         A::Refused { error } => format!("Refused: {what}. {}", snippet(error)),
     }
 }
@@ -301,13 +302,12 @@ pub(super) fn remote_end(result: &RemoteResult) -> String {
 }
 
 pub(super) fn routine_egress(r: &RoutineEgress) -> String {
-    let sent = format!(
-        "Sent {}, let through at low risk by rule",
-        egress_phrase(&r.method, &r.host, &r.path)
-    );
+    let what = egress_phrase(&r.method, &r.host, &r.path);
+    let sent = format!("Sent {what}, let through at low risk by rule");
     match &r.ended {
         Ended::CarriedOut => format!("{sent}. {}", r.why),
         Ended::Failed { error } => format!("{sent}, and it failed: {}. {}", snippet(error), r.why),
+        Ended::NotSent { why } => format!("Not sent: {what}, as {}.", snippet(why)),
     }
 }
 

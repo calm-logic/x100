@@ -6,7 +6,7 @@
 # thread item, a terminal chunk or the daemon's log. It plays each scenario below through
 # a real daemon on the fake harness, as x100d's tests do, keeps the daemon's databases, and
 # writes one fixture per scenario to crates/x100-store/tests/stored_logs/NAME/, with the paths
-# of this machine replaced by neutral ones. Commit the new directory with the change.
+# and the network address of this machine replaced by neutral ones. Commit the new directory with the change.
 #
 # Usage: scripts/save-stored-log.sh [NAME]
 #   NAME  the fixture directory, by default the short hash of HEAD.
@@ -29,6 +29,8 @@ out=$root/crates/x100-store/tests/stored_logs/$name
 scenarios="
 fernleaf       fernleaf      fernleaf_runs_through_the_daemon
 held           gate          a_held_action_survives_a_restart_and_can_be_decided
+private        gate          approving_a_request_to_a_name_does_not_approve_the_private_address_it_leads_to
+not_sent       gate          a_private_address_tried_again_waits_once_and_the_log_says_nothing_was_sent
 terminal       threads       what_a_terminal_connection_showed_only_on_its_screen_is_not_in_the_thread_but_is_in_its_terminal
 needs          waiting       each_need_is_one_card_in_its_projects_lead_thread_and_settles_in_place
 harness        needs_leases  a_harness_card_stays_open_across_a_restart_and_settles_once

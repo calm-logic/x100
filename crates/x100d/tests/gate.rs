@@ -13,7 +13,7 @@ use x100_client::{Client, ClientError};
 use x100_core::action::{
     ActionKind, ActionState, AskMeAbout, ClassifiedBy, Decision, Request, Risk,
 };
-use x100_core::event::ProjectEvent;
+use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{ActionRecord, ProjectState};
 use x100_core::id::{ActionId, AgentId, ProjectId};
 use x100_core::project::SettingChange;
@@ -344,7 +344,7 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
         recorded(&events, fetched.action.id),
         ["routine, carried out"]
     );
-    assert_eq!(recorded(&events, loopback.action.id), ["routine, failed"]);
+    assert_eq!(recorded(&events, loopback.action.id), ["routine, not sent"]);
 
     let closed = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -726,11 +726,27 @@ async fn approving_a_request_to_a_name_does_not_approve_the_private_address_it_l
             "{n}: {held:?}"
         );
         settled(&client, &p).await;
+        if n == 2 {
+            say(&client, &p, &format!("STORE\nPort: {port}")).await;
+            assert_eq!(lines(&p.work, "store.txt", 3).await[2], "403");
+            settled(&client, &p).await;
+            let s = state(&client, &p).await;
+            let asked = egress_to(&s, NAS_HOST).count();
+            assert_eq!(asked, 2, "the retry waits with the address it leads to");
+            let events = log(&client, p.id).await;
+            let by_name = egress_to(&s, NAS_HOST)
+                .find(|a| a.state == ActionState::Failed)
+                .expect("the approved request to the name ended");
+            assert_eq!(
+                recorded(&events, by_name.action.id),
+                ["proposed", "classified", "held", "approved", "not sent"]
+            );
+        }
         decide(&client, &p, held.action.id, Decision::Approved).await;
         settled(&client, &p).await;
     }
     say(&client, &p, &format!("STORE\nPort: {port}")).await;
-    assert_eq!(lines(&p.work, "store.txt", 3).await[2], "200");
+    assert_eq!(lines(&p.work, "store.txt", 4).await[3], "200");
     assert_eq!(sent(&seen, NAS_HOST), 1);
     daemon.terminate();
 }
@@ -785,6 +801,109 @@ async fn a_private_address_waits_once_and_is_remembered_for_the_project() {
     daemon.terminate();
 }
 
+fn held_to(s: &ProjectState, host: &str) -> Vec<ActionId> {
+    egress_to(s, host)
+        .filter(|a| a.state == ActionState::Held)
+        .map(|a| a.action.id)
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_request_tried_three_times_is_one_action_whose_approval_lets_the_next_try_through() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let env = Env::new();
+    let (port, seen) = server().await;
+    let mut daemon = spawn(&env);
+    let client = env.client().await;
+    let p = project(&client, &env, "again", AskMeAbout::HighRiskOnly).await;
+    for n in 1..4 {
+        say(&client, &p, &format!("DEPLOY\nPort: {port}")).await;
+        assert_eq!(lines(&p.work, "deploy.txt", n).await[n - 1], "403");
+        settled(&client, &p).await;
+    }
+    let s = state(&client, &p).await;
+    assert_eq!(egress_to(&s, DEPLOY_HOST).count(), 1, "one action");
+    let held = held_to(&s, DEPLOY_HOST);
+    assert_eq!(held.len(), 1);
+    assert_eq!(sent(&seen, DEPLOY_HOST), 0, "nothing reached it");
+
+    decide(&client, &p, held[0], Decision::Approved).await;
+    let tries = lines(&p.work, "deploy.txt", 5).await;
+    assert_eq!(
+        tries[3..],
+        ["200", "403"],
+        "the approval is for one request"
+    );
+    settled(&client, &p).await;
+    assert_eq!(sent(&seen, DEPLOY_HOST), 1);
+    let s = state(&client, &p).await;
+    assert_eq!(s.action(held[0]).unwrap().state, ActionState::CarriedOut);
+    let next = held_to(&s, DEPLOY_HOST);
+    assert_eq!(next.len(), 1);
+    assert_ne!(next, held, "the one after it waits on its own");
+    daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_private_address_tried_again_waits_once_and_the_log_says_nothing_was_sent() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let Some(own) = own_private_address() else {
+        return;
+    };
+    let env = Env::new();
+    let (port, seen) = server_at(own).await;
+    let mut daemon = spawn_with(&env, own);
+    let client = env.client().await;
+    let p = project(&client, &env, "nas-again", AskMeAbout::HighRiskOnly).await;
+    let ask = format!("NAS\nPort: {port}");
+    for n in 1..4 {
+        say(&client, &p, &ask).await;
+        assert_eq!(lines(&p.work, "nas.txt", n).await[n - 1], "403");
+        settled(&client, &p).await;
+    }
+    let s = state(&client, &p).await;
+    let held = held_to(&s, NAS_HOST);
+    assert_eq!(held.len(), 1, "one request waits");
+    let names = x100_client::wording::Names {
+        project: &s,
+        daemon: &client.state().daemon,
+        files: &HashMap::new(),
+    };
+    let told: Vec<String> = envelopes(&client, p.id)
+        .await
+        .iter()
+        .filter(|e| matches!(&e.event, ProjectEvent::RoutineEgress(r) if r.host == NAS_HOST))
+        .map(|e| x100_client::wording::line(e, &names).text)
+        .collect();
+    let line = format!(
+        "Not sent: GET /status to {NAS_HOST}, as it leads to a private address, which is \
+         asked about on its own."
+    );
+    assert_eq!(told, [line.clone(), line.clone(), line]);
+
+    say(&client, &p, &format!("STORE\nPort: {port}")).await;
+    assert_eq!(lines(&p.work, "store.txt", 1).await, ["403"]);
+    settled(&client, &p).await;
+    let s = state(&client, &p).await;
+    assert_eq!(
+        held_to(&s, NAS_HOST).len(),
+        2,
+        "another request has its own"
+    );
+    assert_eq!(sent(&seen, NAS_HOST), 0, "nothing reached it");
+
+    decide(&client, &p, held[0], Decision::Approved).await;
+    settled(&client, &p).await;
+    say(&client, &p, &ask).await;
+    assert_eq!(lines(&p.work, "nas.txt", 4).await[3], "200");
+    assert_eq!(sent(&seen, NAS_HOST), 1);
+    daemon.terminate();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_action_survives_a_restart_and_can_be_decided() {
     if common::available::skip_without_sandbox() {
@@ -830,6 +949,11 @@ async fn a_held_action_survives_a_restart_and_can_be_decided() {
 }
 
 async fn log(client: &Client, project: ProjectId) -> Vec<ProjectEvent> {
+    let events = envelopes(client, project).await;
+    events.into_iter().map(|e| e.event).collect()
+}
+
+async fn envelopes(client: &Client, project: ProjectId) -> Vec<Envelope<ProjectEvent>> {
     let page = client
         .request(ReadLog {
             log: LogId::Project(project),
@@ -843,5 +967,5 @@ async fn log(client: &Client, project: ProjectId) -> Vec<ProjectEvent> {
     let LogPage::Project { events } = page else {
         panic!("a project's log")
     };
-    events.into_iter().map(|e| e.event).collect()
+    events
 }

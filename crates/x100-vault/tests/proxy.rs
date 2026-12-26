@@ -899,7 +899,7 @@ async fn a_name_that_leads_to_a_private_address_is_asked_about_before_anything_i
     let by_name = s.report().await;
     assert!(by_name.private.is_empty());
     assert!(
-        matches!(&by_name.outcome, EgressOutcome::Failed(why) if why.contains("private address")),
+        matches!(&by_name.outcome, EgressOutcome::NotSent(why) if why.contains("private address")),
         "{:?}",
         by_name.outcome
     );

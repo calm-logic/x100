@@ -1,6 +1,7 @@
 #[path = "../tests/stored_logs/fixture.rs"]
 mod fixture;
 
+use std::net::{IpAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 
 fn main() {
@@ -33,6 +34,7 @@ fn main() {
         })
         .collect();
     rename.extend(clipped);
+    rename.extend(own_address().map(|ip| (ip.to_string(), "10.0.0.2".into())));
     rename.sort_by_key(|(from, _)| std::cmp::Reverse(from.len()));
 
     fixture::dump(kept, to, &rename);
@@ -46,6 +48,12 @@ fn main() {
 }
 
 const MIN_CLIPPED: usize = 6;
+
+fn own_address() -> Option<IpAddr> {
+    let probe = UdpSocket::bind("0.0.0.0:0").ok()?;
+    probe.connect("192.0.2.1:9").ok()?;
+    Some(probe.local_addr().ok()?.ip())
+}
 
 fn text(p: &Path) -> String {
     p.to_string_lossy().into_owned()
