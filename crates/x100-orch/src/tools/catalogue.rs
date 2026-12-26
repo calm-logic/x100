@@ -485,7 +485,8 @@ impl Tool {
                 "Read a listed skill and its asset path, or a reference by name: x100:workflow for \
                  role instructions, x100:specs for project headings when enabled. Outside reviews, \
                  x100:models lists current allowed models, efforts and harness ids for delegation, \
-                 and x100:activity shows recent tasks, discussion and actions."
+                 and x100:activity shows recent tasks, discussion and actions. A skill's name may \
+                 carry the x100: prefix too."
             }
             Tool::StartProcess => {
                 "Start a long-running command, such as a dev server, in your sandbox, run by \
