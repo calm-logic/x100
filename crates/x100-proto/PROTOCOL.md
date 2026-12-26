@@ -28,7 +28,7 @@ Errors: unsupported_protocol
 
 ### `events.subscribe`
 
-Subscribes to the daemon's log and every project's. Without `resume` the result carries a snapshot, and every event notified on the subscription is after it, once, in order, per log. With `resume`, the events after the cursor are notified first and the result carries no snapshot. A project created later is followed from its first event.
+Subscribes to the daemon's log and every project's. Without `resume` the result carries a snapshot, and every event notified on the subscription is after it, once, in order, per log. With `resume`, the events after the cursor are notified first and the result carries no snapshot. A project created later is followed from its first event. With `only`, just the projects it names are followed, and one created later is not. One of them that `resume` does not name comes whole in `added`, and one that is not open is left out.
 
 Params type `Subscribe`, result type `Subscribed`.
 
@@ -1701,7 +1701,7 @@ Errors: wrong_state, unavailable
 
 ### `projects.list`
 
-Lists projects with the sidebar's line for each.
+Lists projects with the sidebar's line for each, and how many things wait for the builder.
 
 Params type `ListProjects`, result type `ProjectList`.
 
@@ -1720,7 +1720,9 @@ Errors: none
       "dir": "/home/ada/x100/fernleaf",
       "live": true,
       "name": "Fernleaf",
-      "project": "prj_01M74XBRM00000000000000001"
+      "paused": false,
+      "project": "prj_01M74XBRM00000000000000001",
+      "waiting": 2
     }
   ]
 }

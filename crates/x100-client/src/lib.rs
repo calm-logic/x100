@@ -58,6 +58,7 @@ pub struct Options {
     pub transport: Transport,
     pub name: String,
     pub startup_timeout: Duration,
+    pub on_demand: bool,
 }
 
 impl Options {
@@ -71,6 +72,14 @@ impl Options {
             transport,
             name: name.into(),
             startup_timeout,
+            on_demand: false,
+        }
+    }
+
+    pub fn on_demand(self) -> Self {
+        Self {
+            on_demand: true,
+            ..self
         }
     }
 
@@ -189,9 +198,18 @@ pub(crate) enum Cmd {
         reply: oneshot::Sender<Result<u64, ClientError>>,
     },
     Unfollow(u64),
+    Hold {
+        held: Held,
+        reply: oneshot::Sender<Result<(), ClientError>>,
+    },
     Recheck(oneshot::Sender<()>),
     Reconnect,
     Close,
+}
+
+pub(crate) enum Held {
+    Project(ProjectId),
+    Everything,
 }
 
 pub(crate) enum Target {
@@ -339,6 +357,23 @@ impl Client {
 
     pub fn project(&self, id: ProjectId) -> Option<ProjectState> {
         self.with_state(|s| s.projects.get(&id).cloned())
+    }
+
+    pub async fn hold(&self, project: ProjectId) -> Result<(), ClientError> {
+        self.held(Held::Project(project)).await
+    }
+
+    pub async fn hold_everything(&self) -> Result<(), ClientError> {
+        self.held(Held::Everything).await
+    }
+
+    async fn held(&self, held: Held) -> Result<(), ClientError> {
+        let (reply, answer) = oneshot::channel();
+        self.inner
+            .cmds
+            .send(Cmd::Hold { held, reply })
+            .map_err(|_| ClientError::Closed)?;
+        answer.await.map_err(|_| ClientError::Closed)?
     }
 
     pub fn changes(&self) -> broadcast::Receiver<Change> {

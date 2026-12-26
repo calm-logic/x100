@@ -5981,6 +5981,10 @@ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
 - One event subscription covers the daemon's log and every project's, with a sequence number per log, so the
   sidebar can show every project live.
 - A client starts by asking for a snapshot, then follows the stream after the sequence numbers the snapshot gave.
+- A client that needs only a part of the state asks for that part. A command of `x100` and a tool of `x100-mcp` start
+  with the daemon's state and no project's (`Options::on_demand`, `only` in `events.subscribe`), list the projects with
+  `projects.list`, and hold just the project they are about (`Client::hold`). What is about every project, the inbox,
+  holds them all. The desktop app and the full screen hold every project, as before.
 - **decided (the builder, 2026-11-28)** The client and an interface's session agree on this. `Client::start`
   returns at once and keeps trying until it holds the first snapshot, with the same backoff as after a lost
   connection: a socket with nothing on it, a relay that stops, or a daemon that hangs up or does not say welcome

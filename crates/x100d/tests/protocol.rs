@@ -259,7 +259,13 @@ async fn a_subscriber_that_lags_is_cut_off_and_resumes_without_a_gap() {
 
     let mut raw = Raw::connect(&d.env).await;
     raw.hello().await;
-    let sub = raw.call(Subscribe { resume: None }).await.unwrap();
+    let sub = raw
+        .call(Subscribe {
+            resume: None,
+            only: None,
+        })
+        .await
+        .unwrap();
     let mut state = sub.snapshot.unwrap().projects.remove(&project).unwrap();
     for _ in 0..100 {
         let log = log.clone();
@@ -297,6 +303,7 @@ async fn a_subscriber_that_lags_is_cut_off_and_resumes_without_a_gap() {
     let again = raw
         .call(Subscribe {
             resume: Some(cursor),
+            only: None,
         })
         .await
         .unwrap();
@@ -404,7 +411,12 @@ async fn a_stalled_thread_refresh_response_closes_both_halves_of_the_connection(
 
     let mut raw = Raw::connect(&d.env).await;
     raw.hello().await;
-    raw.call(Subscribe { resume: None }).await.unwrap();
+    raw.call(Subscribe {
+        resume: None,
+        only: None,
+    })
+    .await
+    .unwrap();
     let id = raw.send(thread_refresh(project)).await;
     let mut reader = raw.lines.into_inner();
     let start = tokio::time::timeout(WAIT, reader.fill_buf())
@@ -452,6 +464,7 @@ async fn a_project_created_later_is_followed_from_its_first_event() {
     let id = raw
         .send(Subscribe {
             resume: Some(Cursor::default()),
+            only: None,
         })
         .await;
     let (_, _) = raw.answer(&id).await;
@@ -1154,5 +1167,121 @@ async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_tu
             .all(|c| !c.body.contains("ignored"))
     );
     assert_eq!(issue.task.specs, [link]);
+    d.finish().await;
+}
+
+fn said(text: &str) -> ProjectEvent {
+    let message = x100_core::id::MessageId::from_u128(rand_id());
+    ProjectEvent::MessageSent(ChatMessage::new(message, Route::BuilderToLead, text))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_subscription_to_only_some_projects_is_sent_nothing_of_the_others() {
+    let d = Local::start(|_| {}).await;
+    let client = d.client().await;
+    let asked = create_project(&client, &d.env, "asked").await;
+    let other = create_project(&client, &d.env, "other").await;
+
+    let mut raw = Raw::connect(&d.env).await;
+    raw.hello().await;
+    let none = Subscribe {
+        resume: None,
+        only: Some(Default::default()),
+    };
+    let light = raw.call(none).await.unwrap();
+    let snapshot = light.snapshot.unwrap();
+    assert!(snapshot.projects.is_empty());
+    assert_eq!(snapshot.daemon.projects().count(), 2);
+
+    raw.call(Unsubscribe {
+        subscription: light.subscription,
+    })
+    .await
+    .unwrap();
+    let gone = ProjectId::from_u128(rand_id());
+    let more = Subscribe {
+        resume: Some(snapshot.cursor()),
+        only: Some([asked, gone].into()),
+    };
+    let more = raw.call(more).await.unwrap();
+    assert!(more.snapshot.is_none());
+    assert_eq!(more.added.keys().collect::<Vec<_>>(), [&asked]);
+    let log = d.handle.project_log(asked).unwrap();
+    assert_eq!(more.added[&asked], log.state());
+
+    create_project(&client, &d.env, "later").await;
+    let elsewhere = d.handle.project_log(other).unwrap();
+    let last = tokio::task::spawn_blocking(move || {
+        elsewhere.append(Actor::Builder, said("elsewhere")).unwrap();
+        log.append(Actor::Builder, said("here")).unwrap();
+        log.last().unwrap()
+    })
+    .await
+    .unwrap();
+    loop {
+        if let Message::Notice(Notice::Event(EventNotice::Project {
+            project, envelope, ..
+        })) = raw.read().await.unwrap()
+        {
+            assert_eq!(project, asked);
+            if envelope.seq == last {
+                break;
+            }
+        }
+    }
+    d.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_on_demand_holds_the_projects_it_asks_for_and_follows_them() {
+    let d = Local::start(|_| {}).await;
+    let client = d.client().await;
+    let first = create_project(&client, &d.env, "first").await;
+    let second = create_project(&client, &d.env, "second").await;
+    let mut options = Options::new(d.env.socket(), "test").on_demand();
+    options.startup_timeout = WAIT;
+    let light = Client::connect(options).await.unwrap();
+    let held = |c: &Client| c.with_state(|s| s.projects.keys().copied().collect::<Vec<_>>());
+    assert!(held(&light).is_empty());
+
+    let listed = light.request(ListProjects {}).await.unwrap().projects;
+    assert_eq!(listed.len(), 2);
+    let waiting = client.with_state(|s| {
+        let p = &s.projects[&first];
+        x100_client::waiting::open(p, &s.daemon).len()
+    });
+    let row = listed.iter().find(|p| p.project == first).unwrap();
+    assert_eq!((row.waiting as usize, row.paused), (waiting, false));
+
+    for project in [first, second] {
+        light.hold(project).await.unwrap();
+        let log = d.handle.project_log(project).unwrap();
+        let last = tokio::task::spawn_blocking(move || {
+            log.append(Actor::Builder, said("hello")).unwrap();
+            log.last()
+        })
+        .await
+        .unwrap();
+        light
+            .wait_for(WAIT, |s| {
+                (s.projects.get(&project)?.seq() >= last).then_some(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(held(&light).contains(&second), project == second);
+    }
+
+    client
+        .request(PauseProject { project: first })
+        .await
+        .unwrap();
+    let listed = light.request(ListProjects {}).await.unwrap().projects;
+    let row = listed.iter().find(|p| p.project == first).unwrap();
+    assert!(row.paused && row.waiting as usize > waiting);
+
+    let third = create_project(&client, &d.env, "third").await;
+    assert!(!held(&light).contains(&third));
+    light.hold_everything().await.unwrap();
+    assert_eq!(held(&light).len(), 3);
     d.finish().await;
 }

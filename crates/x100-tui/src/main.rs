@@ -23,7 +23,10 @@ fn main() -> ExitCode {
             if let Some(secs) = args.connect_timeout {
                 o.startup_timeout = std::time::Duration::from_secs(secs);
             }
-            o
+            match args.command {
+                Some(_) => o.on_demand(),
+                None => o,
+            }
         }
         Err(e) => {
             eprintln!("x100: {e}");

@@ -28,6 +28,10 @@ pub struct ProjectSummary {
     pub agents: u32,
     #[serde(default)]
     pub archived: bool,
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default)]
+    pub waiting: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

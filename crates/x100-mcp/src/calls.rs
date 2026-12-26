@@ -16,12 +16,12 @@ use x100_core::message::{ChatPick, ChatTarget};
 use x100_core::project::SettingChange;
 use x100_core::task_search::{self, TaskFilter};
 use x100_proto::{
-    ListThreads, PauseProject, ResumeProject, SearchThreads, SendChat, Snapshot, StartWorkAgain,
-    StopWork,
+    ListProjects, ListThreads, PauseProject, ProjectSummary, ResumeProject, SearchThreads,
+    SendChat, StartWorkAgain, StopWork,
 };
 
 use crate::confirm::{self, Confirmations};
-use crate::tools::{Args, Tool};
+use crate::tools::{Args, Spec, Tool};
 use crate::view;
 
 mod wait;
@@ -42,7 +42,10 @@ pub async fn call(
     a: &Args,
 ) -> Result<String, String> {
     match tool {
-        Tool::Projects => Ok(c.with_state(view::projects)),
+        Tool::Projects => {
+            let listed = c.request(ListProjects {}).await.map_err(failed)?;
+            Ok(view::projects(&listed.projects))
+        }
         Tool::NewProject => new_project(c, a).await,
         Tool::DeleteProject => delete_project(c, a).await,
         Tool::Settings => read(c, a, |p, d| {
@@ -50,7 +53,7 @@ pub async fn call(
         }),
         Tool::ChangeSetting => change_setting(c, confirms, a).await,
         Tool::Environments => {
-            let project = project(c, a)?;
+            let project = a.project()?;
             let state = c
                 .request(x100_proto::GetProject { project })
                 .await
@@ -59,7 +62,7 @@ pub async fn call(
             serde_json::to_string_pretty(&environments).map_err(|e| e.to_string())
         }
         Tool::SetEnvironmentHttp | Tool::RemoveEnvironmentHttp => {
-            let project = project(c, a)?;
+            let project = a.project()?;
             let environment = parse(a.needed("environment"))?;
             let capability = (tool == Tool::SetEnvironmentHttp)
                 .then(|| {
@@ -78,7 +81,7 @@ pub async fn call(
             Ok("Environment HTTP capability updated".into())
         }
         Tool::ReconcileEnvironmentHttp => {
-            let project = project(c, a)?;
+            let project = a.project()?;
             let operation = parse(a.needed("operation"))?;
             c.request(x100_proto::ReconcileEnvironmentHttp { project, operation })
                 .await
@@ -112,7 +115,7 @@ pub async fn call(
         }
         Tool::Task => task(c, a).await,
         Tool::CreateTask | Tool::UpdateTask => {
-            let project = project(c, a)?;
+            let project = a.project()?;
             let mut args = a.edit_fields();
             let mut items = if let Some(batch) = args.remove("items") {
                 if !args.is_empty() {
@@ -162,7 +165,7 @@ pub async fn call(
         Tool::SetTaskSize => set_task_size(c, a).await,
         Tool::ReviewReport => review_report(c, a).await,
         Tool::LookAgain => {
-            let id = project(c, a)?;
+            let id = a.project()?;
             let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
             let note = a.text("note").unwrap_or_default().to_owned();
             c.look_again(id, task, note).await.map_err(failed)?;
@@ -172,7 +175,7 @@ pub async fn call(
         }
         Tool::TaskThroughput => task_throughput(c, a).await,
         Tool::MergeDiff => {
-            let id = project(c, a)?;
+            let id = a.project()?;
             let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
             let page = usize::try_from(a.number("page").unwrap_or(0)).unwrap_or(usize::MAX);
             let diff = c.merge_diff(id, task, page).await.map_err(failed)?;
@@ -186,7 +189,7 @@ pub async fn call(
         Tool::ReadFile => read_file(c, a).await,
         Tool::Inbox => inbox(c).await,
         Tool::Decide => {
-            let id = project(c, a)?;
+            let id = a.project()?;
             let action: ActionId = parse(a.needed("action"))?;
             let approve = a.flag("approve").unwrap_or(false);
             let what = read(c, a, |p, d| {
@@ -239,7 +242,7 @@ pub async fn call(
         Tool::WriteSkill => write_skill(c, a).await,
         Tool::Log => log(c, a).await,
         Tool::TasksOverTime => {
-            let project = project(c, a)?;
+            let project = a.project()?;
             let range = serde_json::from_value(json!(a.text("range").unwrap_or("7d")))
                 .map_err(|e| e.to_string())?;
             let series = c
@@ -254,7 +257,7 @@ pub async fn call(
             Ok(view::task_series(&series))
         }
         Tool::Pause | Tool::Resume => {
-            let project = project(c, a)?;
+            let project = a.project()?;
             let paused = matches!(tool, Tool::Pause);
             let answer = if paused {
                 c.request(PauseProject { project }).await.map_err(failed)?;
@@ -283,7 +286,7 @@ pub async fn call(
             Ok(answer)
         }
         Tool::Stop => {
-            let project = project(c, a)?;
+            let project = a.project()?;
             let target = read(c, a, |p, _| stop_target(p, a.needed("target")))?;
             c.request(StopWork { project, target })
                 .await
@@ -291,7 +294,7 @@ pub async fn call(
             Ok(format!("Stopped {}.", target_words(target)))
         }
         Tool::StartAgain => {
-            let project = project(c, a)?;
+            let project = a.project()?;
             let target = read(c, a, |p, _| stop_target(p, a.needed("target")))?;
             c.request(StartWorkAgain { project, target })
                 .await
@@ -309,24 +312,23 @@ where
     text.trim().parse().map_err(|e| format!("{text}: {e}"))
 }
 
-fn pick(s: &Snapshot, given: Option<&str>) -> Result<ProjectId, String> {
+fn pick(listed: &[ProjectSummary], given: Option<&str>) -> Result<ProjectId, String> {
     if let Some(given) = given.map(str::trim) {
         if let Ok(id) = given.parse::<ProjectId>() {
-            return if s.projects.contains_key(&id) {
+            return if listed.iter().any(|p| p.project == id) {
                 Ok(id)
             } else {
                 Err(format!("no project {id}; `projects` lists them"))
             };
         }
-        let named: Vec<ProjectId> = s
-            .projects
+        let named: Vec<ProjectId> = listed
             .iter()
-            .filter(|(_, p)| {
-                p.project()
-                    .map(|x| x.name())
+            .filter(|p| {
+                p.name
+                    .as_ref()
                     .is_some_and(|n| n.eq_ignore_ascii_case(given))
             })
-            .map(|(id, _)| *id)
+            .map(|p| p.project)
             .collect();
         return match named.as_slice() {
             [one] => Ok(*one),
@@ -336,16 +338,26 @@ fn pick(s: &Snapshot, given: Option<&str>) -> Result<ProjectId, String> {
             )),
         };
     }
-    let mut ids = s.projects.keys();
-    match (ids.next(), ids.next()) {
-        (Some(only), None) => Ok(*only),
-        (None, _) => Err("there is no project yet; start one with `new_project`".into()),
+    match listed {
+        [only] => Ok(only.project),
+        [] => Err("there is no project yet; start one with `new_project`".into()),
         _ => Err("there is more than one project: give `project`".into()),
     }
 }
 
-fn project(c: &Client, a: &Args) -> Result<ProjectId, String> {
-    c.with_state(|s| pick(s, a.text("project")))
+pub async fn hold_what_it_reads(c: &Client, spec: &Spec, a: Args) -> Result<Args, ClientError> {
+    if spec.tool == Tool::Inbox {
+        c.hold_everything().await?;
+    }
+    if !spec.params.iter().any(|p| p.name == "project") {
+        return Ok(a);
+    }
+    let listed = c.request(ListProjects {}).await?.projects;
+    let project = pick(&listed, a.text("project"));
+    if let Ok(id) = project {
+        c.hold(id).await?;
+    }
+    Ok(a.about(project))
 }
 
 fn read<T>(
@@ -353,8 +365,8 @@ fn read<T>(
     a: &Args,
     f: impl FnOnce(&ProjectState, &DaemonState) -> Result<T, String>,
 ) -> Result<T, String> {
+    let id = a.project()?;
     c.with_state(|s| {
-        let id = pick(s, a.text("project"))?;
         let p = s.projects.get(&id).ok_or("the project is gone")?;
         f(p, &s.daemon)
     })
@@ -459,6 +471,7 @@ async fn new_project(c: &Client, a: &Args) -> Result<String, String> {
     };
     let local = matches!(source, ProjectSource::Local { .. });
     let id = c.create_project(source).await.map_err(failed)?;
+    c.hold(id).await.map_err(failed)?;
     c.wait_for(SETTLE, |s| ready(s.projects.get(&id)?, local))
         .await
         .map_err(|e| match e {
@@ -485,7 +498,7 @@ fn ready(p: &ProjectState, local: bool) -> Option<()> {
 }
 
 async fn delete_project(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     let name = c.with_state(|s| words::project_name(s.projects.get(&id)));
     let infra = a.flag("delete_remote_infra").unwrap_or(false);
     let repo = a.flag("delete_remote_repo").unwrap_or(false);
@@ -503,7 +516,7 @@ async fn delete_project(c: &Client, a: &Args) -> Result<String, String> {
 }
 
 async fn change_setting(c: &Client, confirms: &Confirmations, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     let value = a.object("change")?;
     let change: SettingChange = serde_json::from_value(value.clone())
         .map_err(|e| format!("{value} is not a setting change: {e}. `settings` shows the forms"))?;
@@ -548,7 +561,7 @@ async fn change_setting(c: &Client, confirms: &Confirmations, a: &Args) -> Resul
 }
 
 async fn specs(c: &Client, a: &Args) -> Result<String, String> {
-    let project = project(c, a)?;
+    let project = a.project()?;
     if let Some(path) = a.text("path") {
         let read = c
             .request(x100_proto::ReadSpec {
@@ -567,7 +580,7 @@ async fn specs(c: &Client, a: &Args) -> Result<String, String> {
 }
 
 async fn run_after_merge(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     let running = c
         .request(x100_proto::RunAfterMerge { project: id })
         .await
@@ -833,7 +846,7 @@ fn destination(p: &ProjectState, a: &Args) -> Result<(ChatTarget, Option<Message
 }
 
 async fn send(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     let mut body = a.needed("message").to_owned();
     if a.number("choice").is_some() && !body.trim().is_empty() {
         return Err("send either choice or message".into());
@@ -938,19 +951,18 @@ fn parse_skill_scope(raw: &str) -> Result<x100_core::skill::SkillScope, String> 
 }
 
 fn optional_project(
-    c: &Client,
     a: &Args,
     scope: Option<x100_core::skill::SkillScope>,
 ) -> Result<Option<ProjectId>, String> {
     if a.text("project").is_some() || scope == Some(x100_core::skill::SkillScope::Project) {
-        return Ok(Some(project(c, a)?));
+        return Ok(Some(a.project()?));
     }
-    Ok(project(c, a).ok())
+    Ok(a.project().ok())
 }
 
 async fn skills(c: &Client, a: &Args) -> Result<String, String> {
     let scope = a.text("scope").map(parse_skill_scope).transpose()?;
-    let proj = optional_project(c, a, scope)?;
+    let proj = optional_project(a, scope)?;
     let listed = c.list_skills(proj, scope).await.map_err(failed)?;
     if listed.skills.is_empty() {
         return Ok("No skills found.".into());
@@ -983,7 +995,7 @@ async fn skills(c: &Client, a: &Args) -> Result<String, String> {
 async fn read_skill(c: &Client, a: &Args) -> Result<String, String> {
     let name = x100_core::skill::SkillName(a.needed("name").to_owned());
     let scope = a.text("scope").map(parse_skill_scope).transpose()?;
-    let proj = optional_project(c, a, scope)?;
+    let proj = optional_project(a, scope)?;
     let skill = c.read_skill(proj, scope, name).await.map_err(failed)?;
     let mut meta = vec![
         skill.origin.as_str().to_owned(),
@@ -1017,7 +1029,7 @@ async fn write_skill(c: &Client, a: &Args) -> Result<String, String> {
         .text("base_revision")
         .map(|r| x100_core::git::CommitId(r.to_owned()));
     let proj = if a.text("project").is_some() || scope == x100_core::skill::SkillScope::Project {
-        Some(project(c, a)?)
+        Some(a.project()?)
     } else {
         None
     };
@@ -1036,7 +1048,7 @@ async fn write_skill(c: &Client, a: &Args) -> Result<String, String> {
 }
 
 async fn task(c: &Client, a: &Args) -> Result<String, String> {
-    let project = project(c, a)?;
+    let project = a.project()?;
     let (id, mut text) = read(c, a, |p, _| {
         let task = task_id(p, a.needed("task"))?;
         let text = view::task(p, task).ok_or_else(|| format!("no task {task}"))?;
@@ -1063,7 +1075,7 @@ async fn task(c: &Client, a: &Args) -> Result<String, String> {
 }
 
 async fn thread(c: &Client, a: &Args) -> Result<String, String> {
-    let project = project(c, a)?;
+    let project = a.project()?;
     let mut args = a.given(&[
         "query",
         "thread_kind",
@@ -1104,7 +1116,7 @@ async fn thread(c: &Client, a: &Args) -> Result<String, String> {
 }
 
 async fn post(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     let to = a.needed("to").trim();
     let text = a.needed("text");
     if to.eq_ignore_ascii_case("lead") {
@@ -1187,7 +1199,7 @@ async fn post(c: &Client, a: &Args) -> Result<String, String> {
 }
 
 async fn review_merge(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     let (task, review) = read(c, a, |p, _| {
         let task = task_id(p, a.needed("task"))?;
         let r = review::Review::read(p, task)
@@ -1234,7 +1246,7 @@ async fn review_merge(c: &Client, a: &Args) -> Result<String, String> {
 }
 
 async fn review_report(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
     let (verdict, done) = match a.needed("verdict") {
         "approve" => (
@@ -1254,7 +1266,7 @@ async fn review_report(c: &Client, a: &Args) -> Result<String, String> {
 }
 
 async fn set_task_size(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
     let size = x100_core::size::Size::try_from(
         i64::try_from(a.number("size").ok_or("`set_task_size` needs `size`")?).unwrap_or(i64::MAX),
@@ -1266,7 +1278,7 @@ async fn set_task_size(c: &Client, a: &Args) -> Result<String, String> {
 }
 
 async fn usage(c: &Client, a: &Args) -> Result<String, String> {
-    let project = project(c, a)?;
+    let project = a.project()?;
     let agent = a
         .text("agent")
         .map(|given| read(c, a, |p, _| agent_named(p, given)))
@@ -1308,7 +1320,7 @@ fn agent_named(p: &ProjectState, given: &str) -> Result<AgentId, String> {
 
 async fn task_throughput(c: &Client, a: &Args) -> Result<String, String> {
     use x100_core::task_history::throughput::{Edge, Range, parse_time};
-    let project = project(c, a)?;
+    let project = a.project()?;
     let range = Range {
         bucket: a.text("bucket").map(parse).transpose()?.unwrap_or_default(),
         from: a
@@ -1349,7 +1361,7 @@ fn saved_at(file: FileId, name: &str) -> PathBuf {
 }
 
 async fn read_file(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     let given = a.needed("id").trim();
     let (mut out, file) = match given.parse::<EvidenceId>() {
         Ok(evidence) => read(c, a, |p, _| {
@@ -1414,7 +1426,7 @@ async fn read_file(c: &Client, a: &Args) -> Result<String, String> {
 }
 
 async fn log(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
+    let id = a.project()?;
     if a.number("after").is_some_and(|after| {
         c.project(id)
             .and_then(|p| p.seq())

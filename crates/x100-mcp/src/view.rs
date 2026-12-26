@@ -13,7 +13,7 @@ use x100_core::message::{ChatTarget, Route};
 use x100_core::party::Party;
 use x100_core::spec::{SpecList, SpecText};
 use x100_core::task_search::{self, TaskStatus};
-use x100_proto::Snapshot;
+use x100_proto::{ProjectSummary, Snapshot};
 
 fn block(text: &str) -> String {
     text.trim_end().replace('\n', "\n    ")
@@ -71,29 +71,27 @@ fn names<'a>(
     }
 }
 
-pub fn projects(s: &Snapshot) -> String {
-    if s.projects.is_empty() {
+pub fn projects(listed: &[ProjectSummary]) -> String {
+    if listed.is_empty() {
         return "No projects yet. Start one with `new_project`.".into();
     }
     let mut out = String::new();
-    for (id, p) in &s.projects {
-        let folder = p
-            .project()
-            .and_then(|x| x.code_dir.as_ref())
-            .map_or_else(|| "no folder yet".to_owned(), |d| d.display().to_string());
-        let state = if p.is_paused() {
+    for p in listed {
+        let folder = p.dir.as_deref().unwrap_or("no folder yet");
+        let state = if p.paused {
             "paused"
-        } else if p.is_live() {
+        } else if p.live {
             "live"
         } else {
             "idle"
         };
-        let needs = waiting::open(p, &s.daemon).len();
         let _ = writeln!(
             out,
-            "{id}  {}  · folder {folder} · {} · {state} · {needs} waiting for you",
-            words::project_name(Some(p)),
-            words::agents(p.agent_count()),
+            "{}  {}  · folder {folder} · {} · {state} · {} waiting for you",
+            p.project,
+            words::listed_name(p),
+            words::agents(p.agents as usize),
+            p.waiting,
         );
     }
     out

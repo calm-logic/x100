@@ -22,12 +22,10 @@ use crate::defaults;
 use crate::hub::Hub;
 
 pub fn list(hub: &Hub) -> ProjectList {
-    let entries: Vec<(ProjectId, bool)> = hub
-        .log
-        .with_state(|d| d.projects().map(|(id, p)| (id, p.archived)).collect());
-    let projects = entries
-        .into_iter()
-        .filter_map(|(id, archived)| {
+    let daemon = hub.log.state();
+    let projects = daemon
+        .projects()
+        .filter_map(|(id, held)| {
             let store = hub.project(id)?;
             Some(store.log.with_state(|p| {
                 let project = p.project();
@@ -39,7 +37,9 @@ pub fn list(hub: &Hub) -> ProjectList {
                         .map(|d| d.display().to_string()),
                     live: p.is_live(),
                     agents: p.agent_count() as u32,
-                    archived,
+                    archived: held.archived,
+                    paused: p.is_paused(),
+                    waiting: (p.waiting().len() + daemon.waiting([p]).len()) as u32,
                 }
             }))
         })
