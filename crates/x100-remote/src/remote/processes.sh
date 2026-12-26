@@ -136,7 +136,14 @@ write_down() {
   put over "$1"
 }
 
+mark_the_ending() {
+  umask 077
+  mkdir -p "$record"
+  printf '' >"$record/ending"
+}
+
 end_it_all() {
+  mark_the_ending
   if [ -z "$started" ]; then
     others_are_left
     end_the_holder
