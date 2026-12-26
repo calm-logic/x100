@@ -5,6 +5,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A comment over MCP says where to wait from (2026-12-25, issue 171).** `post` on a task told its caller to `wait`,
+  which counts from the moment it is called, so an answer that came first was never seen. `post` now names the comment's
+  place in the log, as it did for a message to the lead. Checked by `x100-mcp/tests/builder.rs`.
 - **The benchmark's browser tests run alone in CI (2026-12-25, issue 137).** They failed now and then on pages that
   lost a request. Chrome can lose one, even to loopback, when a network interface comes or goes, as the Docker tests
   beside them make happen: 5 of 15 trial runs lost one with interfaces changing, none of 14 without. A failed scenario
@@ -19,8 +22,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   with the daemon's state alone and hold the one project they are about. On a copy of 20 real projects, listing them
   went from 25.8 MB to 72 KB, and from 4.5 s or more of a development build's daemon CPU to 0.03 s or less. Checked by
   `x100d/tests/protocol.rs`. A command now gives up, with exit code 4, when the project it asks for does not come within
-  `--connect-timeout`, 10 s unless given. Checked by `x100-client/tests/thread_lag.rs`. Not done: work shared between a client that gave up and
-  its retry.
+  `--connect-timeout`, 10 s unless given. Checked by `x100-client/tests/thread_lag.rs`. Not done: work shared between a
+  client that gave up and its retry.
 - **A private address waits for the builder the first time (2026-12-25).** An agent's request to a router, a file
   server, a container or a company's own server was ruled by its name alone, so a read could go through unasked. The
   gate now holds it, and an approval is remembered for that host at that address in the project. Checked by

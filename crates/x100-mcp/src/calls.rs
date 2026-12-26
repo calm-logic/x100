@@ -732,6 +732,18 @@ async fn message_seq(c: &Client, project: ProjectId, message: MessageId) -> u64 
     .unwrap_or(0)
 }
 
+async fn comment_seq(c: &Client, project: ProjectId, on: &Target, comment: CommentId) -> u64 {
+    c.wait_for(SETTLE, |s| {
+        s.projects
+            .get(&project)?
+            .thread(on.clone())?
+            .iter()
+            .find_map(|e| (e.comment()?.id == comment).then_some(e.seq.0))
+    })
+    .await
+    .unwrap_or(0)
+}
+
 fn chat_pick(c: &Client, a: &Args) -> Result<Option<ChatPick>, String> {
     let effort = a
         .text("effort")
@@ -1169,12 +1181,13 @@ async fn post(c: &Client, a: &Args) -> Result<String, String> {
             .comment(id, on.clone(), text, in_reply_to)
             .await
             .map_err(failed)?;
+        let seq = comment_seq(c, id, &on, comment).await;
         return Ok(format!(
             "Posted {comment} on {on}; it reaches {reaches}, who answers in the thread. \
-             Follow with `wait`, then read the thread again."
+             Follow with `wait` project={id} after={seq}, then read the thread again."
         ));
     };
-    let Target::Task(task) = on else {
+    let Target::Task(task) = on.clone() else {
         return Err("`file` and `line` are for a task's merge".into());
     };
     let line = a
@@ -1192,9 +1205,11 @@ async fn post(c: &Client, a: &Args) -> Result<String, String> {
         .comment_on_line(id, task, at, text)
         .await
         .map_err(failed)?;
+    let seq = comment_seq(c, id, &on, comment).await;
     Ok(format!(
         "Posted {comment} on {file}, line {line} of the merge of {task}; it reaches the agent \
-         that wrote the line, and goes with the merge if you send it back."
+         that wrote the line, and goes with the merge if you send it back. Follow the answer with \
+         `wait` project={id} after={seq}."
     ))
 }
 

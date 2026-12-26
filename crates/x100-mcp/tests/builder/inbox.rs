@@ -38,13 +38,19 @@ async fn the_terminal_and_mcp_list_the_same_waiting_items() {
         mut server,
         mcp,
     } = session(SCRIPT).await;
-    call(
+    let created = call(
         &mcp,
         "new_project",
         json!({ "kind":"new", "name":"Fernleaf", "message": "Build the MCP demo" }),
     )
     .await;
-    let question = wait_for(&mcp, "inbox", "The project lead asks: Blue or green?").await;
+    let question = wait_for_since(
+        &mcp,
+        "inbox",
+        "The project lead asks: Blue or green?",
+        after(&created),
+    )
+    .await;
     assert!(question.contains("Blue or green?"), "{question}");
     let inbox = call(&mcp, "inbox", json!({})).await;
     let over_mcp = mcp_waiting(&inbox);
@@ -66,13 +72,19 @@ async fn inbox_lists_an_open_card_and_not_once_it_is_settled() {
         mut server,
         mcp,
     } = session(SCRIPT).await;
-    call(
+    let created = call(
         &mcp,
         "new_project",
         json!({ "kind":"new", "name":"Fernleaf", "message": "Build the MCP demo" }),
     )
     .await;
-    wait_for(&mcp, "inbox", "The project lead asks: Blue or green?").await;
+    wait_for_since(
+        &mcp,
+        "inbox",
+        "The project lead asks: Blue or green?",
+        after(&created),
+    )
+    .await;
     call(&mcp, "pause", json!({})).await;
     let paused = call(&mcp, "inbox", json!({})).await;
     let cards = |inbox: &str| -> Vec<String> {
