@@ -133,7 +133,7 @@ test-threads = 4
 slow-timeout = { period = "120s", terminate-after = 10 }
 
 [[profile.ci.overrides]]
-filter = "package(x100-bench) & binary(/^(endings|fair|reach|suite)$/)"
+filter = "package(x100-bench) & binary(/^(climb|endings|fair|reach|suite)$/)"
 threads-required = "num-test-threads"
 
 [[profile.ci.overrides]]
