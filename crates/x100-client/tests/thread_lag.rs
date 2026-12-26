@@ -224,12 +224,16 @@ impl Peer {
 
     async fn events_reply(&mut self, request: Request, subscription: u64, resume: Option<Cursor>) {
         let snapshot = resume.is_none().then(Snapshot::default);
-        assert_eq!(request.call, Call::Subscribe(Subscribe { resume }));
+        assert_eq!(
+            request.call,
+            Call::Subscribe(Subscribe { resume, only: None })
+        );
         self.answer::<Subscribe>(
             request.id,
             Subscribed {
                 subscription: SubscriptionId(subscription),
                 snapshot,
+                added: Default::default(),
             },
         )
         .await;

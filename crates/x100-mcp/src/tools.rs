@@ -1,4 +1,5 @@
 use serde_json::{Map, Value, json};
+use x100_core::id::ProjectId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -1164,7 +1165,10 @@ pub fn schema(spec: &Spec) -> Map<String, Value> {
     schema
 }
 
-pub struct Args(Map<String, Value>);
+pub struct Args {
+    given: Map<String, Value>,
+    project: Option<Result<ProjectId, String>>,
+}
 
 impl Args {
     pub fn check(spec: &Spec, args: Map<String, Value>) -> Result<Args, String> {
@@ -1203,17 +1207,33 @@ impl Args {
                 });
             }
         }
-        Ok(Args(args))
+        Ok(Args {
+            given: args,
+            project: None,
+        })
+    }
+
+    pub(crate) fn about(self, project: Result<ProjectId, String>) -> Args {
+        Args {
+            project: Some(project),
+            ..self
+        }
+    }
+
+    pub(crate) fn project(&self) -> Result<ProjectId, String> {
+        self.project
+            .clone()
+            .unwrap_or_else(|| Err("this tool looks up no project".into()))
     }
 
     pub(crate) fn edit_fields(&self) -> Map<String, Value> {
-        let mut out = self.0.clone();
+        let mut out = self.given.clone();
         out.remove("project");
         out
     }
 
     pub fn text(&self, name: &str) -> Option<&str> {
-        self.0.get(name).and_then(Value::as_str)
+        self.given.get(name).and_then(Value::as_str)
     }
 
     pub fn needed(&self, name: &str) -> &str {
@@ -1221,15 +1241,15 @@ impl Args {
     }
 
     pub fn number(&self, name: &str) -> Option<u64> {
-        self.0.get(name).and_then(Value::as_u64)
+        self.given.get(name).and_then(Value::as_u64)
     }
 
     pub fn flag(&self, name: &str) -> Option<bool> {
-        self.0.get(name).and_then(Value::as_bool)
+        self.given.get(name).and_then(Value::as_bool)
     }
 
     pub fn list(&self, name: &str) -> Vec<String> {
-        self.0
+        self.given
             .get(name)
             .and_then(Value::as_array)
             .map(|a| {
@@ -1246,14 +1266,14 @@ impl Args {
             .filter_map(|n| {
                 Some((
                     (*n).to_owned(),
-                    self.0.get(*n).filter(|v| !v.is_null())?.clone(),
+                    self.given.get(*n).filter(|v| !v.is_null())?.clone(),
                 ))
             })
             .collect()
     }
 
     pub fn object(&self, name: &str) -> Result<Value, String> {
-        match self.0.get(name) {
+        match self.given.get(name) {
             Some(Value::String(s)) => {
                 serde_json::from_str(s).map_err(|e| format!("`{name}` is not JSON: {e}"))
             }
