@@ -822,7 +822,9 @@ The agent can ask `load_skill` for `x100:workflow` (the full guide for its role)
 (heading links and the rules for linking tasks). A lead or worker can also ask for `x100:models`
 (the project's allowed models and effort levels) and `x100:activity` (recent work, calls and discussion).
 The description of `delegate` points to the live catalogue, so a model change does not rewrite the tool
-description. The agent reads a task in full with `task` and earlier messages or evidence with `thread`.
+description. A name with the `x100:` prefix that is no reference loads the skill of that name, and is recorded under
+the skill's own name; a reference comes first. A name that is neither, or that this run may not use, is refused with
+the skills and references it may (2026-12-26). The agent reads a task in full with `task` and earlier messages or evidence with `thread`.
 A reviewer keeps its existing limits on whose work it can read.
 
 **proposed (2026-11-28, tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP)** Every file the pack or an inbox item shows is named

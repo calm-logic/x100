@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent can ask for a skill with the `x100:` prefix (2026-12-26, issue 25).** `x100:` was only for built-in
+  references, so a worker that asked for `x100:build-and-verify` was refused and went on without it. It now gets the
+  skill, and a refusal names the skills and references the run may use. A worker can no longer load the lead's
+  `executive-summary` by name, which its list already left out. Checked by `x100-orch/tests/mcp.rs`.
 - **The benchmark's browser tests run alone in CI (2026-12-25, issue 137).** They failed now and then on pages that
   lost a request. Chrome can lose one, even to loopback, when a network interface comes or goes, as the Docker tests
   beside them make happen: 5 of 15 trial runs lost one with interfaces changing, none of 14 without. A failed scenario

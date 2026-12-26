@@ -14,12 +14,11 @@ fn skill_and_log_calls_plan_recall_work_and_leave_events_to_it() {
     };
     let plan = s.call(s.f.tech, &load).expect("allowed");
     assert!(plan.events.is_empty());
-    assert_eq!(
-        plan.recall,
-        Some(RecallPlan::LoadSkill {
-            name: SkillName("design".into()),
-        })
-    );
+    let Some(RecallPlan::LoadSkill { name, hidden, .. }) = plan.recall else {
+        panic!("a skill to load: {:?}", plan.recall);
+    };
+    assert_eq!(name, SkillName("design".into()));
+    assert_eq!(hidden, [x100_skills::EXECUTIVE_SUMMARY]);
     let search = ToolCall::SearchLog {
         query: "  vite  ".into(),
         limit: Some(500),
@@ -32,12 +31,8 @@ fn skill_and_log_calls_plan_recall_work_and_leave_events_to_it() {
 }
 
 #[test]
-fn skill_and_log_calls_refuse_invalid_names_and_empty_queries() {
+fn log_calls_refuse_empty_queries() {
     let s = scene();
-    let bad = ToolCall::LoadSkill {
-        name: SkillName("../design".into()),
-    };
-    assert!(s.refused(s.f.tech, &bad).contains("not a skill name"));
     let empty = ToolCall::SearchLog {
         query: "   ".into(),
         limit: None,
