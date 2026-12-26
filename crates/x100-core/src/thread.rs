@@ -266,6 +266,9 @@ impl Step {
             ActionEvent::Failed { error } | ActionEvent::Refused { error } => Step::Failed {
                 error: error.clone(),
             },
+            ActionEvent::NotSent { why } => Step::Failed {
+                error: format!("not sent: {why}"),
+            },
         }
     }
 }

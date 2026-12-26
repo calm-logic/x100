@@ -518,6 +518,7 @@ fn made(e: &Envelope<ProjectEvent>, n: &Names) -> Made {
                 | ActionEvent::Approved
                 | ActionEvent::Denied
                 | ActionEvent::Failed { .. }
+                | ActionEvent::NotSent { .. }
                 | ActionEvent::Refused { .. } => Step::NeverFolds,
             },
         )),
@@ -525,7 +526,7 @@ fn made(e: &Envelope<ProjectEvent>, n: &Names) -> Made {
             r.action,
             match r.ended {
                 Ended::CarriedOut => Step::CarriedOut,
-                Ended::Failed { .. } => Step::NeverFolds,
+                Ended::Failed { .. } | Ended::NotSent { .. } => Step::NeverFolds,
             },
         )),
         _ => None,

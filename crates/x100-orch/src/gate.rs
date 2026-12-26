@@ -66,10 +66,11 @@ pub(crate) fn ruled(action: ActionId, ruling: &Ruling) -> Events {
 }
 
 pub(crate) fn finished(action: ActionId, error: Option<String>) -> (Actor, ProjectEvent) {
-    let event = match error {
-        None => ActionEvent::CarriedOut,
-        Some(error) => ActionEvent::Failed { error },
-    };
+    ended(action, &Ended::of(error))
+}
+
+pub(crate) fn ended(action: ActionId, ended: &Ended) -> (Actor, ProjectEvent) {
+    let event = ended.event();
     (Actor::Daemon, ProjectEvent::Action { action, event })
 }
 
@@ -80,12 +81,8 @@ pub(crate) fn routine(action: &Action, ruling: &Ruling) -> Option<RoutineEgress>
     }
 }
 
-pub(crate) fn routine_ended(
-    routine: RoutineEgress,
-    error: Option<String>,
-) -> (Actor, ProjectEvent) {
+pub(crate) fn routine_ended(routine: RoutineEgress, ended: Ended) -> (Actor, ProjectEvent) {
     let by = Actor::Agent(routine.agent);
-    let ended = Ended::of(error);
     (
         by,
         ProjectEvent::RoutineEgress(RoutineEgress { ended, ..routine }),

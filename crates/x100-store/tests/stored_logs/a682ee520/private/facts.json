@@ -1,0 +1,331 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "devices": {},
+    "events": 8,
+    "harnesses": {
+      "hns_01M6SBQ500CJVGQWY7V6G7VR5D": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500N9EVWXZEVG7RN5PD": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ500B5345J95XKCGQK31"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 0,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 0,
+      "github": null,
+      "gitlab": false,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "lead_and_delegators_below": 97,
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 0,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_connection_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_connections_per_login": 4,
+      "turns_without_progress": 1,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ500B5345J95XKCGQK31": {
+      "actions": {
+        "act_01M6SBQ5001P116EBWNKWN78NK": {
+          "agent": "agt_01M6SBQ500MQ3CJXHGHHX1A9Z3",
+          "error": "not sent: it leads to a private address, which is asked about on its own",
+          "request": "egress",
+          "state": "Failed"
+        },
+        "act_01M6SBQ500BMXESNH064AVK6K4": {
+          "agent": "agt_01M6SBQ500MQ3CJXHGHHX1A9Z3",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500BPR30C5ZQDB3MYTR": {
+          "agent": "agt_01M6SBQ500MQ3CJXHGHHX1A9Z3",
+          "error": null,
+          "request": "egress",
+          "state": "Held"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500MQ3CJXHGHHX1A9Z3": {
+          "connections": 1,
+          "cost": 0,
+          "name": "Lead",
+          "open_tasks": 0,
+          "parent": null,
+          "processes": [],
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "code_dir": "/work/test/store",
+      "connections": {
+        "run_01M6SBQ500FBC0NWMZ920VY9QP/1": {
+          "accepted": true,
+          "agent": "agt_01M6SBQ500MQ3CJXHGHHX1A9Z3",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500CJVGQWY7V6G7VR5D",
+          "launched": true,
+          "model": "fake-small",
+          "purpose": "lead",
+          "session": true,
+          "state": "Ended",
+          "turns": 6,
+          "why": "wake"
+        }
+      },
+      "events": 75,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "",
+      "jobs": {
+        "job_01M6SBQ5001KH7795VZE7SDE0C": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5007JDWFPNP1DV4DVDN": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500AWY52584D9R6DKB9": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500H65JY3PK2YKT4V4X": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500M3HX54ER1EM52BXV": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500NSTAGY1YEJJ2RWYQ": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "lead": "agt_01M6SBQ500MQ3CJXHGHHX1A9Z3",
+      "messages": {
+        "msg_01M6SBQ5003ZQMQX6J8MYW2N3S": {
+          "attachments": 0,
+          "body": "STORE\nPort: 62047",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ5005BJVHBNVAV0BQS02": {
+          "attachments": 0,
+          "body": "The project lead ended its turns without answering \"STORE\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ5006ZZGFY55TZ38S047": {
+          "attachments": 0,
+          "body": "approved: Your held action was Approved by the builder.\nThe builder approved it. Send exactly the same request once more and it goes through, once.\nAction: act_01M6SBQ500BMXESNH064AVK6K4",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "lead_to_builder"
+        },
+        "msg_01M6SBQ500798ZFP85SMKN2TBV": {
+          "attachments": 0,
+          "body": "The project lead ended its turns without answering \"STORE\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ5008HGXQRDHG33PT9MY": {
+          "attachments": 0,
+          "body": "The project lead ended its turns without answering \"STORE\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500EX6NZZF86ZA5THXT": {
+          "attachments": 0,
+          "body": "STORE\nPort: 62047",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500HE15XCAABCWK9Q62": {
+          "attachments": 0,
+          "body": "STORE\nPort: 62047",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500MW6P7ZABV8KH0PJ5": {
+          "attachments": 0,
+          "body": "STORE\nPort: 62047",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500WE9SF3B2E8YR87GS": {
+          "attachments": 0,
+          "body": "approved: Your held action was Approved by the builder.\nThe builder approved it. Send exactly the same request once more and it goes through, once.\nAction: act_01M6SBQ5001P116EBWNKWN78NK",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "lead_to_builder"
+        },
+        "msg_01M6SBQ500WNBP2RXBC4H1QSHN": {
+          "attachments": 0,
+          "body": "The project lead ended its turns without answering \"STORE\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        }
+      },
+      "name": "store",
+      "preview": null,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ500CJVGQWY7V6G7VR5D"
+        ],
+        "ask_me_about": "medium_and_up",
+        "budget": 100000000,
+        "code_mode": false,
+        "effort": {
+          "max": "high",
+          "min": "low"
+        },
+        "max_delegation_depth": 4,
+        "max_open_children": 32,
+        "reflection": {
+          "after_accepted": true,
+          "every": "off"
+        },
+        "remote_repo": false,
+        "review": {
+          "agents": "finished_work",
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "spec_dir": "specs",
+        "specs": true
+      },
+      "signals": {},
+      "skills": [],
+      "tasks": {},
+      "terminals": {},
+      "thread_items": {
+        "agt_01M6SBQ500MQ3CJXHGHHX1A9Z3": {
+          "action": 13,
+          "connection_started": 1,
+          "input": 8,
+          "text": 2,
+          "tool_call": 6,
+          "tool_result": 6,
+          "turn_ended": 6,
+          "turn_started": 6
+        }
+      }
+    }
+  }
+}

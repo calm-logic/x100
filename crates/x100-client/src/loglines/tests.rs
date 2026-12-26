@@ -533,6 +533,32 @@ fn a_routine_request_that_failed_shows_on_its_own_line_and_ends_the_run() {
 }
 
 #[test]
+fn a_request_that_was_not_sent_says_so_and_never_joins_a_count() {
+    let mut log = Log::new();
+    let lead = log.lead;
+    log.routine(lead, "GET", NPM, None);
+    let ProjectEvent::RoutineEgress(mut held_back) = log.events.last().unwrap().event.clone()
+    else {
+        panic!("a routine request")
+    };
+    held_back.action = ActionId::from_u128(77_000);
+    held_back.ended = Ended::NotSent {
+        why: "it leads elsewhere".into(),
+    };
+    log.push(Actor::Agent(lead), ProjectEvent::RoutineEgress(held_back));
+    log.routine(lead, "GET", NPM, None);
+    let shown = log.shown();
+    assert_eq!(shown.len(), 3, "{shown:?}");
+    assert!(
+        shown.contains(
+            &"Lead: Not sent: a GET request to registry.npmjs.org, as it leads elsewhere."
+                .to_owned()
+        ),
+        "{shown:?}"
+    );
+}
+
+#[test]
 fn reads_of_different_paths_share_a_host_count_and_writes_keep_each_method_and_path() {
     let mut log = Log::new();
     let (lead, tech) = (log.lead, log.tech);
