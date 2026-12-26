@@ -511,6 +511,9 @@ After `cargo build --workspace`, run `scripts/test.sh bench`. It selects the `cl
 binaries, the Docker tests of the sandbox contract and the `sshd` tests of `x100-remote`. CI pairs the default job with
 `scripts/test.sh ci`, which runs the same benchmark binaries plus both sets of Docker tests.
 The bubblewrap contract and the benchmark's small tests run in the default profile.
+In the `ci` profile a test that scores an app in a browser runs alone: Chrome can drop requests, even to loopback, when
+a network interface comes or goes, and the Docker tests add and remove some. A failed scenario names the requests the
+browser lost and its reason for each. The same can happen to a real run's score, so score with no containers starting.
 
 Use `cargo nextest list --workspace --profile bench` to inspect benchmark selection.
 Use `--profile default` and `--profile ci` to inspect the groups CI runs. The union of

@@ -63,6 +63,18 @@ async fn the_suite_scores_the_starting_state_and_each_reference_part_exactly() {
     assert_eq!(passed, 25, "{failed:#?}");
 }
 
+async fn score_one(app_py: &str, scenario: &str, browser: &Path) -> (usize, Vec<String>) {
+    let dir = common::dir();
+    let suite_dir = dir.path().join("suite");
+    std::fs::create_dir_all(suite_dir.join("scenarios")).unwrap();
+    std::fs::write(suite_dir.join("suite.toml"), "start = \"python3 app.py\"\n").unwrap();
+    std::fs::write(suite_dir.join("scenarios/01.toml"), scenario).unwrap();
+    let app = dir.path().join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join("app.py"), app_py).unwrap();
+    score(&Suite::read(&suite_dir).unwrap(), &app, browser).await
+}
+
 const SLOW_APP: &str = r#"
 import json, os, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -118,17 +130,48 @@ async fn a_step_waits_for_the_page_to_finish_the_last_before_it_acts() {
     let Some(browser) = common::skip() else {
         return;
     };
-    let dir = common::dir();
-    let suite_dir = dir.path().join("suite");
-    std::fs::create_dir_all(suite_dir.join("scenarios")).unwrap();
-    std::fs::write(suite_dir.join("suite.toml"), "start = \"python3 app.py\"\n").unwrap();
-    std::fs::write(suite_dir.join("scenarios/01.toml"), SLOW_SCENARIO).unwrap();
-    let app = dir.path().join("app");
-    std::fs::create_dir_all(&app).unwrap();
-    std::fs::write(app.join("app.py"), SLOW_APP).unwrap();
-    let suite = Suite::read(&suite_dir).unwrap();
-    let (passed, failed) = score(&suite, &app, &browser).await;
+    let (passed, failed) = score_one(SLOW_APP, SLOW_SCENARIO, &browser).await;
     assert_eq!(passed, 1, "{failed:#?}");
+}
+
+const DROPS_ITS_SCRIPT: &str = r#"
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PAGE = b"""<!doctype html><ul id="books"></ul><script src="/shelf.js"></script>"""
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/shelf.js":
+            self.close_connection = True
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(PAGE)))
+        self.end_headers()
+        self.wfile.write(PAGE)
+
+    def log_message(self, *args):
+        pass
+
+ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
+"#;
+
+const A_SHELF: &str = r##"
+name = "A book on the shelf"
+steps = [{ see = { in = "#books li", text = "Dune" } }]
+"##;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_scenario_names_the_requests_the_browser_lost_and_why() {
+    let Some(browser) = common::skip() else {
+        return;
+    };
+    let (passed, failed) = score_one(DROPS_ITS_SCRIPT, A_SHELF, &browser).await;
+    assert_eq!(passed, 0);
+    assert!(
+        failed[0].contains("the browser lost: Script net::ERR_EMPTY_RESPONSE"),
+        "{failed:#?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
