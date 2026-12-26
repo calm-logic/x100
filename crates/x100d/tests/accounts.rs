@@ -70,7 +70,12 @@ async fn accounts_of_every_kind_read_the_same_after_a_restart() {
         "{other:?}"
     );
 
-    let before = client.state().daemon;
+    let before = client
+        .wait_for(WAIT, |s| {
+            s.daemon.harness(on_token).map(|_| s.daemon.clone())
+        })
+        .await
+        .unwrap();
     let kinds: Vec<_> = before
         .settings()
         .accounts
