@@ -1,15 +1,16 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use x100_core::action::{ActionState, Request};
 use x100_core::agent::{AgentEvent, AgentState};
-use x100_core::event::ProjectEvent;
+use x100_core::comment::Said;
+use x100_core::event::{ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
-use x100_core::fold::{Answer, ChatItem};
+use x100_core::fold::{Answer, ChatItem, MessageRecord};
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, InboxItemId, JobId, MessageId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::message::{Message, Route, Written};
+use x100_core::message::{Message, Route, Written, asks_nothing};
 use x100_core::party::{Actor, Party};
 use x100_core::run::{Lease, LeaseEvent, LeaseGrant, PlannedReason, RunPurpose};
 use x100_core::task::TaskFailure;
@@ -488,6 +489,14 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
         };
         let idle = a.state == AgentState::Working && nothing_waiting && !woken;
         if let Some(event) = next.filter(|_| idle) {
+            if event == AgentEvent::WentIdle {
+                out.extend(answered_from_above(
+                    state,
+                    clock,
+                    e.agent,
+                    e.last_text.as_deref(),
+                ));
+            }
             out.push((
                 Actor::Daemon,
                 ProjectEvent::Agent {
@@ -666,6 +675,72 @@ fn unanswered(
     messages.dedup();
     messages.retain(|m| state.message(*m).is_some_and(|r| r.answer == Answer::Read));
     (!messages.is_empty()).then_some((messages, before + 1))
+}
+
+const NO_WORDS: &str = "It read this message and stopped without writing anything.";
+
+fn answered_from_above(
+    state: &ProjectState,
+    clock: &dyn Clock,
+    agent: AgentId,
+    last_text: Option<&str>,
+) -> Events {
+    let body = last_text
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .unwrap_or(NO_WORDS);
+    owed_above(state, agent)
+        .into_iter()
+        .flat_map(|(to, asked)| {
+            let id = new_id(clock, MessageId::new);
+            let mut message = Message::new(id, Route::Between { from: agent, to }, body.to_owned());
+            message.in_reply_to = Some(asked.message.id);
+            message.thread = asked.message.thread;
+            [
+                (Actor::Agent(agent), ProjectEvent::MessageSent(message)),
+                deliver(clock, to, InboxItem::Message { message: id }),
+            ]
+        })
+        .collect()
+}
+
+fn owed_above(state: &ProjectState, agent: AgentId) -> BTreeMap<AgentId, &MessageRecord> {
+    let mut latest: BTreeMap<AgentId, &MessageRecord> = BTreeMap::new();
+    let mut said: BTreeMap<AgentId, Seq> = BTreeMap::new();
+    for m in state.messages() {
+        match m.message.route {
+            Route::Between { from, to } if to == agent => {
+                let newest = latest.entry(from).or_insert(m);
+                if m.seq > newest.seq {
+                    *newest = m;
+                }
+            }
+            Route::Between { from, to } if from == agent => {
+                let last = said.entry(to).or_insert(m.seq);
+                *last = m.seq.max(*last);
+            }
+            _ => {}
+        }
+    }
+    latest.retain(|from, m| {
+        let retired = state
+            .agent(*from)
+            .is_none_or(|a| a.state == AgentState::Retired);
+        !retired
+            && state.descends_from(agent, *from)
+            && !asks_nothing(&m.message.body)
+            && said.get(from).is_none_or(|last| *last < m.seq)
+            && !reported_since(state, agent, m.seq)
+    });
+    latest
+}
+
+fn reported_since(state: &ProjectState, agent: AgentId, seq: Seq) -> bool {
+    state.tasks().any(|t| {
+        t.thread
+            .iter()
+            .any(|e| e.seq > seq && matches!(e.said, Said::Report { by, .. } if by == agent))
+    })
 }
 
 fn not_answered(state: &ProjectState, messages: &[MessageId]) -> String {

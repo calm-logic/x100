@@ -6,7 +6,7 @@ use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::capacity::Priority;
 use x100_core::comment::Said;
 use x100_core::event::ProjectEvent;
-use x100_core::fold::ProjectState;
+use x100_core::fold::{AgentRecord, ProjectState, TaskRecord};
 use x100_core::id::{AgentId, JobId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
@@ -22,6 +22,8 @@ use crate::ids::new_id;
 use crate::settle::deliver;
 
 pub(crate) const OPEN_TOO_LONG: Duration = Duration::from_secs(24 * 60 * 60);
+
+pub(crate) const WAITS_ON_NOBODY: Duration = Duration::from_secs(10 * 60);
 
 const SETTLE: Duration = Duration::from_secs(10 * 60);
 
@@ -252,7 +254,15 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             seq: t.seq,
         });
     }
-    let lead = state.project().map(|p| p.lead);
+    let on_nobody: Vec<_> = state
+        .agents()
+        .filter_map(|a| waits_on_nobody(state, a))
+        .collect();
+    let lead = state
+        .project()
+        .map(|p| p.lead)
+        .filter(|lead| on_nobody.iter().all(|c| c.manager != *lead));
+    out.extend(on_nobody);
     let open: Vec<_> = state
         .tasks()
         .filter(|t| matches!(t.state, TaskState::Open))
@@ -349,24 +359,88 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
     out
 }
 
-fn going_under(state: &ProjectState, task: TaskId) -> bool {
-    let mut below: Vec<TaskId> = state
+fn waits_on_nobody(state: &ProjectState, a: &AgentRecord) -> Option<Candidate> {
+    let wait = a.waits.values().next()?;
+    let opened = state.job(wait.deadline_job)?.scheduled;
+    let asks_the_builder = state.is_lead(a.id) && state.open_questions().next().is_some()
+        || state.held_actions().any(|held| held.action.agent == a.id);
+    let runs_something = !a.processes.is_empty()
+        || state
+            .live_leases()
+            .any(|l| l.run.agent == a.id && l.background);
+    let comes_back = state.jobs_of(a.id).next().is_some();
+    if asks_the_builder || runs_something || comes_back || state.stop_holding(a.id).is_some() {
+        return None;
+    }
+    let under: Vec<_> = a
+        .open_tasks
+        .iter()
+        .flat_map(|t| below(state, *t))
+        .filter(|t| !t.state.is_finished() && state.reflection_of(t.task.id).is_none())
+        .collect();
+    let all_planned = under
+        .iter()
+        .all(|t| matches!(t.state, TaskState::Open) && !t.assigned_to_builder);
+    if !all_planned || works_under(state, a.id) {
+        return None;
+    }
+    let oldest = under.iter().min_by_key(|t| (t.opened, t.seq))?;
+    let last_said = under
+        .iter()
+        .filter_map(|t| Some(t.thread.last()?.at))
+        .chain(under.iter().map(|t| t.opened))
+        .fold(opened, Ord::max);
+    let tasks: BTreeSet<TaskId> = under.iter().map(|t| t.task.id).collect();
+    Some(Candidate {
+        manager: a.id,
+        work: StuckWork::Open {
+            tasks: tasks.into_iter().collect(),
+            since: oldest.opened,
+        },
+        due: last_said + WAITS_ON_NOBODY,
+        priority: under
+            .iter()
+            .map(|t| t.priority)
+            .max()
+            .unwrap_or(Priority::Normal),
+        seq: oldest.seq,
+    })
+}
+
+fn works_under(state: &ProjectState, agent: AgentId) -> bool {
+    state.agents().any(|a| {
+        a.id != agent
+            && matches!(
+                a.state,
+                AgentState::Working | AgentState::Waiting(Waiting::ForRoom(_))
+            )
+            && state.descends_from(a.id, agent)
+    })
+}
+
+fn below(state: &ProjectState, task: TaskId) -> Vec<&TaskRecord> {
+    let mut to_visit: Vec<TaskId> = state
         .task(task)
         .map(|t| t.children.clone())
         .unwrap_or_default();
-    while let Some(t) = below.pop() {
-        let Some(r) = state.task(t) else {
+    let mut found = Vec::new();
+    while let Some(id) = to_visit.pop() {
+        let Some(t) = state.task(id) else {
             continue;
         };
-        if matches!(
-            r.state,
-            TaskState::Pending(_) | TaskState::InProgress(_) | TaskState::InReview(..)
-        ) {
-            return true;
-        }
-        below.extend(r.children.iter().copied());
+        to_visit.extend(t.children.iter().copied());
+        found.push(t);
     }
-    false
+    found
+}
+
+fn going_under(state: &ProjectState, task: TaskId) -> bool {
+    below(state, task).iter().any(|t| {
+        matches!(
+            t.state,
+            TaskState::Pending(_) | TaskState::InProgress(_) | TaskState::InReview(..)
+        )
+    })
 }
 
 pub(crate) fn tick(state: &ProjectState, clock: &dyn Clock, limits: Limits) -> Events {
