@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The benchmark's browser tests run alone in CI (2026-12-25, issue 137).** They failed now and then on pages that
+  lost a request. Chrome can lose one, even to loopback, when a network interface comes or goes, as the Docker tests
+  beside them make happen: 5 of 15 trial runs lost one with interfaces changing, none of 14 without. A failed scenario
+  now names the requests the browser lost. Checked by `x100-bench/tests/suite.rs`. Not shown: that this caused those
+  failures in CI.
 - **A held request tried again adds no card (2026-12-25, issue 186).** Each retry of a request that waited for the
   builder added another card. The retry now gets the held one's answer, and the decision model is not asked again. The
   Log no longer says "Sent" for a request x100 kept back. Checked by `x100d/tests/gate.rs` and `decision.rs`. Two copies

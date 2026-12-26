@@ -4,8 +4,11 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use chromiumoxide::browser::{Browser, BrowserConfig};
+use chromiumoxide::cdp::browser_protocol::network::{EnableParams, EventLoadingFailed};
 use chromiumoxide::cdp::js_protocol::runtime::EvaluateParams;
+use chromiumoxide::listeners::EventStream;
 use chromiumoxide::page::Page;
+use futures::FutureExt;
 use futures::stream::{self, StreamExt};
 use serde_json::Value;
 use tokio::process::{Child, Command};
@@ -225,11 +228,36 @@ async fn scenario(
         .new_page("about:blank")
         .await
         .map_err(|e| format!("the page could not be opened: {e}"))?;
-    let played = steps(&page, &app.origin, scenario).await;
+    let mut lost = lost_requests(&page).await?;
+    let played = steps(&page, &app.origin, scenario)
+        .await
+        .map_err(|why| with_reasons(why, &mut lost));
     let _ = page.close().await;
     let ran = app.running();
     drop(app);
     played.and(ran)
+}
+
+async fn lost_requests(page: &Page) -> Result<EventStream<EventLoadingFailed>, String> {
+    let unwatched = |e| format!("the page's requests could not be watched: {e}");
+    let lost = page.event_listener().await.map_err(unwatched)?;
+    page.execute(EnableParams::default())
+        .await
+        .map_err(unwatched)?;
+    Ok(lost)
+}
+
+fn with_reasons(why: String, lost: &mut EventStream<EventLoadingFailed>) -> String {
+    let mut reasons = Vec::new();
+    while let Some(Some(request)) = lost.next().now_or_never() {
+        if !request.canceled.unwrap_or(false) {
+            reasons.push(format!("{:?} {}", request.r#type, request.error_text));
+        }
+    }
+    match reasons.is_empty() {
+        true => why,
+        false => format!("{why} (requests the browser lost: {})", reasons.join(", ")),
+    }
 }
 
 struct Port {
