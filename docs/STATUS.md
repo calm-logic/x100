@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A Claude turn that waits on background work no longer ends early (2026-12-25, issue 151).** Right after a turn
+  stops with a monitor or a command still running, Claude Code reports that it is working and names that work. x100
+  took this for Claude carrying on, and on a loaded machine ended the turn. It now goes on waiting. Checked by a unit
+  test in `x100-harness` and by `x100-harness/tests/claude_terminal.rs` with the installed Claude Code.
 - **The benchmark's browser tests run alone in CI (2026-12-25, issue 137).** They failed now and then on pages that
   lost a request. Chrome can lose one, even to loopback, when a network interface comes or goes, as the Docker tests
   beside them make happen: 5 of 15 trial runs lost one with interfaces changing, none of 14 without. A failed scenario
