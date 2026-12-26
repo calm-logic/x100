@@ -413,6 +413,7 @@ pub enum ActionEvent {
     Denied,
     CarriedOut,
     Failed { error: String },
+    NotSent { why: String },
     Refused { error: String },
 }
 
@@ -426,6 +427,7 @@ impl ActionEvent {
             ActionEvent::Denied => "Denied",
             ActionEvent::CarriedOut => "CarriedOut",
             ActionEvent::Failed { .. } => "Failed",
+            ActionEvent::NotSent { .. } => "NotSent",
             ActionEvent::Refused { .. } => "Refused",
         }
     }
@@ -436,6 +438,7 @@ impl ActionEvent {
 pub enum Ended {
     CarriedOut,
     Failed { error: String },
+    NotSent { why: String },
 }
 
 impl Ended {
@@ -446,12 +449,13 @@ impl Ended {
         }
     }
 
-    fn event(&self) -> ActionEvent {
+    pub fn event(&self) -> ActionEvent {
         match self {
             Ended::CarriedOut => ActionEvent::CarriedOut,
             Ended::Failed { error } => ActionEvent::Failed {
                 error: error.clone(),
             },
+            Ended::NotSent { why } => ActionEvent::NotSent { why: why.clone() },
         }
     }
 }
@@ -539,7 +543,7 @@ pub fn next(state: &ActionState, event: &ActionEvent) -> Result<ActionState, Rej
         (S::Held, E::Approved) => Some(S::Approved),
         (S::Held, E::Denied) => Some(S::Denied),
         (S::Allowed | S::Approved, E::CarriedOut) => Some(S::CarriedOut),
-        (S::Allowed | S::Approved, E::Failed { .. })
+        (S::Allowed | S::Approved, E::Failed { .. } | E::NotSent { .. })
         | (S::Classified | S::Held, E::Refused { .. }) => Some(S::Failed),
         _ => None,
     };

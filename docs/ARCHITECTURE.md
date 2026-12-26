@@ -5160,7 +5160,7 @@ runs on stays refused.
   asks again, so a name can't be pointed at something else later.
 - The gate rules on the name first, and only then does the proxy look it up. A lookup is itself a way out: an agent
   could put what it knows into a name. If the name leads to a private address that is not approved yet, the first
-  action ends as not sent, and a second one that carries the addresses is put to the gate. The proxy then connects
+  action ends as `NotSent`, and a second one that carries the addresses is put to the gate. The proxy then connects
   only to the addresses it found, and looks nothing up again for that connection.
 - A write to an unknown name can so ask twice at "Medium and up": once for the write and once for where it leads.
   The second approval covers the retry whole.
@@ -5179,6 +5179,12 @@ decision. On Approve:
   command at once with a denial that says it is held.
 - A held proxy request got a 403 naming the action. The agent's identical retry now goes through once. Grants
   are rebuilt from the log, so they survive a restart.
+
+A proxy request tried again while it is still held gets the held action's answer and no action of its own
+(`still_held` in `x100-orch/src/admit.rs`). The same request is the same agent's, with the same method, host, path, git
+service and private addresses. The path is the one the log keeps, without its query. A decision model is not asked
+again either, so an agent can't repeat a request until the model lets it through. If the builder's level no longer
+holds what the action was rated, the retry is ruled on afresh. A held command still adds an action each time.
 
 The decision goes to the agent's inbox, so it reaches the agent even if its connection has changed meanwhile. It
 carries the result: the held call's reply, why it failed, or that the same request may be sent once more.
@@ -5225,7 +5231,9 @@ batches until the requested range ends or it has 200 visible events. Sequence nu
 continuation refer to the original project log. The builder's audit view keeps the entire log.
 
 **As built.** The one event is `RoutineEgress`: the agent, its lease, the method, host and path, the rule's kind and
-words, and whether the request was carried out or failed, with why. It is written when the proxy reports how the
+words, and whether the request was carried out, failed, or was not sent, with why. Not sent (`NotSent`) are
+requests x100 kept back itself: to a host the proxy refuses, dropped telemetry, and a name that leads to a private
+address, which is asked about on its own. The Log's line for one begins with "Not sent". It is written when the proxy reports how the
 request ended, so nothing is written to the log before a routine request goes out. A daemon that stops between
 letting one out and its report leaves no record of that request; every other ruling is recorded before the
 requester is answered. The fold puts the event through the action machine's steps and makes the record the four

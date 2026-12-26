@@ -327,10 +327,9 @@ async fn forward(
                 .asks_about(ctx.requester, &target.host, &private)
                 .await
         {
-            report.finish(EgressOutcome::Failed(format!(
-                "not sent: {} leads to a private address, which is asked about on its own",
-                target.host
-            )));
+            report.finish(EgressOutcome::NotSent(
+                "it leads to a private address, which is asked about on its own".into(),
+            ));
             let asked = Report::new(ctx, &method, &target.host, target.port)
                 .at(&path, git)
                 .to(&private);

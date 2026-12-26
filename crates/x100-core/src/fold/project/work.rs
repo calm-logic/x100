@@ -594,6 +594,7 @@ impl ProjectState {
             }
             ActionEvent::CarriedOut => self.lead_wait_carried_out(id),
             ActionEvent::Failed { error } => rec.error = Some(error.clone()),
+            ActionEvent::NotSent { why } => rec.error = Some(format!("not sent: {why}")),
             ActionEvent::Refused { error } => {
                 rec.error = Some(error.clone());
                 ch.part(ProjectPart::HeldActions);
