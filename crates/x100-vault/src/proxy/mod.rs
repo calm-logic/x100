@@ -102,6 +102,7 @@ pub enum EgressOutcome {
     NotAdmitted,
     Dropped,
     Tunnelled,
+    NotSent(String),
     Failed(String),
 }
 

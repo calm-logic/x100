@@ -36,6 +36,7 @@ fn events() -> Vec<ActionEvent> {
         ActionEvent::Failed {
             error: String::new(),
         },
+        ActionEvent::NotSent { why: String::new() },
     ]
 }
 

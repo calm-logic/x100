@@ -1,0 +1,357 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "devices": {},
+    "events": 8,
+    "harnesses": {
+      "hns_01M6SBQ500RNEGX6AAYTTE0KXW": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500GZ2VN7390FVT3S32": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ500BGV9R76JKZ81H6NY"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 0,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 0,
+      "github": null,
+      "gitlab": false,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "lead_and_delegators_below": 97,
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 0,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_connection_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_connections_per_login": 4,
+      "turns_without_progress": 1,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ500BGV9R76JKZ81H6NY": {
+      "actions": {
+        "act_01M6SBQ5006C4T44NB596X403V": {
+          "agent": "agt_01M6SBQ500Z693A72E2NAAGACQ",
+          "error": "not sent: it leads to a private address, which is asked about on its own",
+          "request": "egress",
+          "state": "Failed"
+        },
+        "act_01M6SBQ500FY3EBA0JEBSDT8PY": {
+          "agent": "agt_01M6SBQ500Z693A72E2NAAGACQ",
+          "error": "not sent: it leads to a private address, which is asked about on its own",
+          "request": "egress",
+          "state": "Failed"
+        },
+        "act_01M6SBQ500HT5FFTMD031EKYR6": {
+          "agent": "agt_01M6SBQ500Z693A72E2NAAGACQ",
+          "error": null,
+          "request": "egress",
+          "state": "Held"
+        },
+        "act_01M6SBQ500PFKMW57FC8FQVBNE": {
+          "agent": "agt_01M6SBQ500Z693A72E2NAAGACQ",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500S4VMAEEHPF572R2K": {
+          "agent": "agt_01M6SBQ500Z693A72E2NAAGACQ",
+          "error": null,
+          "request": "egress",
+          "state": "Held"
+        },
+        "act_01M6SBQ500XNM1EHHH693BQH4F": {
+          "agent": "agt_01M6SBQ500Z693A72E2NAAGACQ",
+          "error": "not sent: it leads to a private address, which is asked about on its own",
+          "request": "egress",
+          "state": "Failed"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500Z693A72E2NAAGACQ": {
+          "connections": 1,
+          "cost": 0,
+          "name": "Lead",
+          "open_tasks": 0,
+          "parent": null,
+          "processes": [],
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "code_dir": "/work/test/nas-again",
+      "connections": {
+        "run_01M6SBQ500A4AEH8XRBZF74QX0/1": {
+          "accepted": true,
+          "agent": "agt_01M6SBQ500Z693A72E2NAAGACQ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500RNEGX6AAYTTE0KXW",
+          "launched": true,
+          "model": "fake-small",
+          "purpose": "lead",
+          "session": true,
+          "state": "Ended",
+          "turns": 6,
+          "why": "wake"
+        }
+      },
+      "events": 77,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "",
+      "jobs": {
+        "job_01M6SBQ5001DB6KY5SD1X2AAG5": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5002W3GGQDEMM62SJC0": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5005Z867AE3YTT7YDJX": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500C0MVDJYKBMB5283D": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500TC2JJJYRYC34QFGY": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500XRNR7S4JFRJFZ05D": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "lead": "agt_01M6SBQ500Z693A72E2NAAGACQ",
+      "messages": {
+        "msg_01M6SBQ5004FAM06QRAFCKZHJC": {
+          "attachments": 0,
+          "body": "The project lead ended its turns without answering \"NAS\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ5007KM028CKP6TDEPGB": {
+          "attachments": 0,
+          "body": "NAS\nPort: 62147",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500B3F9KGY0ECJ9827R": {
+          "attachments": 0,
+          "body": "NAS\nPort: 62147",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500D9VVRYGYY71TRB3E": {
+          "attachments": 0,
+          "body": "The project lead ended its turns without answering \"STORE\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500GKZ8NNY0CVPHMCHT": {
+          "attachments": 0,
+          "body": "The project lead ended its turns without answering \"NAS\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500K2X60SHH3T8XBJ17": {
+          "attachments": 0,
+          "body": "approved: Your held action was Approved by the builder.\nThe builder approved it. Send exactly the same request once more and it goes through, once.\nAction: act_01M6SBQ500PFKMW57FC8FQVBNE",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "lead_to_builder"
+        },
+        "msg_01M6SBQ500N8B99E4407B61W10": {
+          "attachments": 0,
+          "body": "The project lead ended its turns without answering \"NAS\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500NS62W2BCMTF1S4W2": {
+          "attachments": 0,
+          "body": "NAS\nPort: 62147",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500QAN2SJ44RTHW3HDT": {
+          "attachments": 0,
+          "body": "STORE\nPort: 62147",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500VMXYJKMXS303M9S7": {
+          "attachments": 0,
+          "body": "NAS\nPort: 62147",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500YZBB4YXP6VY1DE1X": {
+          "attachments": 0,
+          "body": "The project lead ended its turns without answering \"NAS\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        }
+      },
+      "name": "nas-again",
+      "preview": null,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ500RNEGX6AAYTTE0KXW"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "code_mode": false,
+        "effort": {
+          "max": "high",
+          "min": "low"
+        },
+        "max_delegation_depth": 4,
+        "max_open_children": 32,
+        "reflection": {
+          "after_accepted": true,
+          "every": "off"
+        },
+        "remote_repo": false,
+        "review": {
+          "agents": "finished_work",
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "spec_dir": "specs",
+        "specs": true
+      },
+      "signals": {},
+      "skills": [],
+      "tasks": {},
+      "terminals": {},
+      "thread_items": {
+        "agt_01M6SBQ500Z693A72E2NAAGACQ": {
+          "action": 11,
+          "connection_started": 1,
+          "input": 8,
+          "text": 1,
+          "tool_call": 6,
+          "tool_result": 6,
+          "turn_ended": 6,
+          "turn_started": 6
+        }
+      }
+    }
+  }
+}

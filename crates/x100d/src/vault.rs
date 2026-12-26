@@ -120,6 +120,7 @@ pub fn drain(
                 EgressOutcome::HostRefused => EgressEnd::RefusedByProxy,
                 EgressOutcome::NotAdmitted => EgressEnd::NotAdmitted,
                 EgressOutcome::Dropped => EgressEnd::Dropped,
+                EgressOutcome::NotSent(why) => EgressEnd::NotSent(why.clone()),
                 EgressOutcome::Failed(why) => EgressEnd::Failed(why.clone()),
             };
             let requester = report.requester;

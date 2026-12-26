@@ -288,6 +288,9 @@ fn action_transitions() {
     let failed = E::Failed {
         error: "exit 1".into(),
     };
+    let not_sent = E::NotSent {
+        why: "it leads elsewhere".into(),
+    };
     let events = [
         classified.clone(),
         E::Allowed,
@@ -296,6 +299,7 @@ fn action_transitions() {
         E::Denied,
         E::CarriedOut,
         failed.clone(),
+        not_sent.clone(),
     ];
     let accepted = [
         (S::Proposed, classified, S::Classified),
@@ -307,6 +311,8 @@ fn action_transitions() {
         (S::Approved, E::CarriedOut, S::CarriedOut),
         (S::Allowed, failed.clone(), S::Failed),
         (S::Approved, failed, S::Failed),
+        (S::Allowed, not_sent.clone(), S::Failed),
+        (S::Approved, not_sent, S::Failed),
     ];
     check_table(
         MachineKind::Action,

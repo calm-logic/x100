@@ -1,7 +1,7 @@
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use x100_core::action::{Action, Request};
+use x100_core::action::{Action, Ended, Request};
 use x100_core::credential::CredentialUse;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{ActionId, AgentId, ProjectId};
@@ -25,7 +25,8 @@ impl Orchestrator {
         uses: Vec<CredentialUse>,
         end: EgressEnd,
     ) {
-        let let_out = action.and_then(|id| {
+        let used = action.filter(|_| end != EgressEnd::NotAdmitted);
+        let let_out = used.and_then(|id| {
             self.shared
                 .in_flight
                 .lock()
@@ -49,20 +50,21 @@ impl Orchestrator {
             return;
         };
         let mut events: ctx::Events = Vec::new();
-        let error = match &end {
-            EgressEnd::Went => None,
-            EgressEnd::Failed(why) => Some(why.clone()),
-            EgressEnd::RefusedByProxy => Some(format!("the proxy refuses {host}")),
-            EgressEnd::NotAdmitted => None,
-            EgressEnd::Dropped => Some(format!("not sent: {host} telemetry dropped by default")),
+        let not_sent = |why: String| Ended::NotSent { why };
+        let ended = match &end {
+            EgressEnd::Went | EgressEnd::NotAdmitted => Ended::CarriedOut,
+            EgressEnd::Failed(why) => Ended::Failed { error: why.clone() },
+            EgressEnd::NotSent(why) => not_sent(why.clone()),
+            EgressEnd::RefusedByProxy => not_sent(format!("the proxy refuses {host}")),
+            EgressEnd::Dropped => not_sent(format!("{host} telemetry is dropped by default")),
         };
         match (action, &end) {
             (Some(_), EgressEnd::NotAdmitted) => {}
             (Some(id), _) => match let_out {
                 Some(LetOut::Routine(routine)) => {
-                    events.push(gate::routine_ended(*routine, error));
+                    events.push(gate::routine_ended(*routine, ended));
                 }
-                Some(LetOut::Granted) | None => events.push(gate::finished(id, error)),
+                Some(LetOut::Granted) | None => events.push(gate::ended(id, &ended)),
             },
             (None, EgressEnd::NotAdmitted) => {
                 eprintln!("x100: a request to {host} went out before the gate was ready: refused");
@@ -80,10 +82,10 @@ impl Orchestrator {
                     request: request.clone(),
                 };
                 match gate::routine(&action, &ruling) {
-                    Some(routine) => events.push(gate::routine_ended(routine, error)),
+                    Some(routine) => events.push(gate::routine_ended(routine, ended)),
                     None => {
                         events.extend(gate::proposed(&action, &ruling));
-                        events.push(gate::finished(action.id, error));
+                        events.push(gate::ended(action.id, &ended));
                     }
                 }
             }
@@ -108,6 +110,7 @@ impl Orchestrator {
 pub enum EgressEnd {
     Went,
     Failed(String),
+    NotSent(String),
     RefusedByProxy,
     NotAdmitted,
     Dropped,

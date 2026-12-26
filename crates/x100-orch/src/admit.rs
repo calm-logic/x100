@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use x100_core::action::{Action, Request, RoutineEgress};
+use x100_core::action::{Action, Permit, Request, RoutineEgress};
 use x100_core::id::{ActionId, AgentId};
 use x100_core::run::Lease;
 use x100_gate::{AllowedOnce, Asked, Pending, Ruling, Verdict};
@@ -134,6 +134,10 @@ fn rules(
         }
         verdict => verdict,
     };
+    let goes = matches!(&verdict, Verdict::Ruled(ruling) if !ruling.is_held());
+    if !goes && let Some(held) = w.read(|s| still_held(s, &action)) {
+        return Ok(First::Done(held));
+    }
     match verdict {
         Verdict::Ruled(ruling) => {
             if let Some(routine) = gate::routine(&action, &ruling) {
@@ -182,6 +186,33 @@ fn grant(
     None
 }
 
+fn still_held(state: &x100_core::fold::ProjectState, again: &Action) -> Option<Admitted> {
+    state
+        .held_actions()
+        .filter(|h| h.action.agent == again.agent && same_egress(&again.request, &h.action.request))
+        .find_map(|h| {
+            let ruling = Ruling::now(state, h.classification.clone()?);
+            ruling.is_held().then(|| answer_for(&h.action, &ruling))
+        })
+}
+
+fn same_egress(again: &Request, held: &Request) -> bool {
+    let (
+        Request::Egress {
+            git, private: to, ..
+        },
+        Request::Egress {
+            git: held_git,
+            private: held_to,
+            ..
+        },
+    ) = (again, held)
+    else {
+        return false;
+    };
+    Permit::of(again) == Permit::of(held) && git == held_git && (to.is_empty() || to == held_to)
+}
+
 fn answer_for(action: &Action, ruling: &Ruling) -> Admitted {
     match ruling {
         Ruling::Allow(_) => Admitted::Go(action.id),
@@ -197,5 +228,59 @@ fn unrecorded(error: String) -> Admitted {
     Admitted::Refused {
         action: None,
         why: "x100 refused this: it could not be recorded".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::IpAddr;
+
+    use x100_core::action::{GitService, Request};
+    use x100_core::id::RunId;
+    use x100_core::run::Lease;
+
+    use super::same_egress;
+
+    fn egress(run: u128, method: &str, path: &str, private: &[IpAddr]) -> Request {
+        Request::Egress {
+            lease: Lease::first(RunId::from_u128(run)),
+            host: "nas.x100.test".into(),
+            method: method.into(),
+            path: path.into(),
+            git: None,
+            private: private.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_retry_is_the_same_method_host_path_git_service_and_private_addresses() {
+        let (one, other) = ([10, 0, 0, 1].into(), [10, 0, 0, 2].into());
+        let held = egress(1, "GET", "/status", &[one]);
+        assert!(same_egress(&egress(2, "GET", "/status", &[one]), &held));
+        assert!(
+            same_egress(&egress(1, "GET", "/status", &[]), &held),
+            "the name has not been looked up yet"
+        );
+        let by_name = egress(1, "GET", "/status", &[]);
+        assert!(!same_egress(&held, &by_name), "an address is asked about");
+        let mut push = held.clone();
+        if let Request::Egress { git, .. } = &mut push {
+            *git = Some(GitService::Push);
+        }
+        let command = Request::Command {
+            lease: Lease::first(RunId::from_u128(1)),
+            command: "ls".into(),
+        };
+        for again in [
+            egress(1, "POST", "/status", &[one]),
+            egress(1, "GET", "/files", &[one]),
+            egress(1, "GET", "/status", &[other]),
+            egress(1, "GET", "/status", &[one, other]),
+            push,
+            command.clone(),
+        ] {
+            assert!(!same_egress(&again, &held), "{again:?}");
+        }
+        assert!(!same_egress(&command, &command), "commands ask each time");
     }
 }
