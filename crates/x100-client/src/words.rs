@@ -274,6 +274,10 @@ pub fn project_name(p: Option<&x100_core::fold::ProjectState>) -> String {
         .to_owned()
 }
 
+pub fn listed_name(p: &x100_proto::ProjectSummary) -> &str {
+    p.name.as_deref().unwrap_or("Loading project")
+}
+
 pub fn agents(n: usize) -> String {
     if n == 1 {
         "1 agent".into()

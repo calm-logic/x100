@@ -781,9 +781,10 @@ impl Conn {
             }
         }
         let hub = Arc::clone(&self.hub);
-        let mut registered = blocking(move || hub.register(p.resume)).await?;
+        let mut registered = blocking(move || hub.register(p.resume, p.only.as_ref())).await?;
         let phone = matches!(self.peer, Peer::Phone(_));
         let mut snapshot = registered.snapshot.take();
+        let added = std::mem::take(&mut registered.added);
         if let Some(snapshot) = snapshot.as_mut().filter(|_| phone) {
             snapshot.daemon = snapshot.daemon.projects_only();
         }
@@ -801,6 +802,7 @@ impl Conn {
         Ok(serde_json::to_value(Subscribed {
             subscription: id,
             snapshot,
+            added,
         })
         .expect("results serialise"))
     }
@@ -990,6 +992,7 @@ async fn follow_logs(
         daemon,
         projects,
         mut new_projects,
+        follows_new,
         ..
     } = registered;
     let mut tasks = JoinSet::new();
@@ -1015,6 +1018,9 @@ async fn follow_logs(
         }));
     }
     while let Some(NewProject { id: project, store }) = new_projects.recv().await {
+        if !follows_new {
+            continue;
+        }
         let Ok(rx) = blocking(move || store.log.follow_after(None)).await else {
             continue;
         };

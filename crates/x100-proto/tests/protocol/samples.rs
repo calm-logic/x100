@@ -230,13 +230,17 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(
-            Subscribe { resume: None },
+            Subscribe {
+                resume: None,
+                only: None,
+            },
             Subscribed {
                 subscription: SubscriptionId(1),
                 snapshot: Some(Snapshot {
                     daemon: new_daemon(),
                     projects: [(prj, small_project())].into(),
                 }),
+                added: Default::default(),
             },
         ),
         s(
@@ -701,6 +705,8 @@ pub fn samples() -> Vec<Sample> {
                     live: true,
                     agents: 4,
                     archived: false,
+                    paused: false,
+                    waiting: 2,
                 }],
             },
         ),

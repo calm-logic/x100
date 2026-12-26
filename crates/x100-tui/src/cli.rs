@@ -207,7 +207,7 @@ pub(crate) fn out(line: &str) -> Result<(), Stop> {
     Ok(())
 }
 
-fn project_for(
+async fn project_for(
     client: &Client,
     given: Option<ProjectId>,
     remember: &Remember,
@@ -215,7 +215,8 @@ fn project_for(
     let env = std::env::var("X100_PROJECT")
         .ok()
         .and_then(|v| v.parse::<ProjectId>().ok());
-    let held: Vec<ProjectId> = client.with_state(|s| s.projects.keys().copied().collect());
+    let listed = client.request(x100_proto::ListProjects {}).await?;
+    let held: Vec<ProjectId> = listed.projects.iter().map(|p| p.project).collect();
     if let Some(p) = given.or(env).or(remember.read().project) {
         return if held.contains(&p) {
             Ok(p)
@@ -232,6 +233,16 @@ fn project_for(
             "more than one project: give --project ID".into(),
         )),
     }
+}
+
+async fn held_project(
+    client: &Client,
+    given: Option<ProjectId>,
+    remember: &Remember,
+) -> Result<ProjectId, Stop> {
+    let id = project_for(client, given, remember).await?;
+    client.hold(id).await?;
+    Ok(id)
 }
 
 async fn message(text: String) -> Result<String, Stop> {
@@ -253,20 +264,16 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             Ok(())
         }
         Command::Projects => {
-            let rows: Vec<String> = client.with_state(|s| {
-                s.projects
-                    .iter()
-                    .map(|(id, p)| {
-                        format!(
-                            "{id}\t{}\t{}\t{}",
-                            field(&words::project_name(Some(p))),
-                            p.agent_count(),
-                            if p.is_live() { "live" } else { "idle" }
-                        )
-                    })
-                    .collect()
-            });
-            rows.iter().try_for_each(|r| out(r))
+            let listed = client.request(x100_proto::ListProjects {}).await?;
+            listed.projects.iter().try_for_each(|p| {
+                out(&format!(
+                    "{}\t{}\t{}\t{}",
+                    p.project,
+                    field(words::listed_name(p)),
+                    p.agents,
+                    if p.live { "live" } else { "idle" }
+                ))
+            })
         }
         Command::New {
             source,
@@ -283,7 +290,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             out(&id.to_string())
         }
         Command::Conversations { project } => {
-            let id = project_for(&client, project, remember)?;
+            let id = held_project(&client, project, remember).await?;
             let p = client
                 .project(id)
                 .ok_or_else(|| Stop::Failed(format!("no project {id}")))?;
@@ -302,7 +309,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             target,
             message: text,
         } => {
-            let id = project_for(&client, project, remember)?;
+            let id = held_project(&client, project, remember).await?;
             let body = message(text).await?;
             if body.is_empty() {
                 return Err(Stop::Usage("the message is empty".into()));
@@ -325,7 +332,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             out(&sent.to_string())
         }
         Command::Actions { project } => {
-            let id = project_for(&client, project, remember)?;
+            let id = held_project(&client, project, remember).await?;
             let rows = client.with_state(|s| {
                 let (Some(p), d) = (s.projects.get(&id), &s.daemon) else {
                     return Vec::new();
@@ -401,7 +408,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             action,
             approve,
         } => {
-            let id = project_for(&client, project, remember)?;
+            let id = project_for(&client, project, remember).await?;
             let decision = if approve {
                 Decision::Approved
             } else {
@@ -414,7 +421,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             ))
         }
         Command::Tasks { project } => {
-            let id = project_for(&client, project, remember)?;
+            let id = held_project(&client, project, remember).await?;
             let rows = client.with_state(|s| {
                 let Some(p) = s.projects.get(&id) else {
                     return Vec::new();
@@ -446,7 +453,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             filter,
             json,
         } => {
-            let project = project_for(&client, project, remember)?;
+            let project = project_for(&client, project, remember).await?;
             let t = client
                 .request(x100_proto::TaskThroughput {
                     project,
@@ -463,6 +470,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
                 .try_for_each(|r| out(r))
         }
         Command::Waiting => {
+            client.hold_everything().await?;
             let open = x100_client::waiting::inbox(&client).await?;
             let rows = client.with_state(|s| {
                 open.iter()
@@ -481,7 +489,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             rows.iter().try_for_each(|r| out(r))
         }
         Command::Pause { project, pause } => {
-            let id = project_for(&client, project, remember)?;
+            let id = project_for(&client, project, remember).await?;
             if pause {
                 client
                     .request(x100_proto::PauseProject { project: id })
@@ -499,7 +507,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             target,
             again,
         } => {
-            let id = project_for(&client, project, remember)?;
+            let id = project_for(&client, project, remember).await?;
             if again {
                 client
                     .request(x100_proto::StartWorkAgain {
@@ -523,16 +531,16 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             out("stopped everything; every project is paused")
         }
         Command::AfterMerge { project, what } => {
-            let id = project_for(&client, project, remember)?;
+            let id = held_project(&client, project, remember).await?;
             after_merge(&client, id, what).await
         }
         Command::Pipeline { project, what } => {
-            let id = project_for(&client, project, remember)?;
+            let id = held_project(&client, project, remember).await?;
             pipeline(&client, id, what).await
         }
         Command::Machines(what) => crate::machines::machines(&client, what).await,
         Command::Environments { project, what } => {
-            let id = project_for(&client, project, remember)?;
+            let id = held_project(&client, project, remember).await?;
             crate::machines::environments(&client, id, what).await
         }
         Command::Skills {
@@ -548,7 +556,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             housekeeping,
             follow,
         } => {
-            let id = project_for(&client, project, remember)?;
+            let id = held_project(&client, project, remember).await?;
             log(&client, id, last, raw, housekeeping, follow).await
         }
         Command::Chat {
@@ -556,7 +564,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             target,
             follow,
         } => {
-            let id = project_for(&client, project, remember)?;
+            let id = held_project(&client, project, remember).await?;
             chat(&client, id, target, follow).await
         }
     }
@@ -795,9 +803,9 @@ async fn skills(
 ) -> Result<(), Stop> {
     use crate::args::SkillsCmd;
     let resolved_project = match (project, scope) {
-        (Some(p), _) => Some(project_for(client, Some(p), remember)?),
+        (Some(p), _) => Some(project_for(client, Some(p), remember).await?),
         (None, Some(x100_core::skill::SkillScope::Project)) => {
-            Some(project_for(client, None, remember)?)
+            Some(project_for(client, None, remember).await?)
         }
         (None, _) => None,
     };

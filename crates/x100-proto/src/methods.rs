@@ -102,7 +102,9 @@ methods! {
     /// Subscribes to the daemon's log and every project's. Without `resume` the result carries a
     /// snapshot, and every event notified on the subscription is after it, once, in order, per log.
     /// With `resume`, the events after the cursor are notified first and the result carries no
-    /// snapshot. A project created later is followed from its first event.
+    /// snapshot. A project created later is followed from its first event. With `only`, just the
+    /// projects it names are followed, and one created later is not. One of them that `resume`
+    /// does not name comes whole in `added`, and one that is not open is left out.
     Subscribe, "events.subscribe", Subscribe => Subscribed, [Rejected];
 
     /// Ends a subscription, of events, of a thread or of a terminal.
@@ -299,7 +301,7 @@ methods! {
     /// connected, `wrong_state`; when Homebox cannot be asked, `unavailable`.
     ListHomeboxProjects, "integrations.homebox_projects", ListHomeboxProjects => HomeboxProjects, [WrongState, Unavailable];
 
-    /// Lists projects with the sidebar's line for each.
+    /// Lists projects with the sidebar's line for each, and how many things wait for the builder.
     ListProjects, "projects.list", ListProjects => ProjectList, [];
 
     /// One project's state as a one-off read.

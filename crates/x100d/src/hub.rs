@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -177,9 +177,11 @@ pub struct Hub {
 
 pub struct Registered {
     pub snapshot: Option<Snapshot>,
+    pub added: BTreeMap<ProjectId, ProjectState>,
     pub daemon: Follow<DaemonEvent>,
     pub projects: Vec<(ProjectId, Follow<ProjectEvent>)>,
     pub new_projects: mpsc::UnboundedReceiver<NewProject>,
+    pub follows_new: bool,
 }
 
 impl Hub {
@@ -441,10 +443,16 @@ impl Hub {
         });
     }
 
-    pub fn register(&self, resume: Option<Cursor>) -> Result<Registered, RpcError> {
+    pub fn register(
+        &self,
+        resume: Option<Cursor>,
+        only: Option<&BTreeSet<ProjectId>>,
+    ) -> Result<Registered, RpcError> {
         let mut p = self.projects();
         let (new_tx, new_projects) = mpsc::unbounded_channel();
         let reject = |m: String| RpcError::new(ErrorCode::Rejected, m);
+        let follows_new = only.is_none();
+        let wanted = |id: &ProjectId| only.is_none_or(|only| only.contains(id));
         let registered = match resume {
             None => {
                 let (daemon_state, daemon) = self.log.snapshot_and_follow();
@@ -453,16 +461,18 @@ impl Hub {
                     projects: BTreeMap::new(),
                 };
                 let mut follows = Vec::new();
-                for (id, store) in &p.open {
+                for (id, store) in p.open.iter().filter(|(id, _)| wanted(id)) {
                     let (state, follow): (ProjectState, _) = store.log.snapshot_and_follow();
                     snapshot.projects.insert(*id, state);
                     follows.push((*id, follow));
                 }
                 Registered {
                     snapshot: Some(snapshot),
+                    added: BTreeMap::new(),
                     daemon,
                     projects: follows,
                     new_projects,
+                    follows_new,
                 }
             }
             Some(cursor) => {
@@ -479,8 +489,15 @@ impl Hub {
                     .follow_after(cursor.daemon)
                     .map_err(|e| crate::methods::store_error(&e))?;
                 let mut follows = Vec::new();
-                for (id, store) in &p.open {
+                let mut added = BTreeMap::new();
+                for (id, store) in p.open.iter().filter(|(id, _)| wanted(id)) {
                     let after = cursor.projects.get(id).copied();
+                    if only.is_some() && after.is_none() {
+                        let (state, follow) = store.log.snapshot_and_follow();
+                        added.insert(*id, state);
+                        follows.push((*id, follow));
+                        continue;
+                    }
                     if after > store.log.last() {
                         return Err(reject(format!("the cursor is ahead of project {id}'s log")));
                     }
@@ -492,9 +509,11 @@ impl Hub {
                 }
                 Registered {
                     snapshot: None,
+                    added,
                     daemon,
                     projects: follows,
                     new_projects,
+                    follows_new,
                 }
             }
         };
