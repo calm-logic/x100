@@ -5,6 +5,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent that read a message with no task retires (2026-12-25, issue 193).** It read it in a run on no task, which
+  stays open for as long as the agent lives, and an agent with an open run never retired. Only a run on a task holds it
+  now. Checked by `x100-orch/src/watchdog.rs`. Not measured: how many agents a real project keeps this way.
 - **The benchmark's browser tests run alone in CI (2026-12-25, issue 137).** They failed now and then on pages that
   lost a request. Chrome can lose one, even to loopback, when a network interface comes or goes, as the Docker tests
   beside them make happen: 5 of 15 trial runs lost one with interfaces changing, none of 14 without. A failed scenario

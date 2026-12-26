@@ -1236,9 +1236,10 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   warm connection continues uncompacted so the provider's KV cache stays intact across related tasks. When compaction
   is needed and the harness cannot compact, the lease is retired (`CannotCompact`) and the next starts from a
   start pack.
-- **Retirement.** An agent other than the project lead retires when it has no open run, no live lease and no open or
-  queued task, and either it has had `retire_after_tasks` runs (default 10) or it has been quiet for
-  `retire_after_age` (default 4h) since its last run closed or its last lease ended. The same two settings replace a
+- **Retirement.** An agent other than the project lead retires when it has no open run on a task, no live lease and
+  no open or queued task, and either it has had `retire_after_tasks` runs (default 10) or it has been quiet for
+  `retire_after_age` (default 4h) since its last run closed or its last lease ended. A run on no task, which a message
+  or word of a cancelled task opens, stays open until then and does not hold it. The same two settings replace a
   warm connection between tasks: when it has carried `retire_after_tasks` tasks (`TooManyTasks`) or is older than
   `retire_after_age` (`TooOld`). A connection also retires when its warm period ends. Its context is judged only
   when its agent's next turn is decided, as above, so a connection never needed again is not paid to compact.

@@ -806,7 +806,7 @@ impl ProjectState {
             .iter()
             .filter_map(|run| self.runs.get(run))
             .collect();
-        if mine.iter().any(|r| r.is_open()) {
+        if mine.iter().any(|r| r.is_open() && r.run.task.is_some()) {
             return None;
         }
         let quiet = mine

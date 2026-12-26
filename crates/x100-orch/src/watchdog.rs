@@ -755,6 +755,43 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_whose_only_open_run_is_on_no_task_retires_once_it_was_quiet_for_the_age() {
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let loose = loose(&mut b, f.lead);
+        let run = b.id(x100_core::id::RunId::new);
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::RunOpened(x100_core::run::Run {
+                id: run,
+                agent: loose,
+                purpose: x100_core::run::RunPurpose::Work,
+                task: None,
+                parent: None,
+                continues: None,
+            }),
+        );
+        let grant = x100_core::testing::grant(
+            x100_core::testing::sonnet(),
+            x100_core::effort::Effort::Low,
+            x100_core::run::LeaseStart::Wake,
+        );
+        let lease = b.grant_in(run, grant);
+        b.advance(HOUR);
+        stopped(&mut b, loose, lease);
+        let quiet = b.now();
+        let limits = Limits {
+            retire_after: 4 * HOUR,
+            ..limits()
+        };
+        assert!(b.state().run(run).unwrap().is_open());
+        let early = sweep(b.state(), quiet + 4 * HOUR - MINUTE, limits);
+        assert!(!early.retire.contains(&loose));
+        let due = sweep(b.state(), quiet + 4 * HOUR, limits);
+        assert!(due.retire.contains(&loose), "{:?}", due.retire);
+    }
+
+    #[test]
     fn a_review_run_that_told_the_builder_it_cannot_see_the_work_is_never_a_stuck_review() {
         let f = fernleaf();
         let mut b = LogBuilder::after(f.log);
