@@ -232,6 +232,9 @@ pub fn discover_all(
             handles.into_iter().filter_map(|h| h.join().ok()).collect()
         });
 
+        cache = load_cache(cache_path)
+            .filter(|c| c.version == CACHE_VERSION)
+            .unwrap_or(cache);
         let mut dirty = false;
         for ProbeResult {
             provider,
@@ -260,16 +263,22 @@ pub fn discover_all(
                     result.insert(provider, models);
                 }
                 _ => {
-                    let earlier = cache
-                        .entries
-                        .get(key)
-                        .filter(|e| !e.models.is_empty())
-                        .map(|e| e.models.clone());
-                    silent.push(Silent {
-                        provider,
-                        program,
-                        earlier_list: earlier.is_some(),
+                    let entry = cache.entries.get(key).filter(|e| !e.models.is_empty());
+                    let answered_another = entry.is_some_and(|e| {
+                        e.program == program
+                            && stamp.is_some_and(|st| {
+                                e.mtime_secs == st.mtime_secs && e.size == st.size
+                            })
+                            && e.fetched_at_secs >= now
                     });
+                    let earlier = entry.map(|e| e.models.clone());
+                    if !answered_another {
+                        silent.push(Silent {
+                            provider,
+                            program,
+                            earlier_list: earlier.is_some(),
+                        });
+                    }
                     result.insert(
                         provider,
                         earlier.unwrap_or_else(|| static_fallback(provider)),
@@ -931,6 +940,49 @@ gpt-oss-120b-medium\tGPT-OSS 120B (Medium)
             .collect();
         assert_eq!(models, ["gpt-6-luna"]);
         assert!(home.join(".codex").is_dir());
+    }
+
+    #[test]
+    fn a_question_without_an_answer_keeps_the_list_another_question_got_meanwhile() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, got) = (dir.path().join("cache.json"), dir.path().join("got.json"));
+        let program = dir.path().join("claude");
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\ncp '{}' '{}'\n", got.display(), cache.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stamp = binary_stamp(&program).unwrap();
+        let own = enrich(
+            HarnessProvider::ClaudeCode,
+            vec![DiscoveredModel {
+                id: "claude-opus-9-9".into(),
+                efforts: vec![Effort::High],
+            }],
+        );
+        let entry = CacheEntry {
+            program: program.clone(),
+            mtime_secs: stamp.mtime_secs,
+            size: stamp.size,
+            fetched_at_secs: unix_now_secs() + 60,
+            models: own.clone(),
+        };
+        let key = provider_key(HarnessProvider::ClaudeCode).to_owned();
+        let answered = DiskCache {
+            version: CACHE_VERSION,
+            entries: [(key, entry)].into(),
+        };
+        save_cache(&got, &answered).unwrap();
+        let ask = [Probe {
+            provider: HarnessProvider::ClaudeCode,
+            program,
+            home: None,
+        }];
+        let found = discover_all(&cache, &ask, false, Patience::ONCE);
+        assert_eq!(found.models[&HarnessProvider::ClaudeCode], own);
+        assert_eq!(found.silent, []);
     }
 
     #[test]
