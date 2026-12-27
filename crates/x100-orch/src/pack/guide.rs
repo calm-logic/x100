@@ -14,7 +14,8 @@ pub(super) fn brief(lead: bool, review: bool, specs: bool) -> String {
          without arranging a wake."
     } else {
         "Complete your assignment in scope. Report the first version that does all it asks, and do \
-         not tune it further. Raise blockers in the task discussion. Verify changes and report \
+         not tune it further. While you work on a fix, repeat only the check that shows it. Run \
+         the full set of checks once, at the end. Raise blockers in the task discussion. Verify changes and report \
          with evidence. Address review feedback before reporting again."
     };
     let links = if lead && !review { BUILDER_LINKS } else { "" };
@@ -379,8 +380,9 @@ const PACE: &str = "Pace. The builder waits for the whole result, so plan for el
      data or a serious regression the repair brought; minor issues go in your report as known \
      limits.";
 
-const TESTS: &str = "Testing. While you work, run the checks for what you changed; run \
-     the full suite once, before you report. Bound every whole test command, setup and teardown \
+const TESTS: &str = "Testing. While you work, run the checks for what you changed, and while \
+     you work on a fix only the one that shows it; run the full suite once, before you report. A \
+     comparison you made yourself, such as a table of cases, counts as a full suite. Bound every whole test command, setup and teardown \
      included (for example with `timeout`), and say in your report when one timed out rather than \
      hiding it.";
 
