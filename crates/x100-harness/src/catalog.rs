@@ -4,7 +4,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use x100_core::effort::Effort;
@@ -15,7 +15,9 @@ use crate::{antigravity, claude, codex};
 
 pub const CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 
-const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+
+const LOOKS_UP_EVERY: Duration = Duration::from_millis(100);
 
 const CACHE_VERSION: u32 = 1;
 
@@ -63,7 +65,7 @@ pub fn discover_models(
         return entry.models.clone();
     }
 
-    let probed = probe(provider, program, None);
+    let probed = probe(provider, program, None, Patience::ONCE);
 
     let models = match probed {
         Some(list) if !list.is_empty() => enrich(provider, list),
@@ -128,11 +130,51 @@ struct ProbeResult {
     list: Option<Vec<DiscoveredModel>>,
 }
 
+#[derive(Clone, Copy)]
+pub struct Patience<'a> {
+    pub at_most: Duration,
+    pub given_up: &'a (dyn Fn() -> bool + Sync),
+}
+
+impl Patience<'_> {
+    pub const ONCE: Patience<'static> = Patience {
+        at_most: PROBE_TIMEOUT,
+        given_up: &|| false,
+    };
+
+    fn wait_for<T>(self, answer: &mpsc::Receiver<T>) -> Option<T> {
+        let until = Instant::now() + self.at_most;
+        while !(self.given_up)() {
+            let left = until.saturating_duration_since(Instant::now());
+            match answer.recv_timeout(left.min(LOOKS_UP_EVERY)) {
+                Ok(answer) => return Some(answer),
+                Err(mpsc::RecvTimeoutError::Timeout) if left > LOOKS_UP_EVERY => {}
+                Err(_) => return None,
+            }
+        }
+        None
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Silent {
+    pub provider: HarnessProvider,
+    pub program: PathBuf,
+    pub earlier_list: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct Discovered {
+    pub models: HashMap<HarnessProvider, Vec<ModelOffer>>,
+    pub silent: Vec<Silent>,
+}
+
 pub fn discover_all(
     cache_path: &Path,
     programs: &[Probe],
     force_refresh: bool,
-) -> HashMap<HarnessProvider, Vec<ModelOffer>> {
+    patience: Patience<'_>,
+) -> Discovered {
     let now = unix_now_secs();
     let mut cache = load_cache(cache_path)
         .filter(|c| c.version == CACHE_VERSION)
@@ -142,6 +184,7 @@ pub fn discover_all(
         });
 
     let mut result: HashMap<HarnessProvider, Vec<ModelOffer>> = HashMap::new();
+    let mut silent = Vec::new();
     let mut to_probe: Vec<ProbeJob> = Vec::new();
 
     for Probe {
@@ -176,7 +219,7 @@ pub fn discover_all(
                 .into_iter()
                 .map(|job| {
                     s.spawn(move || {
-                        let list = probe(job.provider, &job.program, job.home.as_deref());
+                        let list = probe(job.provider, &job.program, job.home.as_deref(), patience);
                         ProbeResult {
                             provider: job.provider,
                             program: job.program,
@@ -189,6 +232,9 @@ pub fn discover_all(
             handles.into_iter().filter_map(|h| h.join().ok()).collect()
         });
 
+        cache = load_cache(cache_path)
+            .filter(|c| c.version == CACHE_VERSION)
+            .unwrap_or(cache);
         let mut dirty = false;
         for ProbeResult {
             provider,
@@ -217,13 +263,26 @@ pub fn discover_all(
                     result.insert(provider, models);
                 }
                 _ => {
-                    let fallback = cache
-                        .entries
-                        .get(key)
-                        .filter(|e| !e.models.is_empty())
-                        .map(|e| e.models.clone())
-                        .unwrap_or_else(|| static_fallback(provider));
-                    result.insert(provider, fallback);
+                    let entry = cache.entries.get(key).filter(|e| !e.models.is_empty());
+                    let answered_another = entry.is_some_and(|e| {
+                        e.program == program
+                            && stamp.is_some_and(|st| {
+                                e.mtime_secs == st.mtime_secs && e.size == st.size
+                            })
+                            && e.fetched_at_secs >= now
+                    });
+                    let earlier = entry.map(|e| e.models.clone());
+                    if !answered_another {
+                        silent.push(Silent {
+                            provider,
+                            program,
+                            earlier_list: earlier.is_some(),
+                        });
+                    }
+                    result.insert(
+                        provider,
+                        earlier.unwrap_or_else(|| static_fallback(provider)),
+                    );
                 }
             }
         }
@@ -232,7 +291,10 @@ pub fn discover_all(
         }
     }
 
-    result
+    Discovered {
+        models: result,
+        silent,
+    }
 }
 
 pub fn filter_antigravity_api_models(models: &[ModelOffer]) -> Vec<ModelOffer> {
@@ -307,6 +369,7 @@ fn probe(
     provider: HarnessProvider,
     program: &Path,
     home: Option<&Path>,
+    patience: Patience<'_>,
 ) -> Option<Vec<DiscoveredModel>> {
     let mut command = Command::new(program);
     command.process_group(0);
@@ -318,13 +381,13 @@ fn probe(
             .env_remove("CLAUDE_CONFIG_DIR");
     }
     match provider {
-        HarnessProvider::ClaudeCode => probe_claude(command),
-        HarnessProvider::Codex => probe_codex(command),
-        HarnessProvider::Antigravity => probe_antigravity(command),
+        HarnessProvider::ClaudeCode => probe_claude(command, patience),
+        HarnessProvider::Codex => probe_codex(command, patience),
+        HarnessProvider::Antigravity => probe_antigravity(command, patience),
     }
 }
 
-fn probe_claude(mut command: Command) -> Option<Vec<DiscoveredModel>> {
+fn probe_claude(mut command: Command, patience: Patience<'_>) -> Option<Vec<DiscoveredModel>> {
     let mut child = command
         .args([
             "--print",
@@ -345,7 +408,7 @@ fn probe_claude(mut command: Command) -> Option<Vec<DiscoveredModel>> {
     let _ = writeln!(stdin, "{req}");
     let _ = stdin.flush();
 
-    let line = read_line_matching(stdout, PROBE_TIMEOUT, |line| {
+    let line = read_line_matching(stdout, patience, |line| {
         serde_json::from_str::<serde_json::Value>(line)
             .ok()
             .is_some_and(|v| v["type"].as_str() == Some("control_response"))
@@ -356,7 +419,7 @@ fn probe_claude(mut command: Command) -> Option<Vec<DiscoveredModel>> {
     (!parsed.is_empty()).then_some(parsed)
 }
 
-fn probe_codex(mut command: Command) -> Option<Vec<DiscoveredModel>> {
+fn probe_codex(mut command: Command, patience: Patience<'_>) -> Option<Vec<DiscoveredModel>> {
     let mut child = command
         .arg("app-server")
         .stdin(Stdio::piped())
@@ -372,7 +435,7 @@ fn probe_codex(mut command: Command) -> Option<Vec<DiscoveredModel>> {
     let _ = writeln!(stdin, "{list}");
     let _ = stdin.flush();
 
-    let line = read_line_matching(stdout, PROBE_TIMEOUT, |line| {
+    let line = read_line_matching(stdout, patience, |line| {
         serde_json::from_str::<serde_json::Value>(line)
             .ok()
             .is_some_and(|v| v["id"].as_u64() == Some(2))
@@ -383,7 +446,7 @@ fn probe_codex(mut command: Command) -> Option<Vec<DiscoveredModel>> {
     (!parsed.is_empty()).then_some(parsed)
 }
 
-fn probe_antigravity(mut command: Command) -> Option<Vec<DiscoveredModel>> {
+fn probe_antigravity(mut command: Command, patience: Patience<'_>) -> Option<Vec<DiscoveredModel>> {
     let mut child = command
         .arg("models")
         .stdin(Stdio::null())
@@ -399,7 +462,7 @@ fn probe_antigravity(mut command: Command) -> Option<Vec<DiscoveredModel>> {
         let _ = std::io::Read::read_to_string(&mut reader, &mut buf);
         let _ = tx.send(buf);
     });
-    let output = rx.recv_timeout(PROBE_TIMEOUT).ok();
+    let output = patience.wait_for(&rx);
     crate::process::end_group(&mut child);
     let text = output?;
     let parsed = parse_agy_models(&text);
@@ -408,7 +471,7 @@ fn probe_antigravity(mut command: Command) -> Option<Vec<DiscoveredModel>> {
 
 fn read_line_matching(
     stdout: std::process::ChildStdout,
-    timeout: Duration,
+    patience: Patience<'_>,
     predicate: impl Fn(&str) -> bool + Send + 'static,
 ) -> Option<String> {
     let (tx, rx) = mpsc::channel();
@@ -421,7 +484,7 @@ fn read_line_matching(
             }
         }
     });
-    rx.recv_timeout(timeout).ok()
+    patience.wait_for(&rx)
 }
 
 fn map_effort(raw: &str) -> Option<Effort> {
@@ -868,13 +931,58 @@ gpt-oss-120b-medium\tGPT-OSS 120B (Medium)
                 home: Some(home.clone()),
             }],
             true,
+            Patience::ONCE,
         );
-        let models: Vec<_> = found[&HarnessProvider::Codex]
+        assert_eq!(found.silent, []);
+        let models: Vec<_> = found.models[&HarnessProvider::Codex]
             .iter()
             .map(|m| m.model.0.as_str())
             .collect();
         assert_eq!(models, ["gpt-6-luna"]);
         assert!(home.join(".codex").is_dir());
+    }
+
+    #[test]
+    fn a_question_without_an_answer_keeps_the_list_another_question_got_meanwhile() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, got) = (dir.path().join("cache.json"), dir.path().join("got.json"));
+        let program = dir.path().join("claude");
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\ncp '{}' '{}'\n", got.display(), cache.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stamp = binary_stamp(&program).unwrap();
+        let own = enrich(
+            HarnessProvider::ClaudeCode,
+            vec![DiscoveredModel {
+                id: "claude-opus-9-9".into(),
+                efforts: vec![Effort::High],
+            }],
+        );
+        let entry = CacheEntry {
+            program: program.clone(),
+            mtime_secs: stamp.mtime_secs,
+            size: stamp.size,
+            fetched_at_secs: unix_now_secs() + 60,
+            models: own.clone(),
+        };
+        let key = provider_key(HarnessProvider::ClaudeCode).to_owned();
+        let answered = DiskCache {
+            version: CACHE_VERSION,
+            entries: [(key, entry)].into(),
+        };
+        save_cache(&got, &answered).unwrap();
+        let ask = [Probe {
+            provider: HarnessProvider::ClaudeCode,
+            program,
+            home: None,
+        }];
+        let found = discover_all(&cache, &ask, false, Patience::ONCE);
+        assert_eq!(found.models[&HarnessProvider::ClaudeCode], own);
+        assert_eq!(found.silent, []);
     }
 
     #[test]

@@ -171,7 +171,7 @@ fn claude_terminal_replay_captures_thinking_hooks_and_compaction_without_duplica
             warnings: Vec::new(),
             session: "s-term".into(),
             initial_context: String::new(),
-            price: crate::claude::models()[3].levels[0].1,
+            price: crate::claude::models()[5].levels[0].1,
             window: 1_000_000,
             status: login_dir.path().join("status.json"),
             login: (

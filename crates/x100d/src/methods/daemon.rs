@@ -17,6 +17,7 @@ use x100_proto::{
 use x100_store::ProjectStore;
 
 use super::{blocking, project, refused, store_error};
+use crate::discover::Ask;
 use crate::hub::Hub;
 
 pub const MAX_PAGE: u32 = 1000;
@@ -546,15 +547,25 @@ pub async fn release_window(hub: &Hub, p: ReleaseWindow) -> Result<WindowRelease
 }
 
 pub(crate) async fn rediscover(hub: &Hub) -> Result<Vec<x100_core::id::HarnessId>, RpcError> {
+    let (mut harnesses, _) = ask_harnesses(hub, Ask::ALL_AGAIN).await?;
+    harnesses.sort();
+    Ok(harnesses)
+}
+
+pub(crate) async fn ask_harnesses(
+    hub: &Hub,
+    ask: Ask,
+) -> Result<(Vec<x100_core::id::HarnessId>, bool), RpcError> {
     let (config, log, desk) = (hub.config.clone(), hub.log.clone(), hub.desk.clone());
+    let stopping = hub.stopping();
     let no_sandbox = hub.check_sandbox_again().await;
     let found = blocking(move || {
-        crate::discover::discover_with_refresh(&config, &log, desk, no_sandbox.as_deref(), true)
+        let given_up = || *stopping.borrow();
+        crate::discover::discover_asking(&config, &log, desk, no_sandbox.as_deref(), ask, &given_up)
     })
     .await
     .map_err(|e| RpcError::new(ErrorCode::Internal, e.to_string()))?;
-    let mut harnesses: Vec<_> = found.harnesses.keys().copied().collect();
-    harnesses.sort();
+    let harnesses = found.harnesses.keys().copied().collect();
     hub.orch.set_harnesses(found.harnesses, found.programs);
-    Ok(harnesses)
+    Ok((harnesses, found.silent.is_empty()))
 }

@@ -24,6 +24,10 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   `rate_limit_event`. The schema is the `SDKMessage` union in `sdk.d.ts`; there is no published wire spec.
 - **Control.** `control_request` and `control_response` lines in both directions: `initialize`, `interrupt`,
   `get_context_usage`, `list_models`, `can_use_tool`, hook callbacks.
+- **Models.** x100 sends `initialize` and reads the models from the answer (`catalog.rs` `probe_claude`). On a busy
+  machine (load 48 to 71) 2.1.354 took 15 to 21 s to answer. x100 waits 8 s at its start, and asks a program that said
+  nothing again in the background for up to 60 s (`x100d` `ask_the_silent_again`, 2026-12-27). Until then it offers the
+  list the program gave before, or the built-in one (`claude::models`).
 - **Further turns.** Write another `user` line. (docs)
 - **Session resume and prompt caching (R17, installed 2.1.322).** `--resume <session-id>` resumes a saved
   conversation on disk; `--session-id <uuid>` names one at start; `--no-session-persistence` disables disk
