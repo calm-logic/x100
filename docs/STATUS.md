@@ -10,6 +10,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   builds. The lead's report now delivers the work at once. The one review runs as a task of its own under it, and its
   faults come back to the lead as one list. Checked by `x100-orch/tests/final_review.rs`, `lead_lands.rs` and
   `x100d/tests/agents_review.rs`. No build has been measured with it yet.
+- **A slow answer from an agent program no longer leaves an old list of models (2026-12-27, issue 208).** At its first
+  start x100 waits 8 s for each program to say which models it offers. If one did not, x100 used its built-in list for
+  as long as it ran. It now asks that program again in the background, up to six times over an hour and a half and for
+  up to 60 s each, offers the answer without a restart, and names the program in its log. The built-in list has Opus
+  5.6 and Sonnet 5.6. Checked by `x100d/tests/models_again.rs`.
 - **Agents repeat one check while they fix one thing (2026-12-27, issue 202).** In a benchmark build one fix took 52
   minutes, as its agent ran a whole table of cases five times at 6 to 7 minutes each. The rule was in the guide alone,
   which one of five building agents had read. It is in the short brief now. Checked by `x100-orch/src/pack/tests.rs`,

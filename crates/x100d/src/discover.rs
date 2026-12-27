@@ -25,6 +25,28 @@ pub struct Found {
     pub harnesses: HashMap<HarnessId, Arc<dyn x100_harness::Harness>>,
     pub machine: MachineId,
     pub programs: Vec<PathBuf>,
+    pub silent: Vec<x100_harness::catalog::Silent>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Ask {
+    pub again: bool,
+    pub patience: std::time::Duration,
+}
+
+impl Ask {
+    pub const FIRST: Ask = Ask {
+        again: false,
+        patience: x100_harness::catalog::PROBE_TIMEOUT,
+    };
+    pub const ALL_AGAIN: Ask = Ask {
+        again: true,
+        ..Ask::FIRST
+    };
+    pub const THE_SILENT_PATIENTLY: Ask = Ask {
+        again: false,
+        patience: std::time::Duration::from_secs(60),
+    };
 }
 
 struct Candidate {
@@ -41,15 +63,16 @@ pub fn discover(
     tools: Arc<dyn DaemonTools>,
     sandbox: Option<&str>,
 ) -> Result<Found, Error> {
-    discover_with_refresh(config, log, tools, sandbox, false)
+    discover_asking(config, log, tools, sandbox, Ask::FIRST, &|| false)
 }
 
-pub fn discover_with_refresh(
+pub fn discover_asking(
     config: &Config,
     log: &DaemonLog,
     tools: Arc<dyn DaemonTools>,
     sandbox: Option<&str>,
-    refresh_models: bool,
+    ask: Ask,
+    given_up: &(dyn Fn() -> bool + Sync),
 ) -> Result<Found, Error> {
     let (accounts, uncontained) = log.with_state(|d| {
         (
@@ -58,6 +81,7 @@ pub fn discover_with_refresh(
         )
     });
     let in_keychain = cfg!(target_os = "macos") && !uncontained;
+    let mut silent = Vec::new();
     let (candidates, mut passed_over, programs) = match &config.scripts_dir {
         Some(dir) => {
             let program = fake_program(config)?;
@@ -81,7 +105,9 @@ pub fn discover_with_refresh(
             (out, extra_passed, shown)
         }
         None => {
-            let (candidates, passed_over) = real(config, &accounts, refresh_models, in_keychain);
+            let (candidates, passed_over, unanswered) =
+                real(config, &accounts, ask, given_up, in_keychain);
+            silent = unanswered;
             let shown = crate::contain::programs(&["claude", "codex", "agy", "node"], &[]);
             (candidates, passed_over, shown)
         }
@@ -100,6 +126,17 @@ pub fn discover_with_refresh(
         }
         _ => candidates,
     };
+    for s in silent.iter().filter(|_| !given_up()) {
+        eprintln!(
+            "x100d: {} did not say within {} s which models it offers: {}",
+            s.program.display(),
+            ask.patience.as_secs(),
+            match s.earlier_list {
+                true => "using the list it gave before",
+                false => "using the list built into x100, which may be older",
+            }
+        );
+    }
     for p in &passed_over {
         eprintln!("x100d: {:?} is not registered: {}", p.kind, p.why);
     }
@@ -193,6 +230,7 @@ pub fn discover_with_refresh(
         harnesses: found,
         machine,
         programs,
+        silent,
     })
 }
 
@@ -409,9 +447,14 @@ fn build_account(
 fn real(
     config: &Config,
     accounts: &[HarnessAccount],
-    refresh_models: bool,
+    ask: Ask,
+    given_up: &(dyn Fn() -> bool + Sync),
     in_keychain: bool,
-) -> (Vec<Candidate>, Vec<PassedOver>) {
+) -> (
+    Vec<Candidate>,
+    Vec<PassedOver>,
+    Vec<x100_harness::catalog::Silent>,
+) {
     let clock: Arc<dyn Clock> = Arc::clone(&config.clock);
     let (mut out, mut passed_over) = (Vec::new(), Vec::new());
     let has_account_login = |provider: HarnessProvider, dir: &Login| {
@@ -462,7 +505,18 @@ fn real(
         }
     }
     let cache_path = config.data_dir.join("model-cache.json");
-    let discovered = x100_harness::catalog::discover_all(&cache_path, &to_probe, refresh_models);
+    let x100_harness::catalog::Discovered {
+        models: discovered,
+        silent,
+    } = x100_harness::catalog::discover_all(
+        &cache_path,
+        &to_probe,
+        ask.again,
+        x100_harness::catalog::Patience {
+            at_most: ask.patience,
+            given_up,
+        },
+    );
 
     if let Some(program) = claude_bin {
         let models = discovered.get(&HarnessProvider::ClaudeCode);
@@ -548,7 +602,7 @@ fn real(
             Err(p) => passed_over.push(p),
         }
     }
-    (out, passed_over)
+    (out, passed_over, silent)
 }
 
 fn resolve_program(program: PathBuf) -> PathBuf {
