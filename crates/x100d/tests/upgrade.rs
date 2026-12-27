@@ -151,7 +151,7 @@ impl Successor {
     async fn stop(&self) {
         if let Some(pid) = self.pid().filter(|p| running(*p)) {
             signal(pid, nix::sys::signal::Signal::SIGTERM);
-            gone(&[pid]).await;
+            gone_within(&[pid], WAIT * 4).await;
         }
     }
 }
