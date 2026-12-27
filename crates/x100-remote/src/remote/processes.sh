@@ -127,7 +127,9 @@ end_the_holder() {
 }
 
 put() {
-  printf '%s\n' "$2" >"$record/$1.new" && mv "$record/$1.new" "$record/$1"
+  printf '%s\n' "$2" >"$record/$1.new" && mv "$record/$1.new" "$record/$1" && return
+  forget_the_unsent
+  return 1
 }
 
 write_down() {

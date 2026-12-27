@@ -120,7 +120,7 @@ const ASKS_NOTHING: [&str; 6] = [
     "no response needed",
 ];
 
-pub(crate) fn asks_nothing(body: &str) -> bool {
+pub fn asks_nothing(body: &str) -> bool {
     let flat = body
         .split_whitespace()
         .collect::<Vec<_>>()
