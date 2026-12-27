@@ -57,6 +57,8 @@ pub enum AgentGroup {
     Others,
 }
 
+const LONG_PAUSES: usize = 2;
+
 impl AgentGroup {
     pub const ALL: [AgentGroup; 2] = [AgentGroup::Lead, AgentGroup::Others];
 
@@ -830,6 +832,15 @@ impl ProjectState {
             })
     }
 
+    pub fn counts_long_pause(&self, since: Timestamp) -> bool {
+        self.long_pauses.len() < LONG_PAUSES
+            && self.long_pauses.last().is_none_or(|last| since >= *last)
+    }
+
+    pub fn long_cache(&self, agent: AgentId) -> bool {
+        self.long_pauses.len() >= LONG_PAUSES || self.delegates(agent)
+    }
+
     pub fn retires_at(
         &self,
         agent: AgentId,
@@ -1246,5 +1257,20 @@ mod tests {
         assert_eq!(others.group, AgentGroup::Others);
         assert!(others.leases >= 1);
         assert!(others.hit_rate.is_some());
+    }
+
+    #[test]
+    fn long_pauses_that_overlap_count_once_and_two_are_enough() {
+        let at = super::Timestamp::from_millis;
+        let mut s = super::ProjectState::default();
+        assert!(s.counts_long_pause(at(0)));
+        s.long_pauses.push(at(400));
+        assert!(
+            !s.counts_long_pause(at(10)),
+            "it began before the last ended"
+        );
+        assert!(s.counts_long_pause(at(400)));
+        s.long_pauses.push(at(900));
+        assert!(!s.counts_long_pause(at(1_000)), "the project has switched");
     }
 }

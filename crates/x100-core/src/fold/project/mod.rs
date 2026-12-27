@@ -152,6 +152,8 @@ pub struct ProjectState {
     pub(super) remote_results: BTreeMap<ActionId, crate::environment::remote::RemoteResult>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) evidences: BTreeMap<EvidenceId, EvidenceEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) long_pauses: Vec<Timestamp>,
     #[serde(skip)]
     pub(super) gate: GateIndex,
     #[serde(skip)]

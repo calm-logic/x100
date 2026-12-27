@@ -2,6 +2,8 @@ mod common;
 #[path = "handoff/rig.rs"]
 mod rig;
 
+use std::time::Duration;
+
 use rig::*;
 use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::event::ProjectEvent;
@@ -227,5 +229,45 @@ async fn killing_the_daemon_mid_task_every_working_agent_carries_on_after_the_re
         pack.contains("the daemon restarted while it was working"),
         "{pack}"
     );
+    rig.finish().await;
+}
+
+const PAUSE: &str = r#"
+[[turn]]
+when = { input_contains = "A task for you: SCENARIO PAUSE" }
+steps = [
+  { call = { delegate = { name = "Part A", task = { new = { title = "Part A", ask = "Build part A.", attachments = [] } }, effort = "low" } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part A is out.", coverage = [{ spec = "specs/request.md#request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }] } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Part A" }
+steps = [
+  { run = "until [ -e go-1 ]; do sleep 0.05; done" },
+  { run = "until [ -e go-2 ]; do sleep 0.05; done" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part A." } } },
+]
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_with_long_pauses_keeps_the_long_cache_after_a_restart() {
+    let turns = format!("{}{PAUSE}", set_up("PAUSE"));
+    let mut rig = Rig::start("pause", &turns).await;
+    rig.brief("PAUSE").await;
+    let (a, task) = rig
+        .until("part A is delegated", |p| worker(p, "Part A"))
+        .await;
+    for n in 1..=2 {
+        let gate = format!("go-{n}");
+        rig.calls(a, &gate).await;
+        assert!(!rig.state().long_cache(a));
+        rig.clock_to(START + Duration::from_secs(n * 6 * 60)).await;
+        std::fs::write(rig.worktree(a).join(&gate), "").unwrap();
+    }
+    rig.until("part A is reported", |p| reported(p, task)).await;
+    assert!(rig.state().long_cache(a));
+
+    rig.kill_and_restart_daemon().await;
+    assert!(rig.state().long_cache(a));
     rig.finish().await;
 }

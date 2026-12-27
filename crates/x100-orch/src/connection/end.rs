@@ -485,6 +485,7 @@ mod tests {
             id: "test".into(),
             name: "mcp__x100__remote_run".into(),
             input: json!({}),
+            since: x100_core::time::Timestamp::from_millis(0),
         }];
         let scrubbed = |mut item: ItemBody| {
             super::super::scrub_daemon_call(&mut item, &open);
@@ -546,6 +547,7 @@ mod tests {
                 id: "test".into(),
                 name: name.into(),
                 input,
+                since: x100_core::time::Timestamp::from_millis(0),
             }];
             assert_eq!(
                 in_flight(&open, Some((id, Tool::EnvHttp))),

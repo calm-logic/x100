@@ -217,6 +217,9 @@ pub(super) fn lease_event(n: &Names, lease: Lease, event: &LeaseEvent) -> String
             }
         }
         LeaseEvent::BackgroundWork => format!("{who} left work running in the background"),
+        LeaseEvent::LongPause => format!(
+            "{who} waited over five minutes for a tool, longer than its prompt cache lasted"
+        ),
         LeaseEvent::TurnInterrupted => format!("{who}'s turn was stopped on request"),
         LeaseEvent::ContextReported(fill) => {
             format!("{who}'s context is {} full", words::context(Some(*fill)))

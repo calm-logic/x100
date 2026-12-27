@@ -419,6 +419,9 @@ impl ProjectState {
                 .collect();
             self.builder_read(&read, id.run, seq, ch);
         }
+        if *event == LeaseEvent::LongPause {
+            self.long_pauses.push(at);
+        }
         let lead_started = matches!(event, LeaseEvent::TurnStarted { .. }) && self.is_lead(agent);
         if lead_started {
             self.conversations
