@@ -10,11 +10,25 @@ pub(crate) const QUERY_WORDS: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RecallPlan {
-    LoadSkill { name: SkillName },
-    Activity { task: Option<x100_core::id::TaskId> },
-    SearchLog { query: String, limit: usize },
-    ReadLog { from: Seq, to: u64 },
-    CommitSkill { change: SkillChange },
+    LoadSkill {
+        name: SkillName,
+        hidden: &'static [&'static str],
+        references: Vec<&'static str>,
+    },
+    Activity {
+        task: Option<x100_core::id::TaskId>,
+    },
+    SearchLog {
+        query: String,
+        limit: usize,
+    },
+    ReadLog {
+        from: Seq,
+        to: u64,
+    },
+    CommitSkill {
+        change: SkillChange,
+    },
 }
 
 fn plan(recall: RecallPlan) -> Plan {
@@ -31,40 +45,87 @@ fn query(text: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
-pub(crate) fn load_skill(at: &At, name: &SkillName) -> Result<Plan, Refusal> {
-    if let Some(topic) = name.0.strip_prefix("x100:") {
-        let reply = match topic {
-            "workflow" => crate::pack::workflow(at.state, at.purpose(), at.is_lead()),
-            "models" if at.purpose() != x100_core::run::RunPurpose::Review => {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reference {
+    Workflow,
+    Models,
+    Specs,
+    Activity,
+}
+
+impl Reference {
+    const ALL: [Reference; 4] = [
+        Reference::Workflow,
+        Reference::Models,
+        Reference::Specs,
+        Reference::Activity,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Reference::Workflow => "x100:workflow",
+            Reference::Models => "x100:models",
+            Reference::Specs => "x100:specs",
+            Reference::Activity => "x100:activity",
+        }
+    }
+
+    fn is_open_to(self, at: &At) -> bool {
+        match self {
+            Reference::Workflow => true,
+            Reference::Models | Reference::Activity => {
+                at.purpose() != x100_core::run::RunPurpose::Review
+            }
+            Reference::Specs => at.state.specs_on(),
+        }
+    }
+
+    fn read(self, at: &At) -> Result<Plan, Refusal> {
+        let reply = match self {
+            Reference::Workflow => crate::pack::workflow(at.state, at.purpose(), at.is_lead()),
+            Reference::Models => {
                 let daemon = at.ctx.daemon.ok_or("no model catalogue is available")?;
                 format_allowed_models(daemon, at.project)
             }
-            "specs" if at.state.specs_on() => {
+            Reference::Specs => {
                 let git =
                     crate::ctx::git_of(at.state).ok_or("no project directory is available")?;
                 crate::pack::specs_section(at.state, at.id(), at.lease_task(), &git)
                     .ok_or("could not read the project's specs")?
             }
-            "activity" if at.purpose() != x100_core::run::RunPurpose::Review => {
+            Reference::Activity => {
                 return Ok(plan(RecallPlan::Activity {
                     task: at
                         .lease_task()
                         .or_else(|| at.state.current_task(at.id()).map(|t| t.task.id)),
                 }));
             }
-            _ => {
-                return Err(format!(
-                    "no x100 reference named {topic} is available to this run"
-                ));
-            }
         };
-        return Ok(Plan {
+        Ok(Plan {
             reply: Some(reply),
             ..Plan::default()
-        });
+        })
     }
-    x100_skills::validate_name(name).map_err(|e| e.to_string())?;
-    Ok(plan(RecallPlan::LoadSkill { name: name.clone() }))
+}
+
+pub(crate) fn load_skill(at: &At, asked: &SkillName) -> Result<Plan, Refusal> {
+    let reference = Reference::ALL.into_iter().find(|r| r.name() == asked.0);
+    if let Some(open) = reference.filter(|r| r.is_open_to(at)) {
+        return open.read(at);
+    }
+    let name = match asked.0.strip_prefix("x100:") {
+        Some(skill) if reference.is_none() => SkillName(skill.to_owned()),
+        _ => asked.clone(),
+    };
+    Ok(plan(RecallPlan::LoadSkill {
+        name,
+        hidden: crate::pack::hidden_skills(at.is_lead()),
+        references: Reference::ALL
+            .into_iter()
+            .filter(|r| r.is_open_to(at))
+            .map(Reference::name)
+            .collect(),
+    }))
 }
 
 pub(crate) fn search_log(_at: &At, text: &str, limit: Option<u32>) -> Result<Plan, Refusal> {

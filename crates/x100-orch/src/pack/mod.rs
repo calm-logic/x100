@@ -236,7 +236,7 @@ pub(crate) fn activity(store: &ProjectStore, agent: AgentId, task: Option<TaskId
     out
 }
 
-fn hidden(lead: bool) -> &'static [&'static str] {
+pub(crate) fn hidden_skills(lead: bool) -> &'static [&'static str] {
     match lead {
         true => &[],
         false => &[x100_skills::EXECUTIVE_SUMMARY],
@@ -244,7 +244,7 @@ fn hidden(lead: bool) -> &'static [&'static str] {
 }
 
 fn skills_section(data_dir: Option<&Path>, project_dir: Option<&Path>, lead: bool) -> String {
-    let hidden = hidden(lead);
+    let hidden = hidden_skills(lead);
     let Some(data_dir) = data_dir else {
         return x100_skills::builtin_section(&[], hidden);
     };

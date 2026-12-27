@@ -289,6 +289,9 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   app-server has no equivalent.
 - **State on the terminal.** Claude asks `OSC 7501 ?`, and once the terminal answers it reports
   `state=idle|working|done|blocked|error` with a kind. This covers the interrupt and serves as a watchdog.
+  Seen on 2.1.354: 10 to 80 ms after a `Stop` that lists running work it reports `state=working` with the
+  message "1 monitor still running" or "1 shell still running". When it resumes, it reports `state=working` with
+  no message.
 - **Usage.** On `Stop`, the rows added to the session file named in the hook carry each request's tokens. The
   status line command receives cumulative cost and context fill, but runs only now and then.
 - **Tools.** HTTP MCP with a bearer header. In bypass mode the daemon's tools never prompt.

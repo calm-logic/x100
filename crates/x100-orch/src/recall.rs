@@ -4,6 +4,7 @@ use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::id::AgentId;
 use x100_core::message::Route;
 use x100_core::party::Party;
+use x100_core::skill::SkillName;
 use x100_core::task::TaskEvent;
 use x100_sandbox::Placing;
 use x100_skills::{Skills, format_loaded};
@@ -29,14 +30,19 @@ pub(crate) fn run(
     plan: &RecallPlan,
 ) -> Result<Done, String> {
     let skills = placing.skills(Skills::for_project(data_dir, &store.dir));
-    let fail = |e: x100_skills::Error| e.to_string();
     match plan {
         RecallPlan::Activity { task } => Ok(Done {
             events: Vec::new(),
             reply: crate::pack::activity(store, agent, *task),
         }),
-        RecallPlan::LoadSkill { name } => {
-            let loaded = skills.read(None, name).map_err(fail)?;
+        RecallPlan::LoadSkill {
+            name,
+            hidden,
+            references,
+        } => {
+            let Some(loaded) = open_skill(&skills, name, hidden)? else {
+                return Err(nothing_named(name, &skills, hidden, references));
+            };
             let reply = format_loaded(&loaded);
             Ok(Done {
                 events: vec![ProjectEvent::SkillLoaded {
@@ -79,6 +85,41 @@ pub(crate) fn run(
             })
         }
     }
+}
+
+fn open_skill(
+    skills: &Skills,
+    name: &SkillName,
+    hidden: &[&str],
+) -> Result<Option<x100_skills::Skill>, String> {
+    if hidden.contains(&name.0.as_str()) {
+        return Ok(None);
+    }
+    match skills.read(None, name) {
+        Ok(skill) => Ok(Some(skill)),
+        Err(x100_skills::Error::NotFound(_)) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn nothing_named(
+    name: &SkillName,
+    skills: &Skills,
+    hidden: &[&str],
+    references: &[&str],
+) -> String {
+    let listed = skills.list(None).unwrap_or_default();
+    let open: Vec<&str> = listed
+        .iter()
+        .map(|s| s.name.0.as_str())
+        .filter(|n| !hidden.contains(n))
+        .collect();
+    format!(
+        "no skill or reference named {} is available to this run. Skills: {}. References: {}.",
+        name.0,
+        open.join(", "),
+        references.join(", ")
+    )
 }
 
 fn terms(query: &str) -> Vec<String> {
