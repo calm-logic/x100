@@ -74,8 +74,9 @@ fn endpoint(w: &World, lease: Lease) -> ToolEndpoint {
     w.endpoints.lock().unwrap()[&lease].clone()
 }
 
-const LEAD_ONLY: [&str; 10] = [
+const LEAD_ONLY: [&str; 11] = [
     "ask",
+    "land",
     "read_log",
     "propose_change",
     "list_integrations",
@@ -211,7 +212,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     assert!(lead_names.contains(&"start_thread"));
     assert_eq!(
         lead_names.len(),
-        37,
+        38,
         "every tool but a Review run's `review` is offered to the project lead"
     );
     assert!(
