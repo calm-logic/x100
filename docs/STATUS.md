@@ -5,6 +5,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent that read a message with no task retires (2026-12-25, issue 193).** It read it in a run on no task, which
+  stays open for as long as the agent lives, and an agent with an open run never retired. Only a run on a task holds it
+  now. Checked by `x100-orch/src/watchdog.rs`. Not measured: how many agents a real project keeps this way.
 - **A command on another machine can't run twice when a second start meets its end (2026-12-25).** If a command had
   removed x100's records on that machine, and x100 started it again just as the first run ended, it could run again. A
   run now leaves a mark before it is ended, and a start looks for it. Checked by `x100-remote/tests/endings.rs`.
