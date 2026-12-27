@@ -580,6 +580,11 @@ piece of stuck work under it, urgent before normal before later, then the oldest
   completed one only when nothing under it is queued, in progress or in review. Told to the delegator.
 - `StuckWork::Open { tasks, since }`: tasks Open, with nobody assigned, for `OPEN_TOO_LONG` (1 day, **proposed
   by the builder, 2026-12-01**), all of them in one batched triage nudge. Told to the project lead.
+  An agent that waits while every unfinished task under its own is Open is told of those after `WAITS_ON_NOBODY`
+  (10 minutes, **proposed, 2026-12-25**, issue 140), counted from its `wait` or the last word on one of those tasks:
+  nobody is at work who could end its wait. It is not told while an agent under it works or waits for room, a process
+  or background work of its own runs, a job it scheduled is still to fire, the builder has a question or a held action
+  of its to answer, or one of those tasks is the builder's.
 - `StuckWork::Gone { task, agent, retired, since }`: a task whose assignee is retired or stopped by the builder.
   Its status does not change. Told to the task's reviewer at once, who reassigns it or cancels it.
 - `StuckWork::Room { agent, held, since }`: an agent waiting for room for `stuck_connection_after` (default 1h)
@@ -822,7 +827,9 @@ The agent can ask `load_skill` for `x100:workflow` (the full guide for its role)
 (heading links and the rules for linking tasks). A lead or worker can also ask for `x100:models`
 (the project's allowed models and effort levels) and `x100:activity` (recent work, calls and discussion).
 The description of `delegate` points to the live catalogue, so a model change does not rewrite the tool
-description. The agent reads a task in full with `task` and earlier messages or evidence with `thread`.
+description. A name with the `x100:` prefix that is no reference loads the skill of that name, and is recorded under
+the skill's own name; a reference comes first. A name that is neither, or that this run may not use, is refused with
+the skills and references it may (2026-12-26). The agent reads a task in full with `task` and earlier messages or evidence with `thread`.
 A reviewer keeps its existing limits on whose work it can read.
 
 **proposed (2026-11-28, tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP)** Every file the pack or an inbox item shows is named
@@ -1236,9 +1243,10 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   warm connection continues uncompacted so the provider's KV cache stays intact across related tasks. When compaction
   is needed and the harness cannot compact, the lease is retired (`CannotCompact`) and the next starts from a
   start pack.
-- **Retirement.** An agent other than the project lead retires when it has no open run, no live lease and no open or
-  queued task, and either it has had `retire_after_tasks` runs (default 10) or it has been quiet for
-  `retire_after_age` (default 4h) since its last run closed or its last lease ended. The same two settings replace a
+- **Retirement.** An agent other than the project lead retires when it has no open run on a task, no live lease and
+  no open or queued task, and either it has had `retire_after_tasks` runs (default 10) or it has been quiet for
+  `retire_after_age` (default 4h) since its last run closed or its last lease ended. A run on no task, which a message
+  or word of a cancelled task opens, stays open until then and does not hold it. The same two settings replace a
   warm connection between tasks: when it has carried `retire_after_tasks` tasks (`TooManyTasks`) or is older than
   `retire_after_age` (`TooOld`). A connection also retires when its warm period ends. Its context is judged only
   when its agent's next turn is decided, as above, so a connection never needed again is not paid to compact.
@@ -1495,8 +1503,9 @@ by the owner, 2026-12-08), except where a point says proposed. Built in K5b2.** 
   `continues: Some(<run>)` and `Assignment.reuse` naming it. `ProjectState::reuse_refused` decides, and is the
   one rule `delegate`, `schedule`, a fired job and `runs.list` use: the run is a Work run (a Review run is never
   reused), its parent is a run of the caller's agent (so a delegator that was itself reused keeps its children),
-  its agent is not retired, and its agent works one assignment at a time: it has no run open at all, no task open
-  or waiting for it, no connection working and no open child run.
+  its agent is not retired, and its agent works one assignment at a time: it has no run open on a task, no task open
+  or waiting for it, no connection working and no open child run. A run on no task does not count: one opens when an
+  agent whose task was cancelled is told so, and it never closes while the agent lives.
   Otherwise the call is refused `busy`, with the reason and that a fresh delegation works; nothing is queued.
 - **Resume.** The reused run's first lease resumes the earlier provider session when x100 still holds it and the
   router's choice keeps its harness, model and machine; the router prefers that choice for a reuse
@@ -1542,6 +1551,11 @@ built this way until the owner decides:
 
 Any agent can `message` the agent of its parent run, or any agent whose run is under its own in the run
 lineage, so the project lead can reach every agent; a message hands over no task.
+
+**proposed (2026-12-25, issue 140)** An agent answers a message from above. When it goes idle and has neither messaged
+the sender nor reported since the sender's last message, x100 sends the sender the last text the agent wrote, as a
+reply from it (`turns::answered_from_above`), or says that it wrote nothing. The sender may be waiting for just that,
+and an agent with no task has nothing to report on. A message that says it needs no reply gets none.
 
 **decided (owner, 2026-12-14)** Agents are not told about turns: "turns are not necessary for agents to know
 about". Their guide, start packs, inbox items, tool descriptions, answers and refusals, and the skills x100 ships
@@ -1932,7 +1946,9 @@ worker and its finished work sat for 78 minutes behind two `python3 -m http.serv
 as Claude Code runs it, between one minute and one hour, and a call with `stop: true` takes the wake back. Claude Code
 resuming (a `working` state while the turn is held) means the wake has fired, so a stop after it ends the turn at
 once. If work in the background also held the turn, that work may be what resumed it, and a wake not yet due stays
-pending. Meanwhile the idle
+pending. A `working` state that carries a message while the turn is held is not Claude Code resuming: right after
+the `Stop` it reports `working` with "1 monitor still running", and it resumes with a `working` that has no message
+(2026-12-25; before, that report ended the turn when it came before the last text was in the session file). Meanwhile the idle
 state on the terminal ends nothing, an interrupt ends the turn at once, and the connection stalls only after the
 time a running tool has (`StallPolicy::while_tool_runs`), or after the wake's delay and margin if that is longer
 (`Protocol::expected_silence`). Why: on T-001 a worker ran its crate's tests in the
@@ -1943,6 +1959,7 @@ starts a turn only on `turn/start` and reports no background work at `turn/compl
 Code against the fake provider), `claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeout`,
 `claude_in_a_terminal_asked_about_a_server_it_left_running_stops_it_and_ends_the_turn`,
 `a_stop_with_a_command_still_running_asks_once_and_then_waits_for_it`,
+`a_working_state_that_names_the_running_work_keeps_the_turn_open`,
 `a_stop_with_work_running_in_the_background_waits_for_the_stop_after_it`,
 `a_stop_with_only_a_monitor_that_runs_until_the_session_ends_ends_the_turn` and
 `a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has`, and for a pending wake
@@ -5525,7 +5542,9 @@ group, so a script cut short by a lost link runs nothing. The rest of standard i
 - `~/.x100-remote/<operation id>` on the machine is made with a plain `mkdir`, which fails when it is there, so an
   operation never starts twice: the second call gives `AlreadyStarted`, which does not say that nothing ran. A record
   that was removed while its command runs does not open the way: the process table is asked for the operation's holder
-  before a start. If that table cannot be read, nothing is started and the answer is `Unchecked`, which says that an
+  before a start. Before x100 ends a run it writes `ending` in the record, making the record again if it was removed, and
+  a start looks for that after the table, so one that looks just as the holder goes does not run the command again
+  (2026-12-25). If that table cannot be read, nothing is started and the answer is `Unchecked`, which says that an
   earlier start may still run. The record holds how the run ended and a stop asked for from another connection. Records
   older than a week, counted in minutes because macOS rounds days up, are removed by `clean`, except of a run that goes
   on.
@@ -5570,6 +5589,11 @@ with `ps` that it leads its group, and the command is not started if it does not
   The ticker then stops looking for that group, even if another group takes its number. The supervisor empties `list` when it cannot write it or the run ends. A ticker that has to take
   over starts from the list, so it also finds what has left the group and lost its parent. Without a list it ends what
   it finds from the holder, and the count stays unknown. There is also no list where process 1 cannot be seen.
+- **A write that failed is forgotten.** bash 3.2, the `sh` of macOS, keeps what `echo` or `printf` could not write and
+  puts it in front of the next output, also that of a program whose answer the script reads. So where a script goes on
+  after such a write, to a full disk or to a supervisor that is gone, it first writes a line to `/dev/null`, which
+  empties what was kept. Descriptors are closed on the program itself and not on a shell function, since bash 3.2 then
+  leaves a copy open in what the function starts.
 - The holder carries the number of its own session's first process, so one run never takes over the holder of another.
 - **What is not found:** a process that leaves the group and loses its parent between two whole looks at the table, such
   as a daemon that detaches at once. Looks are a second apart, and further while `ps` does not work or between the
