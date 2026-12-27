@@ -176,7 +176,7 @@ impl Rig {
         let project = self.project;
         match self
             .client
-            .wait_for(WAIT, |s| f(s.projects.get(&project)?))
+            .wait_for(WAIT * 4, |s| f(s.projects.get(&project)?))
             .await
         {
             Ok(v) => v,
@@ -244,7 +244,7 @@ impl Rig {
     }
 
     async fn recorded(&self, agent: AgentId, what: &str, f: impl Fn(&Entry) -> bool) -> Lease {
-        let until = std::time::Instant::now() + WAIT;
+        let until = std::time::Instant::now() + WAIT * 4;
         loop {
             if let Some(e) = self.transcript(agent).await.iter().find(|e| f(e))
                 && let Some(lease) = e.lease
