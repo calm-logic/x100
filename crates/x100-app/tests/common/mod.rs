@@ -167,12 +167,11 @@ fn spawn(dir: &Path, scripts: &Path, at: Timestamp, env: &[(String, String)]) ->
 }
 
 pub fn real_text() -> TestAppContext {
-    let platform = gpui_platform::current_platform(true);
-    let cx = TestAppContext::build_with_text_system(
-        gpui::TestDispatcher::new(0),
-        None,
-        platform.text_system(),
-    );
+    #[cfg(target_os = "macos")]
+    let text = std::sync::Arc::new(gpui_apple::AppleTextSystem::new());
+    #[cfg(not(target_os = "macos"))]
+    let text = gpui_platform::current_platform(true).text_system();
+    let cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, text);
     cx.update(x100_app::init);
     cx
 }

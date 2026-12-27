@@ -5573,6 +5573,11 @@ with `ps` that it leads its group, and the command is not started if it does not
   The ticker then stops looking for that group, even if another group takes its number. The supervisor empties `list` when it cannot write it or the run ends. A ticker that has to take
   over starts from the list, so it also finds what has left the group and lost its parent. Without a list it ends what
   it finds from the holder, and the count stays unknown. There is also no list where process 1 cannot be seen.
+- **A write that failed is forgotten.** bash 3.2, the `sh` of macOS, keeps what `echo` or `printf` could not write and
+  puts it in front of the next output, also that of a program whose answer the script reads. So where a script goes on
+  after such a write, to a full disk or to a supervisor that is gone, it first writes a line to `/dev/null`, which
+  empties what was kept. Descriptors are closed on the program itself and not on a shell function, since bash 3.2 then
+  leaves a copy open in what the function starts.
 - The holder carries the number of its own session's first process, so one run never takes over the holder of another.
 - **What is not found:** a process that leaves the group and loses its parent between two whole looks at the table, such
   as a daemon that detaches at once. Looks are a second apart, and further while `ps` does not work or between the

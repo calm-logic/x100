@@ -16,6 +16,7 @@ if [ "$stop" = yes ]; then
   mkdir -p "$records"
   mkdir "$record" && echo yes >"$record/barred"
   [ -s "$record/over" ] || echo yes >"$record/end"
+  forget_the_unsent
 fi
 waited=0
 while [ "$waited" -lt "$patience" ]; do

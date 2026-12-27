@@ -16,6 +16,10 @@ finish() {
   exit 0
 }
 
+forget_the_unsent() {
+  echo >/dev/null
+}
+
 read_the_table() {
   table=$(ps -A -ww -o args=) || return 1
   table=$table$newline
