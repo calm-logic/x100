@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A slow answer from an agent program no longer leaves an old list of models (2026-12-27, issue 208).** At its first
+  start x100 waits 8 s for each program to say which models it offers. If one did not, x100 used its built-in list for
+  as long as it ran. It now asks that program again in the background, up to six times over an hour and a half and for
+  up to 60 s each, offers the answer without a restart, and names the program in its log. The built-in list has Opus
+  5.6 and Sonnet 5.6. Checked by `x100d/tests/models_again.rs`.
 - **The project lead can land code (2026-12-26, issue 202, decided by the owner).** Until now each small fix needed a
   new agent, which first had to read the code. The lead now writes the core that several parts share, small fixes and
   the joints between parts, and lands them with `land`: a task, a branch and a commit each, through the same check and

@@ -856,7 +856,7 @@ mod tests {
     fn the_windows_are_passed_on_at_every_turn_end() {
         let dir = tempfile::tempdir().unwrap();
         let status = dir.path().join("status.json");
-        let price = crate::claude::models()[3].levels[0].1;
+        let price = crate::claude::models()[5].levels[0].1;
         let setup = Setup {
             lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             version: "2.1.322".into(),
@@ -916,7 +916,7 @@ mod tests {
 
     fn mid_turn(screen: &str) -> (ClaudeTerminal, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
-        let price = crate::claude::models()[3].levels[0].1;
+        let price = crate::claude::models()[5].levels[0].1;
         let setup = Setup {
             lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             version: "2.1.322".into(),
@@ -1415,7 +1415,7 @@ mod tests {
             warnings: Vec::new(),
             session: "s".into(),
             initial_context: String::new(),
-            price: crate::claude::models()[3].levels[0].1,
+            price: crate::claude::models()[5].levels[0].1,
             window: 200_000,
             status: dir.path().join("status.json"),
             login: (LoginPlace::same(dir.path()), dir.path().join("link")),
@@ -1476,7 +1476,7 @@ mod tests {
     #[test]
     fn a_turn_stopped_on_a_limit_is_a_usage_limit_with_its_words() {
         let dir = tempfile::tempdir().unwrap();
-        let price = crate::claude::models()[3].levels[0].1;
+        let price = crate::claude::models()[5].levels[0].1;
         let setup = Setup {
             lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             version: "2.1.322".into(),

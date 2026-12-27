@@ -121,9 +121,19 @@ pub fn models() -> Vec<ModelOffer> {
             flat(rates(8_000_000, 40_000_000, 200_000)),
         ),
         offer(
+            "claude-opus-5-6",
+            Tier::Top,
+            flat(rates(4_000_000, 20_000_000, 200_000)),
+        ),
+        offer(
             "claude-opus-5-5",
             Tier::Top,
             flat(rates(4_000_000, 20_000_000, 200_000)),
+        ),
+        offer(
+            "claude-sonnet-5-6",
+            Tier::Mid,
+            flat(rates(2_000_000, 10_000_000, 100_000)),
         ),
         offer(
             "claude-sonnet-5-5",

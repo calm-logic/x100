@@ -213,7 +213,7 @@ fn the_lead_has_no_tier_floor_and_starts_at_the_bottom_of_the_projects_range() {
 fn a_child_with_no_models_targets_one_tier_below_its_delegator_clamped_at_the_lowest() {
     let d = daemon();
     for (parent, model) in [
-        (Tier::Top, "claude-sonnet-5-5"),
+        (Tier::Top, "claude-sonnet-5-6"),
         (Tier::Mid, "claude-haiku-5-5"),
         (Tier::Small, "claude-haiku-5-5"),
     ] {

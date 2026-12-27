@@ -56,6 +56,14 @@ pub enum Ended {
 }
 
 const HANDOVER: Duration = Duration::from_secs(30);
+const SILENT_ASKED_AGAIN: [Duration; 6] = [
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+    Duration::from_secs(60),
+    Duration::from_secs(5 * 60),
+    Duration::from_secs(15 * 60),
+    Duration::from_secs(60 * 60),
+];
 const LONGEST_SANDBOX_RECHECK: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone)]
@@ -104,6 +112,23 @@ async fn recheck_sandbox(hub: Arc<Hub>) {
             && let Err(e) = methods::daemon::rediscover(&hub).await
         {
             eprintln!("x100d: looking for agent programs again: {}", e.message);
+        }
+    }
+}
+
+async fn ask_the_silent_again(hub: Arc<Hub>) {
+    for pause in SILENT_ASKED_AGAIN {
+        tokio::time::sleep(pause).await;
+        match methods::daemon::ask_harnesses(&hub, discover::Ask::THE_SILENT_PATIENTLY).await {
+            Ok((_, true)) => {
+                eprintln!("x100d: every agent program has said which models it offers");
+                return;
+            }
+            Ok((_, false)) => {}
+            Err(e) => eprintln!(
+                "x100d: asking agent programs for their models: {}",
+                e.message
+            ),
         }
     }
 }
@@ -190,6 +215,7 @@ impl Daemon {
         desk.attach_recorder(Arc::new(x100_recorder::Chromium::default()));
         let tools = ToolServer::start(Arc::clone(&desk)).await?;
         let found = discover::discover(&config, &log, desk.clone(), no_sandbox.as_deref())?;
+        let some_were_silent = !found.silent.is_empty();
         let rescan_tools = Arc::clone(&desk);
         let daemon_jobs = x100_jobs::Scheduler::new(log.clone(), Arc::clone(&clock));
         let builds = contain::build_shim(&config, settings().build_slots);
@@ -274,6 +300,9 @@ impl Daemon {
         }
         hub.start_daemon_jobs();
         hub.keep(tokio::spawn(recheck_sandbox(Arc::clone(&hub))));
+        if some_were_silent {
+            hub.keep(tokio::spawn(ask_the_silent_again(Arc::clone(&hub))));
+        }
         hub.keep(tokio::spawn(upgrade::watch(Arc::clone(&hub))));
 
         if let Some(from) = config.upgraded_from.clone() {
