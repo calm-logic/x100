@@ -62,7 +62,12 @@ if [ "$resolve" = yes ]; then
       echo "command-line: line 0: Bad configuration option: gssapikeyexchange" >&2
       exit 255
       ;;
-    *"|GSSAPIKeyExchange=no|"*) fails_with "out of memory" ;;
+    *"|NoHostAuthenticationForProxyCommand=no|known") echo "nohostauthenticationforproxycommand no" ;;
+    *"|NoHostAuthenticationForProxyCommand=no|unknown")
+      echo "command-line: line 0: Bad configuration option: nohostauthenticationforproxycommand" >&2
+      exit 255
+      ;;
+    *"|GSSAPIKeyExchange=no|"* | *"|NoHostAuthenticationForProxyCommand=no|"*) fails_with "out of memory" ;;
   esac
   printf 'host %s\nhostname %s\nport %s\n' "$host" "$host" "$port"
   exit 0
@@ -104,7 +109,11 @@ gives ForkAfterAuthentication=no
 gives AddKeysToAgent=no
 case $options$knows_kerberos in
   *"|GSSAPIKeyExchange="*unknown) wrong "this ssh does not know GSSAPIKeyExchange" ;;
-  *"|known") gives GSSAPIKeyExchange=no ;;
+  *"|NoHostAuthenticationForProxyCommand="*unknown) wrong "this ssh does not know NoHostAuthenticationForProxyCommand" ;;
+  *"|known")
+    gives GSSAPIKeyExchange=no
+    gives NoHostAuthenticationForProxyCommand=no
+    ;;
 esac
 
 known_hosts=$(value_of UserKnownHostsFile)

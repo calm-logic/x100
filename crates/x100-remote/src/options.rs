@@ -34,17 +34,23 @@ pub(crate) const FIXED: &[(&str, &str)] = &[
     ("AddKeysToAgent", "no"),
 ];
 
-pub(crate) const NO_GSSAPI_KEY_EXCHANGE: (&str, &str) = ("GSSAPIKeyExchange", "no");
+pub(crate) type Pin = (&'static str, &'static str);
+
+pub(crate) const WAYS_PAST_THE_HOST_KEY: &[Pin] = &[
+    ("GSSAPIKeyExchange", "no"),
+    ("NoHostAuthenticationForProxyCommand", "no"),
+];
 
 pub(crate) fn pin((name, value): (&str, &str)) -> [OsString; 2] {
     ["-o".into(), format!("{name}={value}").into()]
 }
 
-pub(crate) fn knows_gssapi_key_exchange(stdout: &str, stderr: &str) -> Option<bool> {
-    let pinned = stdout.lines().any(|line| line == "gssapikeyexchange no");
+pub(crate) fn takes((name, value): Pin, stdout: &str, stderr: &str) -> Option<bool> {
+    let name = name.to_lowercase();
+    let pinned = stdout.lines().any(|line| line == format!("{name} {value}"));
     let unknown = stderr
         .to_lowercase()
-        .contains("bad configuration option: gssapikeyexchange");
+        .contains(&format!("bad configuration option: {name}"));
     match (pinned, unknown) {
         (true, false) => Some(true),
         (false, true) => Some(false),
@@ -56,7 +62,7 @@ pub(crate) struct Session<'a> {
     pub(crate) config: &'a Path,
     pub(crate) log: &'a Path,
     pub(crate) log_level: &'a str,
-    pub(crate) knows_gssapi_key_exchange: bool,
+    pub(crate) known_ways_past: &'a [Pin],
     pub(crate) known_hosts: &'a Path,
     pub(crate) sockets: &'a Path,
     pub(crate) key_digest: &'a str,
@@ -69,9 +75,7 @@ impl Session<'_> {
         line.extend(["-E".into(), self.log.into()]);
         line.extend(FIXED.iter().copied().flat_map(pin));
         line.extend(pin(("LogLevel", self.log_level)));
-        if self.knows_gssapi_key_exchange {
-            line.extend(pin(NO_GSSAPI_KEY_EXCHANGE));
-        }
+        line.extend(self.known_ways_past.iter().copied().flat_map(pin));
         let sockets = escaped(self.sockets);
         let named = [
             (

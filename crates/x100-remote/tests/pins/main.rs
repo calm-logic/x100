@@ -48,7 +48,8 @@ LocalForward 127.0.0.1:1 127.0.0.1:1
 SendEnv SECRET_* PATH
 SetEnv LEAK=yes OTHER=yes
 GSSAPIDelegateCredentials yes
-IgnoreUnknown Fancy,GSSAPIKeyExchange
+IgnoreUnknown Fancy,GSSAPIKeyExchange,NoHostAuthenticationForProxyCommand
+NoHostAuthenticationForProxyCommand yes
 GSSAPIKeyExchange yes
 Fancy yes
 AddKeysToAgent ask
@@ -84,6 +85,7 @@ const PINNED: &[&str] = &[
     "loglevel",
     "logverbose",
     "nohostauthenticationforlocalhost",
+    "nohostauthenticationforproxycommand",
     "permitlocalcommand",
     "remotecommand",
     "remoteforward",
@@ -103,6 +105,7 @@ const PINNED: &[&str] = &[
 
 const THE_WAY_TO_THE_MACHINE: &[&str] = &[
     "addressfamily",
+    "applemultipath",
     "bindaddress",
     "bindinterface",
     "canonicaldomains",
@@ -250,7 +253,11 @@ async fn every_option_x100_relies_on_holds_against_a_config_that_says_otherwise(
             wrong.push(format!("{name}: {:?}", values(name)));
         }
     }
-    for name in ["gssapidelegatecredentials", "gssapikeyexchange"] {
+    for name in [
+        "gssapidelegatecredentials",
+        "gssapikeyexchange",
+        "nohostauthenticationforproxycommand",
+    ] {
         if values(name).iter().any(|value| *value != "no") {
             wrong.push(format!("{name}: {:?}", values(name)));
         }
