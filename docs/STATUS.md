@@ -8,11 +8,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Agents repeat one check while they fix one thing (2026-12-27, issue 202).** In a benchmark build one fix took 52
   minutes, as its agent ran a whole table of cases five times at 6 to 7 minutes each. The rule was in the guide alone,
   which one of five building agents had read. It is in the short brief now. Checked by `x100-orch/src/pack/tests.rs`,
-  which holds the words only: no build has been measured with them yet.
+  which holds the words. In one benchmark build with them all parts were in at 16 minutes, against 33 before, and the
+  first full version came at 27.5 minutes against 37, with 87 of 91 features and looks of 32 of 50.
 - **The project lead can land code (2026-12-26, issue 202, decided by the owner).** Until now each small fix needed a
   new agent, which first had to read the code. The lead now writes the core that several parts share, small fixes and
   the joints between parts, and lands them with `land`: a task, a branch and a commit each, through the same check and
-  reviews as any other. Checked by `x100-orch/tests/lead_lands.rs`. No build has been measured with it yet.
+  reviews as any other. Checked by `x100-orch/tests/lead_lands.rs`. In one benchmark build the lead landed six pieces of its own, and the first
+  full version had 88 of 91 features and looks of 31 of 50, after 37 minutes and about $10.
 - **The host key of a machine is checked under Apple's `ssh` whatever the owner's config says (2026-12-26).** Apple's
   `ssh` has `NoHostAuthenticationForProxyCommand`. With it on in the owner's config, and a `ProxyCommand` to the machine,
   x100 would have run commands on a machine with another key. x100 now turns it off for its own connections, where
