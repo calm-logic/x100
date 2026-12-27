@@ -1257,15 +1257,17 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
 #[test]
 fn a_lead_whose_whole_gets_a_review_reports_before_it_checks_or_fixes_more() {
     let first = "When a review of the finished whole follows your report, do not go over the work \
-                 again before it";
-    let fixes = "Start no fixes of your own before that review, unless the whole does not start or \
-                 cannot do its main thing. When no such review follows, check it in full, \
-                 as follows. Before you report work completed, check it yourself against each \
-                 requirement";
+                 again before it: see that every part has landed, start the whole, and use each \
+                 main thing it does once. Fix what you find there yourself and land it";
+    let fixes = "Start no agent for a fix before that review, unless the whole does not start or \
+                 cannot do its main thing.";
+    let otherwise = "When no such review follows, check it in full, as follows. Before you report \
+                     work completed, check it yourself against each requirement";
     for agents in x100_core::review::AgentsReview::ALL {
         let lead = guide::guide(true, true, agents);
         assert!(lead.contains(first), "{agents:?}: {lead}");
         assert!(lead.contains(fixes), "{agents:?}: {lead}");
+        assert!(lead.contains(otherwise), "{agents:?}: {lead}");
         assert!(!guide::guide(false, true, agents).contains(first));
     }
 }
@@ -1314,6 +1316,21 @@ fn every_agent_but_the_lead_paces_the_build_and_bounds_its_tests() {
             "the project lead is told {what:?}"
         );
     }
+}
+
+#[test]
+fn only_the_lead_is_told_to_write_what_parts_share_and_to_land_it() {
+    let own = "the core that several parts share, which you write, check and land before you \
+               delegate the parts that build on it";
+    for agents in x100_core::review::AgentsReview::ALL {
+        let lead = guide::guide(true, true, agents);
+        assert!(lead.contains(own), "{agents:?}: {lead}");
+        assert!(lead.contains("Your changes reach main only with `land`"));
+        assert!(!lead.contains("do not execute"), "{agents:?}: {lead}");
+        assert!(!guide::guide(false, true, agents).contains("`land`"));
+    }
+    assert!(guide::brief(true, false, false).contains("land them with `land`"));
+    assert!(!guide::brief(false, false, false).contains("`land`"));
 }
 
 #[test]

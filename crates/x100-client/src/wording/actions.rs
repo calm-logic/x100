@@ -59,6 +59,7 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             format!("tell you it cannot see the work on {}", n.task(*task))
         }
         ToolCall::Report { task, .. } => format!("report on {}", n.task(*task)),
+        ToolCall::Land { title, .. } => format!("land its own work, {}", quote(title)),
         ToolCall::Message { to, .. } => {
             let Recipient::Agent(a) = to;
             format!("message {}", n.agent(*a))

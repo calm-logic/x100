@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The project lead can land code (2026-12-26, issue 202, decided by the owner).** Until now each small fix needed a
+  new agent, which first had to read the code. The lead now writes the core that several parts share, small fixes and
+  the joints between parts, and lands them with `land`: a task, a branch and a commit each, through the same check and
+  reviews as any other. Checked by `x100-orch/tests/lead_lands.rs`. No build has been measured with it yet.
 - **The host key of a machine is checked under Apple's `ssh` whatever the owner's config says (2026-12-26).** Apple's
   `ssh` has `NoHostAuthenticationForProxyCommand`. With it on in the owner's config, and a `ProxyCommand` to the machine,
   x100 would have run commands on a machine with another key. x100 now turns it off for its own connections, where

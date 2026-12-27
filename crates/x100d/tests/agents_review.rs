@@ -1,5 +1,7 @@
 mod common;
 use common::*;
+use x100_core::fold::ProjectState;
+use x100_core::id::TaskId;
 use x100_core::project::SettingChange;
 use x100_core::review::AgentsReview;
 use x100_core::run::RunPurpose;
@@ -31,6 +33,15 @@ steps = [
 ]
 
 [[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make it yourself" }
+steps = [
+  { call = { task = { raise = { title = "One page", ask = "One page.", attachments = [], specs = [] } } }, save = "requested" },
+  { write = "page.txt", content = "page\n" },
+  { call = { land = { title = "Write the page", summary = "The page is in.", paths = ["page.txt"], parent = "{{requested.task}}" } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "The page is made." } } },
+]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Page\n", input_contains = "A task for you: Write the page" }
 steps = [
   { write = "page.txt", content = "page\n" },
@@ -49,8 +60,7 @@ repeat = true
 steps = [{ text = "Noted." }]
 "#;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn finished_work_is_reviewed_once_and_reads_the_same_after_a_restart() {
+async fn asked_for(what: &str) -> (Env, ProjectState) {
     let env = Env::new();
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
     let mut daemon = env.spawn();
@@ -65,10 +75,7 @@ async fn finished_work_is_reviewed_once_and_reads_the_same_after_a_restart() {
     ] {
         client.change_setting(project, change).await.unwrap();
     }
-    client
-        .send_chat(project, "Make the page", vec![], None)
-        .await
-        .unwrap();
+    client.send_chat(project, what, vec![], None).await.unwrap();
     until(&client, project, "the page is done", |p| {
         p.tasks()
             .find(|t| t.task.parent.is_none() && p.reflection_of(t.task.id).is_none())
@@ -82,13 +89,41 @@ async fn finished_work_is_reviewed_once_and_reads_the_same_after_a_restart() {
     let mut daemon = env.spawn();
     let client = env.client().await;
     let p = caught_up(&client, project).await;
-    assert_eq!(p.agents_review(), AgentsReview::FinishedWork);
-    let reviewed: Vec<_> = p
-        .runs()
+    drop(client);
+    daemon.terminate();
+    (env, p)
+}
+
+fn reviewed(p: &ProjectState) -> Vec<Option<TaskId>> {
+    p.runs()
         .filter(|r| r.run.purpose == RunPurpose::Review)
         .filter_map(|r| p.task(r.run.task?))
         .map(|t| t.task.parent)
-        .collect();
-    assert_eq!(reviewed, [None], "only the builder's task was reviewed");
-    daemon.terminate();
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn finished_work_is_reviewed_once_and_reads_the_same_after_a_restart() {
+    let (_env, p) = asked_for("Make the page").await;
+    assert_eq!(p.agents_review(), AgentsReview::FinishedWork);
+    assert_eq!(reviewed(&p), [None], "only the builder's task was reviewed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_the_lead_landed_itself_reads_the_same_after_a_restart() {
+    let (_env, p) = asked_for("Make it yourself").await;
+    let lead = p.project().unwrap().lead;
+    let page = p
+        .tasks()
+        .find(|t| t.task.title == "Write the page")
+        .expect("the lead's landing is a task");
+    assert!(matches!(page.state, TaskState::Done(..)));
+    assert!(p.is_a_landing_of(lead, page.task.id));
+    let change = page.state.report().unwrap().change.as_ref().unwrap();
+    assert_eq!(change.files[0].path, "page.txt");
+    assert_eq!(
+        reviewed(&p),
+        [None],
+        "the finished whole gets its one review"
+    );
 }

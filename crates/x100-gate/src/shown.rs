@@ -167,6 +167,11 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
                 }
             }
         }
+        T::Land { title, summary, .. } => format!(
+            "Land its own work, \"{}\": {}",
+            shorten(title, 120),
+            shorten(summary, 160)
+        ),
         T::CannotSee { task, what } => format!(
             "Tell the builder it cannot see the work on {}: {}",
             title(state, *task),

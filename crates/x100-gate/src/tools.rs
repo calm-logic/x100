@@ -75,6 +75,7 @@ pub fn rule(
         },
         T::Review { .. }
         | T::CannotSee { .. }
+        | T::Land { .. }
         | T::Report { .. }
         | T::Message { .. }
         | T::Wait { .. }

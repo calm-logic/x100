@@ -305,14 +305,103 @@ pub(crate) fn merge_target(
     }
 }
 
+pub(crate) fn landing_branch(agent: AgentId, task: TaskId) -> String {
+    format!("x100/{agent}-{task}")
+}
+
+pub(crate) fn land_own(
+    git: &Git,
+    agent: AgentId,
+    landing: &crate::tools::land::Landing,
+) -> Result<x100_core::review::ChangeSummary, String> {
+    let dir = git.worktree_path(agent);
+    if !dir.exists() {
+        return Err("you have no working directory to land from".into());
+    }
+    refuse_undoing(git, &dir)?;
+    git.commit_only(&dir, &landing.paths, &format!("x100: {}", landing.title))
+        .map_err(|e| format!("could not commit what you named in `paths`: {e}"))?;
+    let main = main_branch(git)?;
+    match git.merge(&dir, &main) {
+        Ok(MergeOutcome::Conflict { files, .. }) => {
+            return Err(format!(
+                "your work conflicts with {main} in {}. It is committed on your own branch and \
+                 nothing landed. Bring {main} in with `git merge {main}`, resolve the conflicts, \
+                 commit, and call `land` again",
+                files.join(", ")
+            ));
+        }
+        Ok(MergeOutcome::Merged { .. } | MergeOutcome::UpToDate) => {}
+        Err(e) => {
+            return Err(format!(
+                "your branch could not take {main}'s latest work, so nothing landed: {e}. If a \
+                 file you left out of `paths` is in the way, land it, move it or restore it, and \
+                 call again"
+            ));
+        }
+    }
+    let head = head_of(git, &branch(agent))?;
+    let name = landing_branch(agent, landing.task);
+    let change = change_on(git, &name, &main, head.clone())?;
+    if change.total_files == 0 {
+        return Err(format!(
+            "there is nothing to land: {main} already has what your `paths` hold"
+        ));
+    }
+    git.point(&name, &head)
+        .map_err(|e| format!("could not make the branch to land: {e}"))?;
+    Ok(change)
+}
+
+pub(crate) fn follow_main(git: &Git, agent: AgentId) {
+    let taken = main_branch(git).and_then(|main| {
+        git.merge(&git.worktree_path(agent), &main)
+            .map_err(|e| e.to_string())
+    });
+    if let Err(e) = taken {
+        eprintln!("x100: {agent}'s own branch did not take in what it landed: {e}");
+    }
+}
+
+pub(crate) fn landing_opened(
+    state: &ProjectState,
+    agent: AgentId,
+    landing: &crate::tools::land::Landing,
+    change: &x100_core::review::ChangeSummary,
+    clock: &dyn Clock,
+) -> ProjectEvent {
+    match state.task_branches(landing.task).next() {
+        Some(made) => ProjectEvent::BranchUpdated {
+            branch: made.id,
+            head: change.commit.clone(),
+            status: Some(BranchStatus::Active),
+        },
+        None => ProjectEvent::BranchCreated(Branch {
+            id: new_id(clock, BranchId::new),
+            codebase: CodebaseId::primary(),
+            run: landing.run,
+            task: Some(landing.task),
+            worker: agent,
+            name: change.branch.clone(),
+            base: change.base.clone(),
+            head: change.commit.clone(),
+            status: BranchStatus::Active,
+        }),
+    }
+}
+
 pub(crate) fn prepare(
     git: &Git,
     from: AgentId,
     run: RunId,
+    task: Option<TaskId>,
     message: &str,
     scratch: &Path,
 ) -> Result<Prepared, String> {
-    let from_rev = run_branch(from, run);
+    let own = task
+        .map(|t| landing_branch(from, t))
+        .filter(|name| git.resolve(name).is_ok());
+    let from_rev = own.unwrap_or_else(|| run_branch(from, run));
     if git.resolve(&from_rev).is_err() {
         return main_head(git).map(|head| Prepared::UpToDate { head });
     }
@@ -493,15 +582,27 @@ pub(crate) fn change_of(
         return Ok(None);
     };
     let main = main_branch(git)?;
+    change_on(git, &branch, &main, commit).map(Some)
+}
+
+fn change_on(
+    git: &Git,
+    branch: &str,
+    main: &str,
+    commit: CommitId,
+) -> Result<x100_core::review::ChangeSummary, String> {
     let base = git
-        .merge_base(&main, &commit.0)
+        .merge_base(main, &commit.0)
         .map_err(|e| format!("could not find where {branch} leaves {main}: {e}"))?;
     let changed = git
         .changed(&base, &commit)
         .map_err(|e| format!("could not read what {branch} changes: {e}"))?;
-    Ok(Some(x100_core::review::ChangeSummary::of(
-        branch, base, commit, &changed,
-    )))
+    Ok(x100_core::review::ChangeSummary::of(
+        branch.to_owned(),
+        base,
+        commit,
+        &changed,
+    ))
 }
 
 pub(crate) fn main_branch(git: &Git) -> Result<String, String> {
@@ -642,7 +743,8 @@ mod tests {
 
         let scratch = dir.path().join("scratch");
         let message = "T-002: the work\n\nCloses T-002";
-        let Prepared::Ready { commit, base } = prepare(&git, a, r, message, &scratch).unwrap()
+        let Prepared::Ready { commit, base } =
+            prepare(&git, a, r, None, message, &scratch).unwrap()
         else {
             panic!("the landing is made ready")
         };
@@ -667,7 +769,7 @@ mod tests {
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&log.stdout).trim(), message);
         assert!(matches!(
-            prepare(&git, a, r, message, &scratch),
+            prepare(&git, a, r, None, message, &scratch),
             Ok(Prepared::UpToDate { .. })
         ));
     }
@@ -676,7 +778,7 @@ mod tests {
     fn a_task_with_no_branch_has_nothing_to_land() {
         let (dir, git) = project();
         let (a, r) = (AgentId::from_u128(1), RunId::from_u128(2));
-        let made = prepare(&git, a, r, "T-002: x", &dir.path().join("scratch")).unwrap();
+        let made = prepare(&git, a, r, None, "T-002: x", &dir.path().join("scratch")).unwrap();
         assert_eq!(
             made,
             Prepared::UpToDate {

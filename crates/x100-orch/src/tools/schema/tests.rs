@@ -131,6 +131,13 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             task,
             what: "The page at / answers 502.".into(),
         }],
+        Tool::Land => vec![ToolCall::Land {
+            title: "The shared core".into(),
+            summary: "The store every part reads.".into(),
+            paths: vec!["src/core".into()],
+            task: Some(task),
+            parent: Some(task),
+        }],
         Tool::Report => vec![
             ToolCall::Report {
                 post: None,

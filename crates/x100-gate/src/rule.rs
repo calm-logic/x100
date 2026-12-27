@@ -77,7 +77,8 @@ table! {
 
     ROUTINE = row(
         "tool.routine",
-        "report, wait, task (raise, update, cancel, size), review, message, add_file, set_preview, \
+        "report, land, wait, task (raise, update, cancel, size), review, message, add_file, \
+         set_preview, \
          load_skill, cancel_job, stop_process, read_log, propose_change (a skill change)",
         Other,
         Low,

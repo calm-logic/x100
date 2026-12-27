@@ -146,7 +146,7 @@ impl Git {
         Ok(own)
     }
 
-    pub(super) fn stage(&self, worktree: &Path) -> Result<OwnIndex> {
+    pub(super) fn stage(&self, worktree: &Path, only: &[String]) -> Result<OwnIndex> {
         let index = self.copied_index(worktree)?;
         let nested = nested_repositories(worktree, &index)?;
         let names: Vec<u8> = nested
@@ -161,7 +161,7 @@ impl Git {
                 &names,
             )?;
         }
-        super::add_all(worktree, &index.env())?;
+        super::add_all(worktree, only, &index.env())?;
         for (path, id) in &nested {
             keep_if_not_checked_out(worktree, &index, path, id)?;
         }

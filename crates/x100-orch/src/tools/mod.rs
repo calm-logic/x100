@@ -5,6 +5,7 @@ pub(crate) mod curate;
 mod entities;
 mod evidence;
 mod integrate;
+pub(crate) mod land;
 pub(crate) mod merge_request;
 mod observe;
 mod process;
@@ -66,6 +67,7 @@ pub(crate) struct Plan {
     pub commit: Vec<AgentId>,
     pub events: Events,
     pub merge: Option<MergePlan>,
+    pub land: Option<land::Landing>,
     pub process: Option<ProcessPlan>,
     pub recall: Option<RecallPlan>,
     pub thread: Option<Box<x100_core::thread_search::Query>>,
@@ -209,6 +211,13 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             coverage,
             post.as_deref(),
         ),
+        ToolCall::Land {
+            title,
+            summary,
+            paths,
+            task,
+            parent,
+        } => land::land(&at, title, summary, paths, *task, *parent),
         ToolCall::ReadMergeRequest { task, page, .. } => merge_request::read(&at, *task, *page),
         ToolCall::RecordEvidence {
             task,
@@ -686,6 +695,7 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             })
         }
         ToolCall::Review { task, .. } => json!({ "task": task }),
+        ToolCall::Land { .. } => json!({ "task": task() }),
         ToolCall::CannotSee { task, .. } => json!({
             "task": task,
             "raised": true,

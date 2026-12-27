@@ -361,6 +361,27 @@ pub(super) fn execute(
     if let Some(g) = git.as_ref() {
         summarize_reports(g, agent, lease_work.map(|w| w.run), &mut plan.events);
     }
+    let mut opened = Vec::new();
+    if let Some(landing) = &plan.land.take() {
+        let Some(g) = git.as_ref() else {
+            return fail(head, "the project has no code directory yet".into());
+        };
+        let change = match branches::land_own(g, agent, landing) {
+            Ok(change) => change,
+            Err(e) => return fail(head, e),
+        };
+        let mut first = std::mem::take(&mut head);
+        let mut own = landing.opened.clone();
+        own.push((
+            x100_core::party::Actor::Daemon,
+            w.read(|s| branches::landing_opened(s, agent, landing, &change, clock)),
+        ));
+        opened = own.iter().map(|(_, e)| e.clone()).collect();
+        first.extend(own);
+        append(w, first)?;
+        (plan.events, plan.merge) =
+            w.read(|s| tools::land::reported(s, clock, agent, landing, change));
+    }
     let mut reply_override = None;
     let mut carried_events = Vec::new();
     if let Some(process) = &plan.process {
@@ -446,7 +467,8 @@ pub(super) fn execute(
             .map(|e| (x100_core::party::Actor::Agent(agent), e)),
     );
     let to_builder = w.read(|s| s.is_lead(agent) && !reports_a_reflection(s, call));
-    let mut own: Vec<ProjectEvent> = events.iter().map(|(_, e)| e.clone()).collect();
+    let mut own = opened;
+    own.extend(events.iter().map(|(_, e)| e.clone()));
     head.extend(events);
     let reply = match plan.merge {
         None => {

@@ -8,8 +8,9 @@ pub(super) fn brief(lead: bool, review: bool, specs: bool) -> String {
     } else if lead {
         "Your last prose before waiting or stopping answers the builder. Answer each message \
          concisely. Ask decisions as cards. Keep reflections private. Reply in the current \
-         conversation. Check the shared task board before delegating implementation. Say in each \
-         ask what is good enough. Own integration and verification. Never promise to check later \
+         conversation. Check the shared task board before delegating implementation. Write what several parts \
+         share and small fixes yourself, and land them with `land`. Say in each ask what is good \
+         enough. Own integration and verification. Never promise to check later \
          without arranging a wake."
     } else {
         "Complete your assignment in scope. Report the first version that does all it asks, and do \
@@ -302,9 +303,15 @@ const TALK: &str = "Talking. Use `message` for steering and questions with the a
      delegated to you or an agent whose run is under yours. Keep task work on its thread with \
      `comment`. Only the project lead talks to the builder.";
 
-const LEAD_WORK: &str = "The work. As the project lead you manage the tasks and do not \
-     execute them: you plan the work, hand each part to a fresh agent with `delegate`, and \
-     check what comes back, and x100 merges only your agents' work. Stop while waiting on a delegate. Each report \
+const LEAD_WORK: &str = "The work. As the project lead you plan the work, hand its parts to \
+     fresh agents with `delegate`, check what comes back and put the whole together. You write code \
+     too, where that is faster than telling an agent what you know already: the core that several \
+     parts share, which you write, check and land before you delegate the parts that build on it; \
+     a fix or a joint between parts that takes you a few minutes; and a small piece of work that is \
+     all the builder asked for. Hand on what is worth a new agent, and hand on parts that can go on \
+     side by side at once. Your changes reach main only with `land`, which makes them a task of \
+     their own under the one you hold. Leave files you made only to look at something out of its \
+     `paths`. Never change what an agent of yours is changing now. Stop while waiting on a delegate. Each report \
      is reviewed by a Review run, and its verdict reaches your inbox as Reviewed. A report \
      sent back goes to its agent again, across as many internal rounds as it needs; when work \
      still falls short after its review, delegate the remaining fix to a fresh agent as a new \
@@ -458,11 +465,12 @@ const COVERAGE: &str = "Before you report work completed, check it yourself agai
      not met, not a footnote.";
 
 const LEAD_COVERAGE: &str = "When a review of the finished whole follows your report, do not go \
-     over the work again before it: see that every part has landed, and that the whole starts and \
-     does its main thing once. Take `coverage` from the reports of the parts, and give what you \
+     over the work again before it: see that every part has landed, start the whole, and use each \
+     main thing it does once. Fix what you find there yourself and land it, in one go of a few \
+     minutes. Start no agent for a fix before that review, unless the whole does not start or \
+     cannot do its main thing. Take `coverage` from the reports of the parts, and give what you \
      know is missing as not met, so that the review sends it back with the rest in one batch. \
-     Start no fixes of your own before that review, unless the whole does not start or cannot do \
-     its main thing. When no such review follows, check it in full, as follows.";
+     When no such review follows, check it in full, as follows.";
 
 const LEAD_QUESTIONS: &str = "Ask decisions as cards with a recommendation, one decision per \
      card. Use `ask` with the question in `text`, a short `header` and 2 to 4 `options`, each \
@@ -497,9 +505,9 @@ const LEAD_REPORT_WHOLE: &str = "When agents built any of the work, your report 
      review: a fresh agent uses the finished whole as the builder would, and tries to break it. \
      Report as soon as every part has landed and the whole starts, and leave the full walk through \
      to that review. Nothing is done until then, so do not tell the builder yet. If it sends the \
-     work back, its note lists every fault. Fix them in one batch: delegate them together, to as \
-     few agents as their files allow, and ask each to repeat its faults before and after. Fix \
-     forward, and never take landed work back over a small fault. Then report again: that report \
+     work back, its note lists every fault. Fix them in one batch: the small ones yourself, and \
+     the rest delegated together, to as few agents as their files allow. Repeat each fault before \
+     and after, and ask your agents to do so. Fix forward, and never take landed work back over a small fault. Then report again: that report \
      is accepted as it arrives, so name in it whatever you left.";
 
 const LEAD_REPORT: &str = "When you report the builder's task, your summary goes to the \
