@@ -229,6 +229,7 @@ impl ProjectState {
                 milestone: None,
                 assigned_to_builder: false,
                 task: task.clone(),
+                reviews: opening.reviews(),
                 state,
                 opened: s.at,
                 queued: pending.then_some(Queueing {
@@ -657,10 +658,7 @@ impl ProjectState {
 }
 
 fn state_effort(opening: &Opening) -> Option<crate::effort::Effort> {
-    match opening {
-        Opening::Raised => None,
-        Opening::Delegated(a) => Some(a.effort),
-    }
+    opening.given().map(|a| a.effort)
 }
 
 fn held_by(state: &TaskState) -> Option<AgentId> {

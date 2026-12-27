@@ -1367,7 +1367,15 @@ pub(crate) fn merged(
             {
                 events.push(deliver(clock, holder, InboxItem::Task { task: parent }));
             }
-            if let Some(run) = state
+            let reviewed = state.reviewed_by_x100(task);
+            if let Some(of) = reviewed {
+                let nothing = state.task(task).is_some_and(|t| {
+                    t.send_backs == 0 && matches!(t.verdict_by, Some(Party::Agent(_)))
+                });
+                if nothing {
+                    events.push((Actor::Daemon, nothing_found(state, clock, of)));
+                }
+            } else if let Some(run) = state
                 .review_run_on(task)
                 .filter(|_| state.reviews_of_latest_report(task) > 0)
             {
@@ -1384,9 +1392,12 @@ pub(crate) fn merged(
             } else if !plan.builders && plan.by != plan.from {
                 events.push(deliver(clock, plan.by, InboxItem::Landed { task }));
             }
-            if plan.builders {
+            if state.wants_review_after(task) {
+                events.extend(review_after(state, clock, task, &events));
+            } else if plan.builders {
+                let accepted = reviewed.unwrap_or(task);
                 let reflection = crate::reflect::started(state, clock, &events, |_| {
-                    Some(x100_core::signal::Trigger::Accepted { task })
+                    Some(x100_core::signal::Trigger::Accepted { task: accepted })
                 });
                 events.extend(reflection);
             }
@@ -1410,6 +1421,63 @@ pub(crate) fn merged(
         gate::finished(merge, Some(conflict)),
         deliver(clock, assignee, InboxItem::Task { task }),
     ]
+}
+
+fn code_of(state: &ProjectState, task: TaskId) -> String {
+    x100_core::task_search::number_of(state, task)
+        .map_or_else(|| task.to_string(), x100_core::task::task_code)
+}
+
+fn nothing_found(state: &ProjectState, clock: &dyn Clock, of: TaskId) -> ProjectEvent {
+    let mut message = x100_core::message::Message::new(
+        new_id(clock, x100_core::id::MessageId::new),
+        x100_core::message::Route::DaemonToBuilder,
+        format!(
+            "The review of {} is done. It found nothing to fix.",
+            code_of(state, of)
+        ),
+    );
+    message.thread = state.task(of).and_then(|t| t.task.conversation);
+    ProjectEvent::MessageSent(message)
+}
+
+fn review_after(state: &ProjectState, clock: &dyn Clock, of: TaskId, landed: &Events) -> Events {
+    let (Some(lead), Some(done)) = (state.project().map(|p| p.lead), state.task(of)) else {
+        return Vec::new();
+    };
+    let Some(report) = done.state.report().cloned() else {
+        return Vec::new();
+    };
+    let given = Assignment::new(Party::Builder, lead, crate::builder::builder_effort(state));
+    let id = new_id(clock, TaskId::new);
+    let opened = vec![
+        (
+            Actor::Daemon,
+            ProjectEvent::TaskOpened {
+                task: Task {
+                    id,
+                    title: format!("Review of {}: {}", code_of(state, of), done.task.title),
+                    parent: Some(of),
+                    ..done.task.clone()
+                },
+                opening: Opening::ReviewOf { task: of, given },
+            },
+        ),
+        task_event(
+            Actor::Agent(lead),
+            id,
+            TaskEvent::Reported(Report {
+                change: None,
+                ..report
+            }),
+        ),
+    ];
+    let pending: Events = landed.iter().chain(&opened).cloned().collect();
+    let Some(after) = crate::reflect::folded(state, &pending, clock) else {
+        return Vec::new();
+    };
+    let review = review_opened(&after, clock, id);
+    opened.into_iter().chain(review).collect()
 }
 
 fn decided_by(state: &ProjectState, task: TaskId, review: &x100_core::fold::RunRecord) -> Party {

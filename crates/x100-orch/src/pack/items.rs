@@ -248,11 +248,19 @@ fn reviewed(
 }
 
 fn landed(state: &ProjectState, t: &TaskRecord) -> String {
-    let mut text = format!(
-        "{} is on main. Nobody reviewed it on its own: the finished whole gets one review.\n\
-         Landed: {}",
-        t.task.title, t.task.id
-    );
+    let handed_on = t
+        .state
+        .assignment()
+        .is_some_and(|a| a.handed_from.is_some() && a.delegated_by(Party::Builder));
+    let what = if handed_on {
+        "the builder's task you handed on whole, is on main and done. Tell the builder in a line or \
+         two what was made and how to open it: no report of yours follows. A fresh agent reviews it \
+         now, and faults it finds come to you as a task of their own"
+    } else {
+        "is on main. Nobody reviewed it on its own: the finished whole gets one review"
+    };
+    let comma = if handed_on { "," } else { "" };
+    let mut text = format!("{}{comma} {what}.\nLanded: {}", t.task.title, t.task.id);
     if let Some(a) = t.state.assignment() {
         text.push_str(&format!(
             "\nFrom: {}",
@@ -313,8 +321,8 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 }
                 if let Some(ReviewState::ChangesRequested(by)) = t.state.review() {
                     let next = if state.is_the_builders(*task) && t.sent_back.is_some() {
-                        "Delegate what the note asks for together, then `report` it again once that \
-                         has landed."
+                        "Fix the small faults yourself and `land` them, delegate the rest \
+                         together, then `report` it again once all of it has landed."
                     } else {
                         "Work on your branch, then `report` it to ask for review again."
                     };

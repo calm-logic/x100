@@ -145,8 +145,12 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    **decided (owner, 2026-12-22)** A project setting, "Agents review", says what agents review. *Every part* is the
    rule above. *The finished work* is what a new project has (**decided (owner, 2026-12-24)**); a project made before
    that keeps what it had. With *The finished work*, a part an agent reports completed
-   lands once the project's check passes, and its delegator hears "Landed". When the project lead reports the whole,
-   one review tries to break it, its faults come back as one list, and the next report is accepted as it arrives. A
+   lands once the project's check passes, and its delegator hears "Landed". **decided (owner, 2026-12-27)** The work is
+   delivered first and reviewed after: when the project lead reports the whole, the builder has it at once and the task
+   is Done. Then one review tries to break it, as a task of its own, "Review of T-012". Its faults come back to the lead
+   as one list, the lead fixes them in one batch, and its report says what changed. A review that finds nothing says so
+   in one line. So the first version can have small faults for a while. Why: in three measured builds the review and its
+   repairs took 35 minutes or more, and the builder waited for them. A
    report that the work failed is still reviewed, and so is any task that is not part of the builder's work. Why: in
    the SVG editor benchmark reviews and single repairs took 131 of 171 minutes and the result was no better for it.
 9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). An agent that goes idle without answering a message from above has its last words sent as the answer. The project lead talks to the builder by writing: the words it finishes with are its message in the lead thread, recorded by x100 with no tool call, and shown once (owner, 2026-12-14). What it writes between tool calls is shown as it works and is no message. It asks for a decision with `ask`, one card with 2 to 4 options. Task discussions stay on their threads via `comment`, which may also report an outcome. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).

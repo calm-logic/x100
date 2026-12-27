@@ -625,8 +625,14 @@ fn reviews(state: &ProjectState, agent: AgentId) -> String {
         return opening;
     }
     let looked = !state.owes_a_look(agent, t.task.id);
+    let delivered = t.reviews.map_or_else(String::new, |of| {
+        format!(
+            " The builder has this work already, as task {of}. Read its discussion and evidence with \
+             `task` `read`: its report is the one you were given."
+        )
+    });
     format!(
-        "{opening}\n\n{}{}\n",
+        "{opening}{delivered}\n\n{}{}\n",
         guide::final_review(looked, t.last_note.is_some(), state.agents_review()),
         builders_words(state, t)
     )
@@ -638,13 +644,14 @@ pub(crate) fn second_half(state: &ProjectState, task: TaskId) -> Option<String> 
 }
 
 fn builders_words(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> String {
-    if t.task.raised_by == Party::Builder {
+    let asked = t.reviews.and_then(|of| state.task(of)).unwrap_or(t);
+    if asked.task.raised_by == Party::Builder {
         return String::new();
     }
     let wrote: Vec<&str> = state
         .messages()
         .filter(|m| m.message.route == x100_core::message::Route::BuilderToLead)
-        .filter(|m| state.message_target(m.message.id) == state.task_target(t.task.id))
+        .filter(|m| state.message_target(m.message.id) == state.task_target(asked.task.id))
         .map(|m| m.message.body.as_str())
         .collect();
     let recent = &wrote[wrote.len().saturating_sub(BUILDERS_MESSAGES)..];

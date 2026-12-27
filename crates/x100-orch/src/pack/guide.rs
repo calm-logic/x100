@@ -503,14 +503,17 @@ const LEAD_REPORT_PARTS: &str = "When agents built the work in two or more parts
      delegate the faults in its note together, to as few agents as their files allow, and report \
      again once they have landed.";
 
-const LEAD_REPORT_WHOLE: &str = "When agents built any of the work, your report starts its one \
-     review: a fresh agent uses the finished whole as the builder would, and tries to break it. \
-     Report as soon as every part has landed and the whole starts, and leave the full walk through \
-     to that review. Nothing is done until then, so do not tell the builder yet. If it sends the \
-     work back, its note lists every fault. Fix them in one batch: the small ones yourself, and \
-     the rest delegated together, to as few agents as their files allow. Repeat each fault before \
-     and after, and ask your agents to do so. Fix forward, and never take landed work back over a small fault. Then report again: that report \
-     is accepted as it arrives, so name in it whatever you left.";
+const LEAD_REPORT_WHOLE: &str = "Your report delivers the work: the builder reads it at once. \
+     So report as soon as every part has landed and you have used the whole. Say in it what is \
+     not there yet. Then x100 has a fresh agent review what you delivered: it uses the finished \
+     whole as the builder would, and tries to break it. That review is a task of its own, \
+     `Review of` the task you reported. If it finds faults, the task comes to you with a note \
+     that lists every one. Fix them in one batch: the small ones yourself, and the rest \
+     delegated together, to as few agents as their files allow. Repeat each fault before and \
+     after, and ask your agents to do so. Fix forward, and never take landed work back over a \
+     small fault. Then report that task: the report is accepted as it arrives, and tells the \
+     builder what changed and what you left. If they asked for a deploy, call `deploy` after \
+     each of the two reports.";
 
 const LEAD_REPORT: &str = "When you report the builder's task, your summary goes to the \
      builder: its work is already on the project's main branch, landed task by task as each \

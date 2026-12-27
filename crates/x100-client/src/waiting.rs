@@ -229,11 +229,15 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                 )
             }
             Stuck::CannotSee { task, what, .. } => format!(
-                "{} cannot see the work it reviews on {}: {}. Fix it and have it look again, or \
+                "{} cannot see the work it reviews on {}: {}. {}Fix it and have it look again, or \
                  review the task yourself",
                 n.agent(*agent),
                 n.task(*task),
-                wording::snippet(what)
+                wording::snippet(what),
+                match project.reviewed_by_x100(*task) {
+                    Some(_) => "The work is delivered, and only its review waits. ",
+                    None => "",
+                }
             ),
             Stuck::Unanswered { messages } => format!(
                 "The project lead stopped without answering {} of your messages",

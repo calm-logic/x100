@@ -86,6 +86,23 @@ pub fn task_code(number: usize) -> String {
 pub enum Opening {
     Raised,
     Delegated(Assignment),
+    ReviewOf { task: TaskId, given: Assignment },
+}
+
+impl Opening {
+    pub fn given(&self) -> Option<&Assignment> {
+        match self {
+            Opening::Raised => None,
+            Opening::Delegated(a) | Opening::ReviewOf { given: a, .. } => Some(a),
+        }
+    }
+
+    pub fn reviews(&self) -> Option<TaskId> {
+        match self {
+            Opening::ReviewOf { task, .. } => Some(*task),
+            Opening::Raised | Opening::Delegated(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -309,10 +326,9 @@ pub enum TaskState {
 
 impl TaskState {
     pub fn initial(opening: &Opening) -> TaskState {
-        match opening {
-            Opening::Raised => TaskState::Open,
-            Opening::Delegated(a) => TaskState::Pending(a.clone()),
-        }
+        opening
+            .given()
+            .map_or(TaskState::Open, |a| TaskState::Pending(a.clone()))
     }
 
     pub fn name(&self) -> &'static str {

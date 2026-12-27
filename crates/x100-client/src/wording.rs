@@ -435,6 +435,9 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             };
             match opening {
                 Opening::Raised => format!("Raised the task {}{place}", quote(&task.title)),
+                Opening::ReviewOf { task, .. } => {
+                    format!("Delivered {}, and opened its review", n.task(*task))
+                }
                 Opening::Delegated(a) => format!(
                     "Assigned {} the task {}{place}, Pending until its prompt is accepted",
                     n.agent(a.assignee),

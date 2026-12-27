@@ -1,0 +1,14 @@
+{"seq":1,"at":1798392456033,"by":"daemon","event":{"setting_changed":{"disk_floor":26843545600}}}
+{"seq":2,"at":1798392456452,"by":"daemon","event":{"machine_added":{"id":"mch_01MAW8P983KRCE5QND2E9FTG9W","name":"local","harnesses":[],"cap":16,"passed_over":[{"kind":{"custom":{"name":"fake-agents-review"}},"why":"no sandbox can be made on this machine, so no connection is started: starting the sandbox: the sandbox's helper ended before it was ready. The daemon setting run_without_sandbox runs connections without one, which is unsafe"}],"reach":"here","risk_floor":"low"}}}
+{"seq":3,"at":1798392457846,"by":"builder","event":{"setting_changed":{"memory_floor":0}}}
+{"seq":4,"at":1798392457847,"by":"builder","event":{"setting_changed":{"disk_floor":0}}}
+{"seq":5,"at":1798392457848,"by":"builder","event":{"setting_changed":{"build_memory_floor":0}}}
+{"seq":6,"at":1798392457848,"by":"builder","event":{"setting_changed":{"run_without_sandbox":true}}}
+{"seq":7,"at":1798392458115,"by":"daemon","event":{"harness_added":{"id":"hns_01MAW8PAW388X1FXAKNQN8J2B6","kind":{"custom":{"name":"fake-agents-review"}},"support":{"further_turns":true,"compaction":true,"context_fill":true,"permission_hook":true,"session_resume":true,"holds_calls":false},"models":[{"model":"fake-one","tier":"mid","context_window":200000,"cache_lifetime":{"secs":300,"nanos":0},"levels":[["low",{"rates":{"input":1000000,"output":5000000,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"long_context":null}],["medium",{"rates":{"input":1000000,"output":5000000,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"long_context":null}],["high",{"rates":{"input":1000000,"output":5000000,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"long_context":null}]]}],"login":null}}}
+{"seq":8,"at":1798392458115,"by":"daemon","event":{"machine_harnesses_set":{"machine":"mch_01MAW8P983KRCE5QND2E9FTG9W","harnesses":["hns_01MAW8PAW388X1FXAKNQN8J2B6"],"passed_over":[]}}}
+{"seq":9,"at":1798392458121,"by":"builder","event":{"setting_changed":{"turns_without_progress":1}}}
+{"seq":10,"at":1798392458281,"by":"builder","event":{"project_added":{"project":"prj_01MAW8PAWAM0BX5PZ6YV1F4595"}}}
+{"seq":11,"at":1798392460988,"by":"builder","event":{"setting_changed":{"memory_floor":0}}}
+{"seq":12,"at":1798392460989,"by":"builder","event":{"setting_changed":{"disk_floor":0}}}
+{"seq":13,"at":1798392460989,"by":"builder","event":{"setting_changed":{"build_memory_floor":0}}}
+{"seq":14,"at":1798392460989,"by":"builder","event":{"setting_changed":{"run_without_sandbox":true}}}

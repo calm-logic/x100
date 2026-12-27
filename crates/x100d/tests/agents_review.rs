@@ -76,12 +76,17 @@ async fn asked_for(what: &str) -> (Env, ProjectState) {
         client.change_setting(project, change).await.unwrap();
     }
     client.send_chat(project, what, vec![], None).await.unwrap();
-    until(&client, project, "the page is done", |p| {
-        p.tasks()
-            .find(|t| t.task.parent.is_none() && p.reflection_of(t.task.id).is_none())
-            .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
-            .then_some(())
-    })
+    until(
+        &client,
+        project,
+        "the page is delivered and reviewed",
+        |p| {
+            p.tasks()
+                .find(|t| t.reviews.is_some())
+                .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+                .then_some(())
+        },
+    )
     .await;
     drop(client);
     daemon.terminate();
@@ -98,15 +103,26 @@ fn reviewed(p: &ProjectState) -> Vec<Option<TaskId>> {
     p.runs()
         .filter(|r| r.run.purpose == RunPurpose::Review)
         .filter_map(|r| p.task(r.run.task?))
-        .map(|t| t.task.parent)
+        .map(|t| t.reviews)
         .collect()
+}
+
+fn delivered(p: &ProjectState) -> Option<TaskId> {
+    p.tasks()
+        .find(|t| t.task.parent.is_none() && matches!(t.state, TaskState::Done(..)))
+        .map(|t| t.task.id)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn finished_work_is_reviewed_once_and_reads_the_same_after_a_restart() {
     let (_env, p) = asked_for("Make the page").await;
     assert_eq!(p.agents_review(), AgentsReview::FinishedWork);
-    assert_eq!(reviewed(&p), [None], "only the builder's task was reviewed");
+    assert!(delivered(&p).is_some());
+    assert_eq!(
+        reviewed(&p),
+        [delivered(&p)],
+        "only what was delivered is reviewed"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -121,9 +137,10 @@ async fn what_the_lead_landed_itself_reads_the_same_after_a_restart() {
     assert!(p.is_a_landing_of(lead, page.task.id));
     let change = page.state.report().unwrap().change.as_ref().unwrap();
     assert_eq!(change.files[0].path, "page.txt");
+    assert!(delivered(&p).is_some());
     assert_eq!(
         reviewed(&p),
-        [None],
+        [delivered(&p)],
         "the finished whole gets its one review"
     );
 }

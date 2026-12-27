@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Finished work is delivered first and reviewed after (2026-12-27, issue 202, decided by the owner).** Where agents
+  review the finished work, the builder waited for the review and its repairs, 35 minutes or more in three measured
+  builds. The lead's report now delivers the work at once. The one review runs as a task of its own under it, and its
+  faults come back to the lead as one list. Checked by `x100-orch/tests/final_review.rs`, `lead_lands.rs` and
+  `x100d/tests/agents_review.rs`. No build has been measured with it yet.
 - **A slow answer from an agent program no longer leaves an old list of models (2026-12-27, issue 208).** At its first
   start x100 waits 8 s for each program to say which models it offers. If one did not, x100 used its built-in list for
   as long as it ran. It now asks that program again in the background, up to six times over an hour and a half and for
