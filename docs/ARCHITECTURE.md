@@ -1659,7 +1659,8 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   - The review's guide says it is the only one and asks for an attempt to break the work (`pack/guide.rs` `ONLY_REVIEW`,
     `BREAK`). Faults send the review's task back to the lead with one list. The report after it is accepted as it
     arrives and reaches the builder, so the lead is told to have each fault repeated before and after its repair, and to
-    name what is left. A review that finds nothing puts one line of x100's in the chat and wakes nobody. The copy of the
+    name what is left. A review that finds nothing puts one line of x100's in the chat and wakes nobody; one that
+    the builder ended says nothing, since no agent gave a verdict. The copy of the
     delivered report that the review reads never shows in the chat (`ProjectState::is_held_back`).
   - The reflection after accepted work starts once the review's task is done, not at the delivery, and is about the
     delivered task.

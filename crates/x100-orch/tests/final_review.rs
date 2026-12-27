@@ -786,6 +786,32 @@ async fn a_review_after_delivery_stays_the_only_one_when_the_setting_changes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_review_the_builder_ends_is_not_said_to_have_found_nothing() {
+    let (w, task) = finished_work(&[BUSY], "Make both halves").await;
+    w.until("the reviewer is at work", |s| {
+        review_after(s, task)
+            .and_then(|f| s.open_review_of(f))
+            .is_some_and(|r| reviewer_works(s, r.run.id))
+    })
+    .await;
+    let after = review_after(&w.state(), task).unwrap();
+    w.orch
+        .review(w.project, after, x100_orch::BuilderVerdict::Approve)
+        .await
+        .expect("the builder decides");
+    w.until("the review is done", |s| {
+        matches!(s.task(after).unwrap().state, TaskState::Done(..))
+    })
+    .await;
+    let s = w.state();
+    let run = finals(&s, after)[0].run.id;
+    assert_eq!(notices(&s), Vec::<String>::new(), "no agent gave a verdict");
+    w.until("the busy reviewer stops", |s| !reviewer_works(s, run))
+        .await;
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builder_cancels_the_review_and_keeps_the_delivered_work() {
     let (w, task) = finished_work(&[BUSY], "Make both halves").await;
     w.until("the reviewer is at work", |s| {

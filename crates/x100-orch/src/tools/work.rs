@@ -1369,7 +1369,10 @@ pub(crate) fn merged(
             }
             let reviewed = state.reviewed_by_x100(task);
             if let Some(of) = reviewed {
-                if state.task(task).is_some_and(|t| t.send_backs == 0) {
+                let nothing = state.task(task).is_some_and(|t| {
+                    t.send_backs == 0 && matches!(t.verdict_by, Some(Party::Agent(_)))
+                });
+                if nothing {
                     events.push((Actor::Daemon, nothing_found(state, clock, of)));
                 }
             } else if let Some(run) = state
