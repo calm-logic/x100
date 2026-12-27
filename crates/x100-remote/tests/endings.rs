@@ -158,7 +158,9 @@ async fn a_record_that_cannot_be_written_is_not_silence() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_that_ran_is_never_said_not_to_have_run() {
     let mac = Mac::new().await;
-    let hides = command("touch ran; rm -rf .x100-remote; kill -9 $PPID; sleep 300");
+    let hides = command(&format!(
+        "touch ran; {REMOVES_THE_RECORDS} kill -9 $PPID; sleep 300"
+    ));
     let ended = run(&mac.ssh, &mac.target, &hides).await;
     assert!(mac.home().join("ran").exists());
     assert!(!matches!(ended, Err(RunError::NotRun(_))), "{ended:?}");
@@ -235,8 +237,11 @@ async fn one_bad_look_at_the_processes_forgets_none_of_them() {
 async fn an_end_that_cannot_be_checked_says_so_and_is_made_good_later() {
     let mac = Mac::new().await;
     mac.standin.replace_tool("ps", &format!("{LOOKS}exit 1"));
-    let mut slow = command(&format!("{LEAVES_A_CHILD} touch broken; sleep 300"));
-    slow.limit = seconds(2);
+    let once_listed = "until grep -q \" $(cat child):\" .x100-remote/*/list; do sleep 0.1; done;";
+    let mut slow = command(&format!(
+        "{LEAVES_A_CHILD} {once_listed} touch broken; sleep 300"
+    ));
+    slow.limit = seconds(6);
     let mut unheard = |_: x100_remote::Chunk<'_>| {};
     let never = std::future::pending();
     let ended = mac.ssh.run(&mac.target, &slow, &mut unheard, never).await;
@@ -261,9 +266,8 @@ async fn an_end_that_cannot_be_checked_says_so_and_is_made_good_later() {
         "{ending}"
     );
     assert_eq!(left, Vec::<&String>::new());
-    tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(
-        mac.ssh.find(&mac.target, &slow.operation).await.unwrap(),
+        found_once_counted(&mac, &slow).await,
         ended_as(Outcome::TimedOut)
     );
 }
@@ -314,8 +318,9 @@ async fn a_holder_left_alone_goes_by_itself() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_operation_whose_record_is_removed_while_it_runs_never_starts_again() {
     let mac = Mac::new().await;
-    let once =
-        command("echo ran >>runs; rm -rf .x100-remote; while [ ! -e go ]; do sleep 0.1; done");
+    let once = command(&format!(
+        "echo ran >>runs; {REMOVES_THE_RECORDS} while [ ! -e go ]; do sleep 0.1; done"
+    ));
     let second = async {
         while !mac.home().join("runs").exists() || mac.home().join(".x100-remote").exists() {
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -415,7 +420,11 @@ async fn a_reason_to_end_that_comes_before_the_holder_still_ends_the_command() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_stopped_before_it_starts_never_starts() {
     let mac = Mac::new().await;
-    fs::write(mac.home().join(".profile"), "touch asked; sleep 2\n").unwrap();
+    mac.standin.replace_tool(
+        "sleep",
+        "case $1 in 5) set -- 60 ;; esac; PATH=/usr/bin:/bin; exec sleep \"$@\"",
+    );
+    fs::write(mac.home().join(".profile"), "touch asked; sleep 30\n").unwrap();
     let late = command("touch ran; sleep 300");
     let mut unheard = |_: x100_remote::Chunk<'_>| {};
     let stop = mac.until_there_is("asked");
@@ -499,7 +508,7 @@ async fn an_unknown_count_becomes_a_number_only_once_everything_found_is_ended()
 async fn a_ticker_that_was_left_no_list_gives_no_count() {
     let mac = Mac::with(QUICK).await;
     let long = command(&format!(
-        "{ORPHAN_IN_ITS_OWN_GROUP} rm -rf .x100-remote; touch ready; sleep 300"
+        "{ORPHAN_IN_ITS_OWN_GROUP} {REMOVES_THE_RECORDS} touch ready; sleep 300"
     ));
     let kills = async {
         mac.until_there_is("ready").await;
@@ -527,6 +536,39 @@ async fn a_ticker_that_was_left_no_list_gives_no_count() {
             survivors: Survivors::Unknown,
         }
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_that_looks_as_the_first_run_ends_never_runs_it_again() {
+    let mac = Mac::new().await;
+    mac.standin.replace_tool(
+        "ps",
+        "case \"$*\" in '-A -ww -o args=') ;; *) exec /bin/ps \"$@\" ;; esac\n\
+         [ -e \"$HOME/runs\" ] || exec /bin/ps \"$@\"\n\
+         touch \"$HOME/looks\"; while [ ! -e \"$HOME/look\" ]; do sleep 0.1; done; exec /bin/ps \"$@\"",
+    );
+    let once = command(
+        "echo ran >>runs; until rm -rf .x100-remote; do :; done; touch ready; \
+         while [ ! -e go ]; do sleep 0.1; done",
+    );
+    let first = async {
+        let ended = run(&mac.ssh, &mac.target, &once).await;
+        fs::write(mac.home().join("look"), "").unwrap();
+        ended
+    };
+    let second = async {
+        mac.until_there_is("ready").await;
+        let lets_go = async {
+            mac.until_there_is("looks").await;
+            fs::write(mac.home().join("go"), "").unwrap();
+        };
+        tokio::join!(run(&mac.ssh, &mac.target, &once), lets_go).0
+    };
+    let (first, second) = tokio::join!(first, second);
+    assert_eq!(first.unwrap().0, Outcome::Exited(0));
+    let runs = fs::read_to_string(mac.home().join("runs")).unwrap();
+    assert_eq!(runs, "ran\n");
+    assert_eq!(second, Err(RunError::AlreadyStarted));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
