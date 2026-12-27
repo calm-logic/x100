@@ -5618,8 +5618,8 @@ with `ps` that it leads its group, and the command is not started if it does not
 - **A write that failed is forgotten.** bash 3.2, the `sh` of macOS, keeps what `echo` or `printf` could not write and
   puts it in front of the next output, also that of a program whose answer the script reads. So where a script goes on
   after such a write, to a full disk or to a supervisor that is gone, it first writes a line to `/dev/null`, which
-  empties what was kept. Descriptors are closed on the program itself and not on a shell function, since bash 3.2 then
-  leaves a copy open in what the function starts.
+  empties what was kept. Descriptors are closed on the program itself, or with `exec` in a subshell, and not on a shell
+  function: every shell then keeps copies while the function runs, and bash 3.2 passes them on to what it starts.
 - The holder carries the number of its own session's first process, so one run never takes over the holder of another.
 - **What is not found:** a process that leaves the group and loses its parent between two whole looks at the table, such
   as a daemon that detaches at once. Looks are a second apart, and further while `ps` does not work or between the
@@ -5630,7 +5630,8 @@ with `ps` that it leads its group, and the command is not started if it does not
   none is made up. The supervisor notices a dead helper at the next beat or tick, so within about 10 s. If the
   supervisor is the one killed, the ticker notices within a second, ends the command and writes the record. With both
   of those killed at once, the command goes on until it ends by itself, and the holder is gone an hour after that.
-- **Time** is the sum of what the clock moved between ticks, each at least 1 s and at most 10 s. Naps that run long do
+- **Time** is the sum of what the clock moved between ticks, each at least 1 s and at most 10 s. It is counted in whole
+  seconds of the clock, so a limit can end up to a second early. Naps that run long do
   not stretch the limit, a clock that steps moves it by at most 10 s, and a machine that sleeps is charged 10 s for it.
   The supervisor checks for a stop or lost link during login setup. It starts the command timer when the holder
   announces that the command is starting.
