@@ -1294,6 +1294,8 @@ fn every_agent_but_the_lead_paces_the_build_and_bounds_its_tests() {
     let sys = |agent| reference(&s, agent, None, &pack_of(&s, agent));
     let pace = [
         "start an independent evaluator at the same time as the build, not after it",
+        "Get to a version that does all your task asks, check it and report it",
+        "Do not tune quality or speed beyond what it asks",
         "Build with at most two agents at first, and only along clean boundaries in the code",
         "Collect every finding into one repair batch per agent, then verify the integrated result \
          once.",
@@ -1311,6 +1313,28 @@ fn every_agent_but_the_lead_paces_the_build_and_bounds_its_tests() {
             !project_lead.contains(what),
             "the project lead is told {what:?}"
         );
+    }
+}
+
+#[test]
+fn every_agent_is_told_when_to_stop_and_the_lead_to_say_what_is_good_enough() {
+    let stop = "Report the first version that does all it asks, and do not tune it further.";
+    let enough = "Say in each ask what is good enough.";
+    for specs in [true, false] {
+        let (lead, agent, reviewer) = (
+            guide::brief(true, false, specs),
+            guide::brief(false, false, specs),
+            guide::brief(false, true, specs),
+        );
+        assert!(agent.contains(stop) && !agent.contains(enough), "{agent}");
+        assert!(lead.contains(enough) && !lead.contains(stop), "{lead}");
+        assert!(!reviewer.contains(stop), "{reviewer}");
+    }
+    for agents in x100_core::review::AgentsReview::ALL {
+        let late =
+            "When a part lands and another has long been at work alone, look at how far it is";
+        assert!(guide::guide(true, true, agents).contains(late));
+        assert!(!guide::guide(false, true, agents).contains(late));
     }
 }
 
