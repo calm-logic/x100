@@ -1964,7 +1964,8 @@ its report accepted, or its agent retired), the sender is told rather than the r
 what the model processed: the builder by a card in the lead thread, an agent by a note in the task's
 discussion. The builder's `agents.interrupt_turn`, and a cancel of the task the turn works on, stop the running
 turn (`LeaseEvent::TurnInterrupted`): what it was given goes back to the inbox, unread steers included, the
-connection stays warm, and the inbox starts the next turn. When the cancel closed the steer's run, its sender is
+connection stays warm, and the inbox starts the next turn. A reviewer whose Review run closed meanwhile has no
+next turn: its connection and the agent retire in the same commit (`turns::interrupted`, issue 212). When the cancel closed the steer's run, its sender is
 told as above. A connection restarts only for what `RetireReason` names; waiting inside the turn removes the turn
 ends and starts, the warm period's job scheduled and called off, and the branch refresh at each start that every
 inbox item used to bring.
@@ -5070,6 +5071,9 @@ is linked to its task by construction.
   [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting)). A project lead or a lead checks the
   recordings when it reviews, and may record the work it has accepted from several workers together, but its
   own report is covered by the recordings of the agents under it: a project lead's by its leads' workers'.
+  A Review run may record the task it reviews while that task waits for its verdict, from its own checkout, and
+  attaches the file to its `comment` to show a fault (issue 214). Such a recording is in the task's thread but
+  never counts as the evidence of the author's report.
 - **Target.** Either an address the project exposed with `start_process` and a port, or a page under it, or a
   file in the worktree the agent's connection works in, its task's, which the recorder serves read-only on a
   loopback port of its own for that recording only. It refuses `..` and links that lead out of the worktree.

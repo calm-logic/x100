@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A reviewer can record the work it reviews (2026-12-27, issues 214 and 212).** The guide asks a reviewer to attach
+  the pictures that show a fault, and x100 refused its recordings, as the task was in review. It now takes them, keeps
+  them apart from the author's evidence, and tells the reviewer to attach them to its comment. A reviewer whose review
+  the builder cancels at work is retired too, where it stayed "Working" for good. Checked by
+  `x100-orch/tests/final_review.rs`.
 - **Finished work is delivered first and reviewed after (2026-12-27, issue 202, decided by the owner).** Where agents
   review the finished work, the builder waited for the review and its repairs, 35 minutes or more in three measured
   builds. The lead's report now delivers the work at once. The one review runs as a task of its own under it, and its

@@ -522,7 +522,8 @@ impl Tool {
             }
             Tool::RecordEvidence => {
                 "Record a short GIF of your task's work running, as proof for whoever reviews it \
-                 and for the builder, who sees it in Files beside the task. x100 opens `target` \
+                 and for the builder, who sees it in Files beside the task. A reviewer names the \
+                 task it reviews. x100 opens `target` \
                  on the builder's machine (1024 by 640 unless the first step sets viewport width and height) and plays `steps` as a person \
                  would: typing, clicking, pressing keys, opening another path. The target is the \
                  `address` a `start_process` with a `port` returned (a page under it too), or a \
