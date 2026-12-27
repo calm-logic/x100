@@ -575,7 +575,11 @@ pub fn group_members(pgid: u32) -> Vec<u32> {
 }
 
 pub async fn gone(pids: &[u32]) {
-    let until = std::time::Instant::now() + Duration::from_secs(10);
+    gone_within(pids, Duration::from_secs(10)).await;
+}
+
+pub async fn gone_within(pids: &[u32], limit: Duration) {
+    let until = std::time::Instant::now() + limit;
     while pids.iter().any(|p| running(*p)) {
         assert!(std::time::Instant::now() < until, "still running: {pids:?}");
         tokio::time::sleep(Duration::from_millis(50)).await;
