@@ -137,9 +137,10 @@ async fn what_the_lead_landed_itself_reads_the_same_after_a_restart() {
     assert!(p.is_a_landing_of(lead, page.task.id));
     let change = page.state.report().unwrap().change.as_ref().unwrap();
     assert_eq!(change.files[0].path, "page.txt");
+    assert!(delivered(&p).is_some());
     assert_eq!(
         reviewed(&p),
-        [None],
+        [delivered(&p)],
         "the finished whole gets its one review"
     );
 }
