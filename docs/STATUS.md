@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A lead no longer waits a day for an agent with no task (2026-12-25, issue 140).** An agent whose task was cancelled
+  could not be reused, did what its lead then asked in a message, and went idle without the lead hearing of it. It can
+  be reused once it is idle, its last text reaches the lead as its reply, and a lead that waits while only planned work
+  is left under it is told after 10 minutes. Checked by `x100-orch/tests/idle_child.rs`.
 - **A Claude turn that waits on background work no longer ends early (2026-12-25, issue 151).** Right after a turn
   stops with a monitor or a command still running, Claude Code reports that it is working and names that work. x100
   took this for Claude carrying on, and on a loaded machine ended the turn. It now goes on waiting. Checked by a unit
