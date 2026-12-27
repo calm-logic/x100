@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent can ask for a skill with the `x100:` prefix (2026-12-26, issue 25).** `x100:` was only for built-in
+  references, so a worker that asked for `x100:build-and-verify` was refused and went on without it. It now gets the
+  skill, and a refusal names the skills and references the run may use. A worker can no longer load the lead's
+  `executive-summary` by name, which its list already left out. Checked by `x100-orch/tests/mcp.rs`.
 - **An agent that read a message with no task retires (2026-12-25, issue 193).** It read it in a run on no task, which
   stays open for as long as the agent lives, and an agent with an open run never retired. Only a run on a task holds it
   now. Checked by `x100-orch/src/watchdog.rs`. Not measured: how many agents a real project keeps this way.
