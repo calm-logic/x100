@@ -1932,7 +1932,9 @@ worker and its finished work sat for 78 minutes behind two `python3 -m http.serv
 as Claude Code runs it, between one minute and one hour, and a call with `stop: true` takes the wake back. Claude Code
 resuming (a `working` state while the turn is held) means the wake has fired, so a stop after it ends the turn at
 once. If work in the background also held the turn, that work may be what resumed it, and a wake not yet due stays
-pending. Meanwhile the idle
+pending. A `working` state that carries a message while the turn is held is not Claude Code resuming: right after
+the `Stop` it reports `working` with "1 monitor still running", and it resumes with a `working` that has no message
+(2026-12-25; before, that report ended the turn when it came before the last text was in the session file). Meanwhile the idle
 state on the terminal ends nothing, an interrupt ends the turn at once, and the connection stalls only after the
 time a running tool has (`StallPolicy::while_tool_runs`), or after the wake's delay and margin if that is longer
 (`Protocol::expected_silence`). Why: on T-001 a worker ran its crate's tests in the
@@ -1943,6 +1945,7 @@ starts a turn only on `turn/start` and reports no background work at `turn/compl
 Code against the fake provider), `claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeout`,
 `claude_in_a_terminal_asked_about_a_server_it_left_running_stops_it_and_ends_the_turn`,
 `a_stop_with_a_command_still_running_asks_once_and_then_waits_for_it`,
+`a_working_state_that_names_the_running_work_keeps_the_turn_open`,
 `a_stop_with_work_running_in_the_background_waits_for_the_stop_after_it`,
 `a_stop_with_only_a_monitor_that_runs_until_the_session_ends_ends_the_turn` and
 `a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has`, and for a pending wake
