@@ -733,6 +733,10 @@ impl Protocol for ClaudeTerminal {
             }
             Status::Working => {
                 self.idle = false;
+                let names_the_work_waited_on = self.background && message.is_some();
+                if names_the_work_waited_on {
+                    return;
+                }
                 let was_waiting = std::mem::take(&mut self.background);
                 let work_may_have_resumed_it = std::mem::take(&mut self.work_running);
                 if was_waiting {
@@ -969,14 +973,16 @@ mod tests {
     }
 
     fn report(claude: &mut ClaudeTerminal, state: Status) -> Effects {
+        report_saying(claude, state, None)
+    }
+
+    fn report_saying(
+        claude: &mut ClaudeTerminal,
+        state: Status,
+        message: Option<String>,
+    ) -> Effects {
         let mut fx = Effects::default();
-        claude.reported(
-            &Reported::Status {
-                state,
-                message: None,
-            },
-            &mut fx,
-        );
+        claude.reported(&Reported::Status { state, message }, &mut fx);
         fx
     }
 
@@ -1019,6 +1025,45 @@ mod tests {
                 Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
                 "{kind}"
             );
+        }
+    }
+
+    #[test]
+    fn a_working_state_that_names_the_running_work_keeps_the_turn_open() {
+        for kind in ["shell", "monitor"] {
+            let (mut claude, _dir) = mid_turn("");
+            if kind == "monitor" {
+                monitor_started(&mut claude, false);
+            }
+            let mut fx = Effects::default();
+            let call = HookCall {
+                event: "Stop".into(),
+                body: json!({
+                    "last_assistant_message": "never written",
+                    "background_tasks": running(kind),
+                }),
+                reply: None,
+            };
+            claude.hook(call, &mut fx);
+            let named = Some(format!("1 {kind} still running"));
+            report_saying(&mut claude, Status::Working, named.clone());
+            let mut out = Vec::new();
+            while fx.wake_after.is_some() {
+                fx = Effects::default();
+                claude.wake(&mut fx);
+                out.append(&mut fx.emit);
+            }
+            assert!(!ends(&out), "{kind}: {out:?}");
+            assert!(
+                out.contains(&ConnectionOutput::BackgroundWork),
+                "{kind}: {out:?}"
+            );
+            report_saying(&mut claude, Status::Working, named);
+            assert!(claude.waits_in_background(), "{kind}");
+
+            report(&mut claude, Status::Working);
+            assert!(!claude.waits_in_background(), "{kind}");
+            assert!(ends(&stop_with(&mut claude, json!([]))), "{kind}");
         }
     }
 

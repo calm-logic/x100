@@ -231,6 +231,7 @@ pub(crate) enum Target {
 struct Inner {
     shared: Arc<Shared>,
     cmds: mpsc::UnboundedSender<Cmd>,
+    answers_within: Duration,
 }
 
 impl Drop for Inner {
@@ -260,6 +261,7 @@ impl Client {
     }
 
     pub fn start(options: Options) -> (Client, oneshot::Receiver<Result<(), ClientError>>) {
+        let answers_within = options.startup_timeout;
         let (changes, _) = broadcast::channel(4096);
         let shared = Arc::new(Shared {
             state: RwLock::new(Snapshot::default()),
@@ -274,7 +276,11 @@ impl Client {
         let (ready_tx, ready) = oneshot::channel();
         tokio::spawn(manager::run(options, Arc::clone(&shared), rx, ready_tx));
         let client = Client {
-            inner: Arc::new(Inner { shared, cmds }),
+            inner: Arc::new(Inner {
+                shared,
+                cmds,
+                answers_within,
+            }),
         };
         (client, ready)
     }
@@ -373,7 +379,10 @@ impl Client {
             .cmds
             .send(Cmd::Hold { held, reply })
             .map_err(|_| ClientError::Closed)?;
-        answer.await.map_err(|_| ClientError::Closed)?
+        tokio::time::timeout(self.inner.answers_within, answer)
+            .await
+            .map_err(|_| ClientError::Timeout)?
+            .map_err(|_| ClientError::Closed)?
     }
 
     pub fn changes(&self) -> broadcast::Receiver<Change> {

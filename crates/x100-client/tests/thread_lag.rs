@@ -508,3 +508,42 @@ async fn a_command_can_finish_while_two_threads_repeatedly_lag() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn a_client_on_demand_gives_up_on_a_project_the_daemon_never_sends() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("x100d.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let project = ProjectId::from_u128(1);
+    let server = tokio::spawn(async move {
+        let mut peer = Peer::accept(&listener).await;
+        peer.hello().await;
+        let first = peer.request().await;
+        let light = Subscribe {
+            resume: None,
+            only: Some([].into()),
+        };
+        assert_eq!(first.call, Call::Subscribe(light));
+        let subscribed = Subscribed {
+            subscription: SubscriptionId(1),
+            snapshot: Some(Snapshot::default()),
+            added: Default::default(),
+        };
+        peer.answer::<Subscribe>(first.id, subscribed).await;
+        assert!(matches!(peer.request().await.call, Call::Unsubscribe(_)));
+        let Call::Subscribe(asked) = peer.request().await.call else {
+            panic!("expected a subscription");
+        };
+        assert_eq!(asked.only, Some([project].into()));
+        peer
+    });
+    let mut options = Options::new(&socket, "hold-test").on_demand();
+    options.startup_timeout = Duration::from_millis(500);
+    let client = Client::connect(options).await.unwrap();
+    let held = tokio::time::timeout(Duration::from_secs(20), client.hold(project)).await;
+    assert!(
+        matches!(held, Ok(Err(x100_client::ClientError::Timeout))),
+        "{held:?}"
+    );
+    server.await.unwrap();
+}

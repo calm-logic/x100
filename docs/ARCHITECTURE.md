@@ -1943,7 +1943,9 @@ worker and its finished work sat for 78 minutes behind two `python3 -m http.serv
 as Claude Code runs it, between one minute and one hour, and a call with `stop: true` takes the wake back. Claude Code
 resuming (a `working` state while the turn is held) means the wake has fired, so a stop after it ends the turn at
 once. If work in the background also held the turn, that work may be what resumed it, and a wake not yet due stays
-pending. Meanwhile the idle
+pending. A `working` state that carries a message while the turn is held is not Claude Code resuming: right after
+the `Stop` it reports `working` with "1 monitor still running", and it resumes with a `working` that has no message
+(2026-12-25; before, that report ended the turn when it came before the last text was in the session file). Meanwhile the idle
 state on the terminal ends nothing, an interrupt ends the turn at once, and the connection stalls only after the
 time a running tool has (`StallPolicy::while_tool_runs`), or after the wake's delay and margin if that is longer
 (`Protocol::expected_silence`). Why: on T-001 a worker ran its crate's tests in the
@@ -1954,6 +1956,7 @@ starts a turn only on `turn/start` and reports no background work at `turn/compl
 Code against the fake provider), `claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeout`,
 `claude_in_a_terminal_asked_about_a_server_it_left_running_stops_it_and_ends_the_turn`,
 `a_stop_with_a_command_still_running_asks_once_and_then_waits_for_it`,
+`a_working_state_that_names_the_running_work_keeps_the_turn_open`,
 `a_stop_with_work_running_in_the_background_waits_for_the_stop_after_it`,
 `a_stop_with_only_a_monitor_that_runs_until_the_session_ends_ends_the_turn` and
 `a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has`, and for a pending wake
@@ -5581,6 +5584,11 @@ with `ps` that it leads its group, and the command is not started if it does not
   The ticker then stops looking for that group, even if another group takes its number. The supervisor empties `list` when it cannot write it or the run ends. A ticker that has to take
   over starts from the list, so it also finds what has left the group and lost its parent. Without a list it ends what
   it finds from the holder, and the count stays unknown. There is also no list where process 1 cannot be seen.
+- **A write that failed is forgotten.** bash 3.2, the `sh` of macOS, keeps what `echo` or `printf` could not write and
+  puts it in front of the next output, also that of a program whose answer the script reads. So where a script goes on
+  after such a write, to a full disk or to a supervisor that is gone, it first writes a line to `/dev/null`, which
+  empties what was kept. Descriptors are closed on the program itself and not on a shell function, since bash 3.2 then
+  leaves a copy open in what the function starts.
 - The holder carries the number of its own session's first process, so one run never takes over the holder of another.
 - **What is not found:** a process that leaves the group and loses its parent between two whole looks at the table, such
   as a daemon that detaches at once. Looks are a second apart, and further while `ps` does not work or between the
@@ -5995,7 +6003,8 @@ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
 - A client that needs only a part of the state asks for that part. A command of `x100` and a tool of `x100-mcp` start
   with the daemon's state and no project's (`Options::on_demand`, `only` in `events.subscribe`), list the projects with
   `projects.list`, and hold just the project they are about (`Client::hold`). What is about every project, the inbox,
-  holds them all. The desktop app and the full screen hold every project, as before.
+  holds them all. A hold gives up after `startup_timeout`, as connecting does. The desktop app and the full screen hold
+  every project, as before.
 - **decided (the builder, 2026-11-28)** The client and an interface's session agree on this. `Client::start`
   returns at once and keeps trying until it holds the first snapshot, with the same backoff as after a lost
   connection: a socket with nothing on it, a relay that stops, or a daemon that hangs up or does not say welcome
