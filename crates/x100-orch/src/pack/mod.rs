@@ -638,13 +638,14 @@ pub(crate) fn second_half(state: &ProjectState, task: TaskId) -> Option<String> 
 }
 
 fn builders_words(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> String {
-    if t.task.raised_by == Party::Builder {
+    let asked = t.reviews.and_then(|of| state.task(of)).unwrap_or(t);
+    if asked.task.raised_by == Party::Builder {
         return String::new();
     }
     let wrote: Vec<&str> = state
         .messages()
         .filter(|m| m.message.route == x100_core::message::Route::BuilderToLead)
-        .filter(|m| state.message_target(m.message.id) == state.task_target(t.task.id))
+        .filter(|m| state.message_target(m.message.id) == state.task_target(asked.task.id))
         .map(|m| m.message.body.as_str())
         .collect();
     let recent = &wrote[wrote.len().saturating_sub(BUILDERS_MESSAGES)..];

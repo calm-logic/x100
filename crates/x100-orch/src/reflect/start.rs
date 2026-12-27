@@ -146,7 +146,11 @@ fn opening(
     Ok((task, events))
 }
 
-fn folded(state: &ProjectState, pending: &Events, clock: &dyn Clock) -> Option<ProjectState> {
+pub(crate) fn folded(
+    state: &ProjectState,
+    pending: &Events,
+    clock: &dyn Clock,
+) -> Option<ProjectState> {
     let mut after = state.clone();
     let mut seq = state.seq().map_or(0, |q| q.0);
     for (by, event) in pending {

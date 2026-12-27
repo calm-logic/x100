@@ -137,6 +137,10 @@ steps = [
 
 const PARTS_LAND: &str = r#"
 [[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "the builder's task you handed on whole, is on main" }
+steps = [{ text = "The halves are ready." }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nLanded: " }
 repeat = true
 steps = [
@@ -591,14 +595,66 @@ fn landings_heard(w: &World, to: AgentId) -> usize {
         .count()
 }
 
+fn review_after(s: &ProjectState, task: TaskId) -> Option<TaskId> {
+    let mut all = s.tasks().filter(|t| t.reviews == Some(task));
+    let first = all.next().map(|t| t.task.id);
+    assert_eq!(all.count(), 0, "one review of what was delivered");
+    first
+}
+
+async fn delivered_and_reviewed(w: &World, task: TaskId) -> (ProjectState, TaskId) {
+    w.until("the review of the delivered work is done", |s| {
+        review_after(s, task)
+            .and_then(|f| s.task(f))
+            .is_some_and(|f| matches!(f.state, TaskState::Done(..)))
+    })
+    .await;
+    let s = done(w, task).await;
+    let after = review_after(&s, task).unwrap();
+    (s, after)
+}
+
+fn notices(s: &ProjectState) -> Vec<String> {
+    s.messages()
+        .filter(|m| m.message.route == Route::DaemonToBuilder)
+        .map(|m| m.message.body.clone())
+        .collect()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn finished_work_gets_one_review_and_its_repair_lands_without_another() {
+async fn finished_work_is_delivered_then_gets_one_review_and_its_repair_lands_without_another() {
     let (w, task) = finished_work(&[SEND_BACK], "Make both halves").await;
-    let s = done(&w, task).await;
-    assert_eq!(reviews(&s), [task], "only the whole is reviewed, and once");
+    w.until("the review of the delivered work runs", |s| {
+        review_after(s, task).is_some_and(|f| s.in_final_review(f))
+    })
+    .await;
+    let s = w.state();
+    assert!(
+        matches!(s.task(task).unwrap().state, TaskState::Done(..)),
+        "the work is delivered while its review runs"
+    );
+    assert_eq!(
+        reports_seen(&s),
+        [true, false],
+        "the builder reads it at once"
+    );
+
+    let (s, after) = delivered_and_reviewed(&w, task).await;
+    assert_eq!(
+        reviews(&s),
+        [after],
+        "only what was delivered is reviewed, and once"
+    );
     assert_eq!(landings_heard(&w, w.lead), 3, "both halves and the repair");
-    assert_eq!(s.task(task).unwrap().send_backs, 1);
-    assert_eq!(reports_seen(&s), [false, true]);
+    assert_eq!(s.task(task).unwrap().send_backs, 0);
+    let review = s.task(after).unwrap();
+    assert_eq!((review.send_backs, review.task.parent), (1, Some(task)));
+    assert_eq!(
+        reports_seen(&s),
+        [true, false, true],
+        "the delivery, then what the review changed"
+    );
+    assert_eq!(notices(&s), Vec::<String>::new());
     for file in ["left.txt", "right.txt", "seam.txt"] {
         assert!(w.project_dir().join(file).exists(), "{file} is on main");
     }
@@ -606,20 +662,34 @@ async fn finished_work_gets_one_review_and_its_repair_lands_without_another() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn finished_work_made_in_a_single_part_is_reviewed_too() {
+async fn a_review_that_finds_nothing_says_so_and_wakes_no_one() {
     let (w, task) = finished_work(&[ACCEPT], "Make one half").await;
-    let s = done(&w, task).await;
-    assert_eq!(reviews(&s), [task]);
+    let (s, after) = delivered_and_reviewed(&w, task).await;
+    assert_eq!(reviews(&s), [after]);
     assert_eq!(landings_heard(&w, w.lead), 1);
+    assert_eq!(reports_seen(&s), [true, false]);
+    assert_eq!(
+        notices(&s),
+        ["The review of T-001 is done. It found nothing to fix."]
+    );
+    let told = w.log().iter().any(|e| {
+        matches!(&e.event, ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::Delivered { what: InboxItem::Reviewed { .. }, .. },
+        } if *agent == w.lead)
+    });
+    assert!(!told, "the lead has nothing to do about it");
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_whole_handed_on_lands_its_parts_without_review_and_reviews_the_whole() {
+async fn a_whole_handed_on_lands_and_is_reviewed_after() {
     let (w, task) = finished_work(&[ACCEPT], "Hand on the halves").await;
-    let s = done(&w, task).await;
-    assert_eq!(reviews(&s), [task], "only the handed-on whole is reviewed");
+    let (s, after) = delivered_and_reviewed(&w, task).await;
+    assert_eq!(reviews(&s), [after]);
     assert_eq!(landings_heard(&w, w.agent("Tech")), 2);
+    let given = s.task(after).unwrap().state.assignment().unwrap();
+    assert_eq!((given.assignee, given.delegator), (w.lead, Party::Builder));
     for file in ["left.txt", "right.txt"] {
         assert!(w.project_dir().join(file).exists(), "{file} is on main");
     }

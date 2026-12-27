@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Finished work is delivered first and reviewed after (2026-12-27, issue 202, decided by the owner).** Where agents
+  review the finished work, the builder waited for the review and its repairs, 35 minutes or more in three measured
+  builds. The lead's report now delivers the work at once. The one review runs as a task of its own under it, and its
+  faults come back to the lead as one list. Checked by `x100-orch/tests/final_review.rs`, `lead_lands.rs` and
+  `x100d/tests/agents_review.rs`. No build has been measured with it yet.
 - **Agents repeat one check while they fix one thing (2026-12-27, issue 202).** In a benchmark build one fix took 52
   minutes, as its agent ran a whole table of cases five times at 6 to 7 minutes each. The rule was in the guide alone,
   which one of five building agents had read. It is in the short brief now. Checked by `x100-orch/src/pack/tests.rs`,

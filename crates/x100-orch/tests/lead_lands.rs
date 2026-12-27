@@ -125,8 +125,9 @@ fn set(w: &World, change: SettingChange) {
 async fn the_lead_lands_its_own_work_twice_as_a_task_a_branch_and_a_commit_each() {
     let w = world(TWICE, AgentsReview::FinishedWork).await;
     let whole = w.send("Build it").await;
-    w.until("the whole is done", |s| {
-        matches!(s.task(whole).unwrap().state, TaskState::Done(..))
+    let after = |s: &ProjectState| s.tasks().find(|t| t.reviews == Some(whole)).cloned();
+    w.until("the whole is delivered and reviewed", |s| {
+        after(s).is_some_and(|t| matches!(t.state, TaskState::Done(..)))
     })
     .await;
     let s = w.state();
@@ -189,7 +190,7 @@ async fn the_lead_lands_its_own_work_twice_as_a_task_a_branch_and_a_commit_each(
         .collect();
     assert_eq!(
         reviews,
-        [Some(whole)],
+        [after(&s).map(|t| t.task.id)],
         "the finished whole gets its one review"
     );
     w.finish().await;

@@ -1,7 +1,7 @@
 mod given;
 mod start;
 
-pub(crate) use start::{reflect, schedule_job, scheduled, started};
+pub(crate) use start::{folded, reflect, schedule_job, scheduled, started};
 
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::skill::{SkillChange, SkillName, SkillScope};

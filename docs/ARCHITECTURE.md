@@ -1648,10 +1648,21 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
     through the project's check and the builder's review before merge as any accepted work does. The delegator gets
     `InboxItem::Landed { task }` with the merge. A merge that fails sends the task back as before.
   - A failed report, and a task under no task of the builder's, still get a Review run.
-  - The final review comes after one part, not two, since nobody has reviewed it, and there is one, not two. Its guide
-    says it is the only review and asks for an attempt to break the work (`pack/guide.rs` `ONLY_REVIEW`, `BREAK`). The
-    report after it is accepted as it arrives, so the lead is told to have each fault repeated before and after its
-    repair, and to name what is left.
+  - **decided (owner, 2026-12-27, #202)** The work is delivered first and reviewed after. The report on the builder's
+    task is accepted as it arrives, also when an agent the whole was handed to gives it. In the commit that makes the
+    task Done, x100 opens a task under it with `Opening::ReviewOf { task, given }` (`tools::work::review_after`,
+    `ProjectState::wants_review_after`). It is the builder's, held by the lead, carries the delivered task's ask, report
+    and coverage, and waits for its one review from the start. `TaskRecord::reviews` names the delivered task. There is
+    one such task for each delivered one, also after one part, and none for a task that only the lead's words answered.
+    Why a task of its own and not a review of a Done task: who may review, when a Review run ends, the watchdog and the
+    builder's answer to a reviewer that cannot see the work all hang on a task that waits for its review.
+  - The review's guide says it is the only one and asks for an attempt to break the work (`pack/guide.rs` `ONLY_REVIEW`,
+    `BREAK`). Faults send the review's task back to the lead with one list. The report after it is accepted as it
+    arrives and reaches the builder, so the lead is told to have each fault repeated before and after its repair, and to
+    name what is left. A review that finds nothing puts one line of x100's in the chat and wakes nobody. The copy of the
+    delivered report that the review reads never shows in the chat (`ProjectState::is_held_back`).
+  - The reflection after accepted work starts once the review's task is done, not at the delivery, and is about the
+    delivered task.
   - Agents are told the rule in force: `pack/guide.rs` takes the setting for the lead's, the worker's and the
     reviewer's guide. Switching back from `FinishedWork` to `EveryPart` while a task is in flight leaves a single
     already-landed part without a final review unless a second part lands, because `EveryPart` asks for two parts

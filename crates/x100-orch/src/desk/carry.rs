@@ -562,6 +562,11 @@ const FINAL_REVIEW_RUNS: &str = "Your report is in. A fresh agent now gives the 
      wrote to you and have no answer yet, answer in a few words that a last check is running. \
      Otherwise write nothing. Then stop: the verdict reaches your inbox.";
 
+const DELIVERED: &str = "The work is done, and the builder has your summary: it is your message to \
+     them, so do not say it again. Write to them only if a message of theirs still has no answer. \
+     A fresh agent now reviews what you delivered. If it finds faults, they come to you as one list \
+     on a task of their own. Then stop: you are woken when something reaches your inbox.";
+
 fn opens_a_review(event: &ProjectEvent) -> bool {
     matches!(event, ProjectEvent::RunOpened(r) if r.purpose == x100_core::run::RunPurpose::Review)
 }
@@ -579,8 +584,19 @@ fn answer(call: &ToolCall, events: &[ProjectEvent], to_builder: bool) -> String 
                 }
             )
         });
+    let delivered = events.iter().any(|e| {
+        matches!(
+            e,
+            ProjectEvent::TaskOpened {
+                opening: x100_core::task::Opening::ReviewOf { .. },
+                ..
+            }
+        )
+    });
     let next = if matches!(call, ToolCall::Ask { .. }) {
         "The builder can see the question and its choices. Do not repeat it in prose. If you need the answer to continue, wait for the reply before writing again.".to_owned()
+    } else if reports && to_builder && delivered {
+        [ON_MAIN, DELIVERED].join(" ")
     } else if reports && to_builder && events.iter().any(opens_a_review) {
         FINAL_REVIEW_RUNS.to_owned()
     } else if reports && to_builder {

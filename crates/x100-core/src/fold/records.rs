@@ -154,6 +154,8 @@ pub struct TaskRecord {
     #[serde(default)]
     pub assigned_to_builder: bool,
     pub task: Task,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviews: Option<TaskId>,
     pub state: TaskState,
     pub opened: Timestamp,
     pub seq: usize,

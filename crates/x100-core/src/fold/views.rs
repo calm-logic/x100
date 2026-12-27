@@ -182,7 +182,9 @@ impl ProjectState {
         let above = match a.delegator {
             crate::party::Party::Agent(delegator) => delegator,
             crate::party::Party::Builder
-                if self.wants_final_review(task) || self.in_final_review(task) =>
+                if self.wants_final_review(task)
+                    || self.in_final_review(task)
+                    || self.reviewed_by_x100(task).is_some() =>
             {
                 a.assignee
             }
@@ -213,9 +215,28 @@ impl ProjectState {
             .reports_to_builder(task)
             .filter(|r| self.went_to_review(task, *r))
             .count();
-        self.is_the_builders(task)
+        self.agents_review() == AgentsReview::EveryPart
+            && self.is_the_builders(task)
             && self.is_a_whole(task)
             && reviewed < self.agents_review().final_reviews()
+    }
+
+    pub fn wants_review_after(&self, task: TaskId) -> bool {
+        let handed_on = self
+            .tasks
+            .get(&task)
+            .and_then(|t| t.state.assignment())
+            .is_some_and(|a| a.handed_from.is_some());
+        self.agents_review() == AgentsReview::FinishedWork
+            && self.reviewed_by_x100(task).is_none()
+            && self.delegated_by_builder(task)
+            && self.reflection_of(task).is_none()
+            && (handed_on || self.is_a_whole(task))
+            && !self.tasks.values().any(|t| t.reviews == Some(task))
+    }
+
+    pub fn reviewed_by_x100(&self, task: TaskId) -> Option<TaskId> {
+        self.tasks.get(&task)?.reviews
     }
 
     fn delegated_by_builder(&self, task: TaskId) -> bool {
@@ -228,7 +249,8 @@ impl ProjectState {
     pub fn is_a_whole(&self, task: TaskId) -> bool {
         self.delegated_by_builder(task)
             && self.reflection_of(task).is_none()
-            && self.parts_done(task) >= self.agents_review().parts_of_a_whole()
+            && (self.reviewed_by_x100(task).is_some()
+                || self.parts_done(task) >= self.agents_review().parts_of_a_whole())
     }
 
     pub fn agents_review(&self) -> AgentsReview {
@@ -241,7 +263,7 @@ impl ProjectState {
         self.agents_review() == AgentsReview::FinishedWork
             && self
                 .root_of(task)
-                .is_some_and(|root| root != task && self.delegated_by_builder(root))
+                .is_some_and(|root| self.delegated_by_builder(root))
     }
 
     pub fn is_a_landing_of(&self, agent: AgentId, task: TaskId) -> bool {
@@ -311,7 +333,8 @@ impl ProjectState {
     pub fn is_held_back(&self, entry: &super::records::ChatEntry) -> bool {
         match entry.item {
             super::records::ChatItem::Report { task, .. } => {
-                let told = self.reports_to_builder(task).last() == Some(entry.seq)
+                let told = self.reviewed_by_x100(task).is_none()
+                    && self.reports_to_builder(task).last() == Some(entry.seq)
                     && self
                         .tasks
                         .get(&task)
