@@ -1702,6 +1702,11 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
     give what it knows is missing as not met (`pack/guide.rs` `LEAD_COVERAGE`). Why: it was also told to check each
     requirement itself, as every agent is, and in one measured build it opened twelve fix tasks in 87 minutes before
     its report, which moved neither score by more than a point.
+  - **proposed (2026-12-26, #202)** An agent reports the first version that does all its task asks and tunes nothing
+    beyond it. The lead says in each ask what is good enough, and has an agent that is long at work alone report what
+    works (`pack/guide.rs` `PACE`, `LEAD_PACE`). Both are in the short brief too, since an agent reads the guide only
+    when it asks for it. Why: the builder waits for the slowest part, and in one measured build that part worked long
+    before its agent stopped tuning it.
   - The lead hears the verdict as `Reviewed`, on `accept` after the merge. On `send_back` it gets its task again with
     the note, and delegates the repairs. `discard` is refused: only the builder drops its own ask. The reviewer's
     comments do not wake the lead, so it acts on the verdict and not on half of it.

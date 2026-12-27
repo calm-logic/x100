@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Agents stop at a version that does what was asked (2026-12-26, issue 202).** In a benchmark build one part was still
+  being tuned after 38 minutes, long after it worked, and held up the five parts that had landed by 21. Agents are now
+  told to report the first version that does all their task asks, and the lead to say in each ask what is good enough and
+  to look at a part that is still at work alone. Checked by `x100-orch/src/pack/tests.rs`, which holds the words only: no
+  build has been measured with them yet.
 - **A command on a Mac over SSH is ended after x100's own processes there fail (2026-12-26, issue 201).** macOS's `sh` is
   bash 3.2, which keeps words it could not write and puts them in front of what it reads from the next program. So a
   ticker that took over without a list never found the command, which went on. After a failed write to a full disk, a
