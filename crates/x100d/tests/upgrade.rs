@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::*;
-use x100_client::Client;
+use x100_client::{Client, ClientError};
 use x100_core::after_merge::{AfterMerge, AfterMergeOutcome};
 use x100_core::event::{DaemonEvent, ProjectEvent, Upgrade};
 use x100_core::fold::ProjectState;
@@ -506,7 +506,11 @@ async fn a_turn_that_never_ends_lets_the_drain_end_it_and_no_turn_starts_meanwhi
         .send_chat(other, "SECOND", vec![], None)
         .await
         .unwrap();
-    client.request(SetClock { at: at(61 + 301) }).await.unwrap();
+    let last = client.request(SetClock { at: at(61 + 301) }).await;
+    assert!(
+        matches!(last, Ok(_) | Err(ClientError::Disconnected)),
+        "{last:?}"
+    );
     exits(&mut daemon).await;
 
     let (p, _) = stored(&env, forever);

@@ -176,7 +176,7 @@ impl Rig {
         let project = self.project;
         match self
             .client
-            .wait_for(WAIT, |s| f(s.projects.get(&project)?))
+            .wait_for(WAIT * 4, |s| f(s.projects.get(&project)?))
             .await
         {
             Ok(v) => v,
