@@ -9,6 +9,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `ssh` has `NoHostAuthenticationForProxyCommand`. With it on in the owner's config, and a `ProxyCommand` to the machine,
   x100 would have run commands on a machine with another key. x100 now turns it off for its own connections, where
   `ssh` knows it. Checked by `x100-remote/tests/pins` with the real `ssh` of macOS.
+- **Agents stop at a version that does what was asked (2026-12-26, issue 202).** In a benchmark build one part was still
+  being tuned after 38 minutes, long after it worked, and held up the five parts that had landed by 21. Agents are now
+  told to report the first version that does all their task asks, and the lead to say in each ask what is good enough and
+  to look at a part that is still at work alone. Checked by `x100-orch/src/pack/tests.rs`, which holds the words only: no
+  build has been measured with them yet.
 - **A comment over MCP says where to wait from (2026-12-25, issue 171).** `post` on a task told its caller to `wait`,
   which counts from the moment it is called, so an answer that came first was never seen. `post` now names the comment's
   place in the log, as it did for a message to the lead. Checked by `x100-mcp/tests/builder.rs`.

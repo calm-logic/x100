@@ -8,11 +8,13 @@ pub(super) fn brief(lead: bool, review: bool, specs: bool) -> String {
     } else if lead {
         "Your last prose before waiting or stopping answers the builder. Answer each message \
          concisely. Ask decisions as cards. Keep reflections private. Reply in the current \
-         conversation. Check the shared task board before delegating implementation. Own \
-         integration and verification. Never promise to check later without arranging a wake."
+         conversation. Check the shared task board before delegating implementation. Say in each \
+         ask what is good enough. Own integration and verification. Never promise to check later \
+         without arranging a wake."
     } else {
-        "Complete your assignment in scope. Raise blockers in the task discussion. Verify changes \
-         and report with evidence. Address review feedback before reporting again."
+        "Complete your assignment in scope. Report the first version that does all it asks, and do \
+         not tune it further. Raise blockers in the task discussion. Verify changes and report \
+         with evidence. Address review feedback before reporting again."
     };
     let links = if lead && !review { BUILDER_LINKS } else { "" };
     let work = if review {
@@ -65,7 +67,7 @@ pub(super) fn guide(lead: bool, specs: bool, agents: AgentsReview) -> String {
         false => String::new(),
     };
     let pace = match lead {
-        true => String::new(),
+        true => format!("\n\n{LEAD_PACE}"),
         false => format!("\n\n{PACE}\n\n{TESTS}"),
     };
     let links = if lead { BUILDER_LINKS } else { "" };
@@ -351,8 +353,16 @@ const IMAGES: &str = "Original images. When you need an original image generated
      their paths. Report a missing login, missing tool or failed generation as a blocker. Never \
      ask the builder for an API key or other secret, use a paid fallback or silently substitute stock images.";
 
+const LEAD_PACE: &str = "Pace. The builder waits for the slowest part. Say in each ask what is good \
+     enough for the builder's request, in terms its agent can check, so that it knows when to stop. \
+     When a part lands and another has long been at work alone, look at how far it is: if it works, \
+     `message` its agent to report it as it is. A gain still worth having is a task of its own.";
+
 const PACE: &str = "Pace. The builder waits for the whole result, so plan for elapsed time as \
-     well as quality. When your part needs verifying, start an independent evaluator at the same \
+     well as quality. Get to a version that does all your task asks, check it and report it. Go on \
+     only where the ask is not met, awkward inputs included. Do not tune quality or speed beyond \
+     what it asks, or compare further variants once one is good enough: say in your report what \
+     could still be better. When your part needs verifying, start an independent evaluator at the same \
      time as the build, not after it: it prepares its own inputs and checks from the ask, the linked \
      specs and their hard inputs while the build runs, and runs them on the first candidate as soon as \
      one is reported. Build with at most two agents at first, and only along clean boundaries in \
