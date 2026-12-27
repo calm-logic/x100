@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A command on a Mac over SSH is ended after x100's own processes there fail (2026-12-26, issue 201).** macOS's `sh` is
+  bash 3.2, which keeps words it could not write and puts them in front of what it reads from the next program. So a
+  ticker that took over without a list never found the command, which went on. After a failed write to a full disk, a
+  live process could count as gone. x100's scripts there now drop such words. The command also no longer gets an open
+  file of x100's connection. Checked on macOS by `x100-remote/tests/endings.rs`, `processes.rs` and `runs.rs`.
+- **The app's tests with real fonts run on macOS (2026-12-26, issue 55).** All 12 failed there, since GPUI's platform for
+  macOS starts on a process's first thread only. They now take the fonts alone.
 - **The benchmark's browser tests run alone in CI (2026-12-25, issue 137).** They failed now and then on pages that
   lost a request. Chrome can lose one, even to loopback, when a network interface comes or goes, as the Docker tests
   beside them make happen: 5 of 15 trial runs lost one with interfaces changing, none of 14 without. A failed scenario
