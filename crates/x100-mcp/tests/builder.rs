@@ -439,7 +439,7 @@ async fn the_builder_runs_a_project_over_mcp() {
     .await;
     assert!(answer.contains("lead msg_"), "{answer}");
     assert!(answer.contains("Blue or green?"), "{answer}");
-    wait_for_since(&mcp, "chat", "Setting it up.", Some(after(&sent))).await;
+    wait_for_since(&mcp, "chat", "Setting it up.", after(&sent)).await;
     let question = call(
         &mcp,
         "wait",
@@ -607,6 +607,14 @@ async fn the_builder_runs_a_project_over_mcp() {
     )
     .await;
     assert!(posted.starts_with("Posted cmt_"), "{posted}");
+    for (since, holds_the_post) in [(after(&posted) - 1, true), (after(&posted), false)] {
+        let log = call(&mcp, "log", json!({ "after": since, "raw": true })).await;
+        assert_eq!(
+            log.contains("Keep it to one screen."),
+            holds_the_post,
+            "after {since}: {log}"
+        );
+    }
 
     let changed = call(
         &mcp,
@@ -633,7 +641,7 @@ async fn the_builder_runs_a_project_over_mcp() {
         decided.starts_with(&format!("Approved {action}: Lead wants to")),
         "{decided}"
     );
-    wait_for_since(&mcp, "chat", "Green it is.", Some(after(&answered))).await;
+    wait_for_since(&mcp, "chat", "Green it is.", after(&answered)).await;
 
     let inbox = call(&mcp, "inbox", json!({})).await;
     assert!(!inbox.contains("Question"), "{inbox}");
@@ -760,17 +768,15 @@ async fn the_builder_runs_a_project_over_mcp() {
     drop(folder);
 }
 
-async fn wait_for(mcp: &Mcp, until: &str, needle: &str) -> String {
-    wait_for_since(mcp, until, needle, None).await
-}
-
-async fn wait_for_since(mcp: &Mcp, until: &str, needle: &str, mut after: Option<u64>) -> String {
+async fn wait_for_since(mcp: &Mcp, until: &str, needle: &str, mut after: u64) -> String {
     let deadline = Instant::now() + 2 * WAIT;
     loop {
-        let mut args = json!({ "until": until, "timeout_secs": 10, "raw": until == "event" });
-        if let Some(a) = after {
-            args["after"] = json!(a);
-        }
+        let args = json!({
+            "until": until,
+            "timeout_secs": 10,
+            "raw": until == "event",
+            "after": after,
+        });
         let text = call(mcp, "wait", args).await;
         if text.contains(needle) {
             return text;
@@ -779,25 +785,27 @@ async fn wait_for_since(mcp: &Mcp, until: &str, needle: &str, mut after: Option<
             Instant::now() < deadline,
             "{needle} was never reported; the last wait said\n{text}"
         );
-        after = Some(self::after(&text));
+        after = self::after(&text);
     }
 }
 
-async fn review_question(mcp: &Mcp) -> String {
-    let chat = wait_for(
+async fn review_question(mcp: &Mcp, since: u64) -> String {
+    let chat = wait_for_since(
         mcp,
         "chat",
         "Are the merge review and check settings ready?",
+        since,
     )
     .await;
     assert!(chat.contains("Go ahead"), "{chat}");
     id_in(&chat, "open question", "msg_")
 }
 
-async fn approve_setup(mcp: &Mcp, asked: &str) {
+async fn approve_setup(mcp: &Mcp, asked: &str) -> u64 {
     let go = call(mcp, "send", json!({ "choice": 1 })).await;
     assert!(go.starts_with("Sent msg_"), "{go}");
     assert!(go.contains(&format!("answering {asked}")), "{go}");
+    after(&go)
 }
 
 const REVIEW: &str = include_str!("../../x100-app/screenshots/review.toml");
@@ -817,7 +825,7 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     .await;
     let sent = with_request(&mcp, &daemon, "Ship the Fernleaf site").await;
     assert!(sent.starts_with("Sent msg_"), "{sent}");
-    let asked = review_question(&mcp).await;
+    let asked = review_question(&mcp, after(&sent)).await;
     let listed = call(&mcp, "projects", json!({})).await;
     assert!(listed.contains("Fernleaf"), "{listed}");
     let project = id_in(&listed, "Fernleaf", "prj_");
@@ -858,9 +866,9 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
         checked.contains("echo 'test result: ok. 1 passed'"),
         "{checked}"
     );
-    approve_setup(&mcp, &asked).await;
+    let approved_at = approve_setup(&mcp, &asked).await;
 
-    let waiting = wait_for(&mcp, "inbox", "Merge to review").await;
+    let waiting = wait_for_since(&mcp, "inbox", "Merge to review", approved_at).await;
     assert!(
         waiting.contains("The work on \u{201c}Write the page\u{201d} waits for your review"),
         "{waiting}"
@@ -885,7 +893,13 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
         commented.contains("on site.html, line 9 of the merge"),
         "{commented}"
     );
-    wait_for(&mcp, "event", "Agreed: I will name the farm in full.").await;
+    wait_for_since(
+        &mcp,
+        "event",
+        "Agreed: I will name the farm in full.",
+        after(&commented),
+    )
+    .await;
     let diff = call(&mcp, "merge_diff", json!({ "task": task })).await;
     assert!(diff.contains(">> You: Name the farm in full."), "{diff}");
 
@@ -1397,10 +1411,10 @@ async fn every_question_the_lead_asks_waits_until_the_builder_answers_it() {
         &mcp,
         "inbox",
         "The project lead asks: Restart on current main?",
-        Some(since),
+        since,
     )
     .await;
-    wait_for_since(&mcp, "chat", "Shall I add a footer too?", Some(since)).await;
+    wait_for_since(&mcp, "chat", "Shall I add a footer too?", since).await;
     let questions = |inbox: &str| -> Vec<String> {
         mcp_waiting(inbox)
             .into_iter()
@@ -1473,7 +1487,7 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
         &mcp,
         "inbox",
         "The project lead asks: Blue or green?",
-        Some(after(&created)),
+        after(&created),
     )
     .await;
     for (tool, paused) in [("pause", true), ("resume", false), ("pause", true)] {
@@ -1866,13 +1880,7 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
     );
     let project: x100_core::id::ProjectId =
         id_in(&created, "Created project", "prj_").parse().unwrap();
-    let inbox = wait_for_since(
-        &mcp,
-        "inbox",
-        "Restart on current main?",
-        Some(after(&created)),
-    )
-    .await;
+    let inbox = wait_for_since(&mcp, "inbox", "Restart on current main?", after(&created)).await;
     assert!(
         inbox.contains("1. Ready (Recommended)") && inbox.contains("2. Later"),
         "{inbox}"
@@ -2017,8 +2025,8 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
         json!({ "kind":"new", "name":"Fernleaf" }),
     )
     .await;
-    with_request(&mcp, &daemon, "Ship the Fernleaf site").await;
-    let asked = review_question(&mcp).await;
+    let sent = with_request(&mcp, &daemon, "Ship the Fernleaf site").await;
+    let asked = review_question(&mcp, after(&sent)).await;
     let listed = call(&mcp, "projects", json!({})).await;
     let project = id_in(&listed, "Fernleaf", "prj_");
     let id: x100_core::id::ProjectId = project.parse().unwrap();
@@ -2047,16 +2055,22 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
         } } }),
     )
     .await;
-    approve_setup(&mcp, &asked).await;
-    let waiting = wait_for(&mcp, "inbox", "Merge to review").await;
+    let approved_at = approve_setup(&mcp, &asked).await;
+    let waiting = wait_for_since(&mcp, "inbox", "Merge to review", approved_at).await;
     let task = id_in(&waiting, "verdict=approve", "tsk_");
-    call(
+    let commented = call(
         &mcp,
         "post",
         json!({ "to": task, "text": "Name the farm in full.", "file": "site.html", "line": 9 }),
     )
     .await;
-    wait_for(&mcp, "event", "Agreed: I will name the farm in full.").await;
+    wait_for_since(
+        &mcp,
+        "event",
+        "Agreed: I will name the farm in full.",
+        after(&commented),
+    )
+    .await;
 
     client
         .request(x100_proto::SetClock { at: hour(1) })
@@ -2321,9 +2335,9 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
     let dir = folder.path().canonicalize().unwrap().display().to_string();
     let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
     let project = id_in(&created, "Created project", "prj_");
-    call(&mcp, "send", json!({ "message": "Show a thread" })).await;
+    let sent = call(&mcp, "send", json!({ "message": "Show a thread" })).await;
 
-    wait_for(&mcp, "inbox", "Ready to inspect the task.").await;
+    wait_for_since(&mcp, "inbox", "Ready to inspect the task.", after(&sent)).await;
     call(&mcp, "send", json!({ "message": "Inspect the task" })).await;
 
     let started = Instant::now();
@@ -2579,13 +2593,7 @@ async fn project_conversations_scope_chat_wait_and_question_answers() {
         }),
     )
     .await;
-    wait_for_since(
-        &mcp,
-        "chat",
-        "Restart on current main?",
-        Some(after(&created)),
-    )
-    .await;
+    wait_for_since(&mcp, "chat", "Restart on current main?", after(&created)).await;
     let primary = call(&mcp, "chat", json!({"conversation":"primary"})).await;
     let question = id_in(&primary, "open question", "msg_");
     let sent = call(
