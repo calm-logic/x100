@@ -413,7 +413,12 @@ fn reviews_only(state: &ProjectState, call: &ToolCall, bound: TaskId) -> Result<
         ToolCall::Comment { .. } => "comment on",
         _ => "read",
     };
+    let reads = matches!(
+        call,
+        ToolCall::ReadMergeRequest { .. } | ToolCall::Task(TaskOp::Read { .. })
+    );
     match named {
+        Some(task) if reads && state.reviewed_by_x100(bound) == Some(task) => Ok(()),
         Some(task) if task != bound => Err(format!(
             "you review task {bound} and work on no other, so you cannot {doing} task {task}"
         )),

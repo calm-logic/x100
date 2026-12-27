@@ -625,8 +625,14 @@ fn reviews(state: &ProjectState, agent: AgentId) -> String {
         return opening;
     }
     let looked = !state.owes_a_look(agent, t.task.id);
+    let delivered = t.reviews.map_or_else(String::new, |of| {
+        format!(
+            " The builder has this work already, as task {of}. Read its discussion and evidence with \
+             `task` `read`: its report is the one you were given."
+        )
+    });
     format!(
-        "{opening}\n\n{}{}\n",
+        "{opening}{delivered}\n\n{}{}\n",
         guide::final_review(looked, t.last_note.is_some(), state.agents_review()),
         builders_words(state, t)
     )

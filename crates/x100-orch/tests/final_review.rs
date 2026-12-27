@@ -696,6 +696,128 @@ async fn a_whole_handed_on_lands_and_is_reviewed_after() {
     w.finish().await;
 }
 
+fn once_told(go: &std::path::Path, verdict: &str) -> &'static str {
+    Box::leak(
+        format!(
+            r#"steps = [
+  {{ call = {{ task = {{ read = {{ task = "T-001" }} }} }} }},
+  {{ call = {{ comment = {{ on = "{{{{input:Report on}}}}", text = "A picture of the gap." }} }} }},
+  {{ run = "until [ -e {} ]; do sleep 0.1; done" }},
+  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = {verdict} }} }} }},
+]"#,
+            go.display()
+        )
+        .into_boxed_str(),
+    )
+}
+
+const THE_GAP: &str = r#"{ send_back = { note = "The halves do not meet." } }"#;
+
+fn agents_review(w: &World, what: AgentsReview) {
+    w.store
+        .log
+        .append(
+            Actor::Builder,
+            ProjectEvent::SettingChanged(SettingChange::AgentsReview(what)),
+        )
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_review_begun_before_the_delivery_ends_the_old_way_with_no_second_one() {
+    let signal = tempfile::tempdir().unwrap();
+    let go = signal.path().join("go");
+    let steps = once_told(&go, THE_GAP);
+    let script =
+        format!("{HEAD}\n{PARTS_LAND}\n[[turn]]\nwhen = {{ {FINAL} }}\n{steps}\n{PARTS_PASS}");
+    let (w, task) = scripted(script, "Make both halves").await;
+    w.until("the final reviewer is at work", |s| {
+        s.open_review_of(task)
+            .is_some_and(|r| reviewer_works(s, r.run.id))
+    })
+    .await;
+    agents_review(&w, AgentsReview::FinishedWork);
+    std::fs::write(&go, "").unwrap();
+    let s = done(&w, task).await;
+    assert_eq!(finals(&s, task).len(), 1);
+    assert_eq!(s.task(task).unwrap().send_backs, 1);
+    assert_eq!(review_after(&s, task), None);
+    assert_eq!(reports_seen(&s), [false, true]);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_review_after_delivery_stays_the_only_one_when_the_setting_changes() {
+    let signal = tempfile::tempdir().unwrap();
+    let go = signal.path().join("go");
+    let steps = once_told(&go, THE_GAP);
+    let (w, task) = finished_work(&[("", steps)], "Make both halves").await;
+    w.until("the reviewer is at work", |s| {
+        review_after(s, task)
+            .and_then(|f| s.open_review_of(f))
+            .is_some_and(|r| reviewer_works(s, r.run.id))
+    })
+    .await;
+    agents_review(&w, AgentsReview::EveryPart);
+    std::fs::write(&go, "").unwrap();
+    let (s, after) = delivered_and_reviewed(&w, task).await;
+    assert_eq!(finals(&s, after).len(), 1);
+    assert_eq!(
+        reports_seen(&s).last(),
+        Some(&true),
+        "the builder reads what the review changed"
+    );
+    let reviewer = finals(&s, after)[0].run.agent;
+    let refused = w
+        .log()
+        .into_iter()
+        .filter_map(|e| match e.event {
+            ProjectEvent::ActionProposed(a) if a.agent == reviewer => Some(a.id),
+            _ => None,
+        })
+        .filter_map(|a| s.action(a).unwrap().error.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        refused,
+        Vec::<String>::new(),
+        "it may read the delivered task"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_builder_cancels_the_review_and_keeps_the_delivered_work() {
+    let (w, task) = finished_work(&[BUSY], "Make both halves").await;
+    w.until("the reviewer is at work", |s| {
+        review_after(s, task)
+            .and_then(|f| s.open_review_of(f))
+            .is_some_and(|r| reviewer_works(s, r.run.id))
+    })
+    .await;
+    let after = review_after(&w.state(), task).unwrap();
+    let patch = serde_json::from_value(serde_json::json!({
+        "task": after, "state": "cancel", "reason": "It is good enough."
+    }))
+    .unwrap();
+    w.orch.update_issue(w.project, patch).await.unwrap();
+    w.until("the review has ended", |s| {
+        matches!(s.task(after).unwrap().state, TaskState::Cancelled(..))
+            && s.open_review_of(after).is_none()
+    })
+    .await;
+    let run = finals(&w.state(), after)[0].run.id;
+    w.until("the busy reviewer stops", |s| !reviewer_works(s, run))
+        .await;
+    let s = w.state();
+    assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
+    assert_eq!(
+        review_after(&s, task),
+        Some(after),
+        "no other review starts"
+    );
+    w.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_part_that_failed_is_reviewed_though_only_finished_work_is() {
     let (w, task) = finished_work(&[ACCEPT], "Make a half that fails").await;

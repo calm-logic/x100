@@ -1663,6 +1663,12 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
     delivered report that the review reads never shows in the chat (`ProjectState::is_held_back`).
   - The reflection after accepted work starts once the review's task is done, not at the delivery, and is about the
     delivered task.
+  - The review opens only once the delivered work is on main, in the commit that records its landing (`tools::merged`).
+    A landing that waits for a check or the builder, or fails, opens none. A final review that was under way before an
+    upgrade or a change of the setting ends the old way: a task whose completed report had a Review run gets no second
+    one after it. The review after a delivery stays the only one if the setting changes meanwhile.
+  - The reviewer may read the delivered task beside its own (`tools::reviews_only`), whose discussion and evidence it
+    is told of. The builder may cancel the review: the delivered task stays Done.
   - Agents are told the rule in force: `pack/guide.rs` takes the setting for the lead's, the worker's and the
     reviewer's guide. Switching back from `FinishedWork` to `EveryPart` while a task is in flight leaves a single
     already-landed part without a final review unless a second part lands, because `EveryPart` asks for two parts

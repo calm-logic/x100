@@ -216,6 +216,7 @@ impl ProjectState {
             .filter(|r| self.went_to_review(task, *r))
             .count();
         self.agents_review() == AgentsReview::EveryPart
+            && self.reviewed_by_x100(task).is_none()
             && self.is_the_builders(task)
             && self.is_a_whole(task)
             && reviewed < self.agents_review().final_reviews()
@@ -232,7 +233,18 @@ impl ProjectState {
             && self.delegated_by_builder(task)
             && self.reflection_of(task).is_none()
             && (handed_on || self.is_a_whole(task))
+            && !self.was_reviewed_as_finished(task)
             && !self.tasks.values().any(|t| t.reviews == Some(task))
+    }
+
+    fn was_reviewed_as_finished(&self, task: TaskId) -> bool {
+        self.tasks.get(&task).is_some_and(|t| {
+            t.thread.iter().any(|e| {
+                matches!(&e.said, Said::Report { report, .. }
+                    if report.outcome == crate::task::Outcome::Completed)
+                    && self.went_to_review(task, e.seq)
+            })
+        })
     }
 
     pub fn reviewed_by_x100(&self, task: TaskId) -> Option<TaskId> {

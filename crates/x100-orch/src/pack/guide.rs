@@ -512,7 +512,8 @@ const LEAD_REPORT_WHOLE: &str = "Your report delivers the work: the builder read
      delegated together, to as few agents as their files allow. Repeat each fault before and \
      after, and ask your agents to do so. Fix forward, and never take landed work back over a \
      small fault. Then report that task: the report is accepted as it arrives, and tells the \
-     builder what changed and what you left.";
+     builder what changed and what you left. If they asked for a deploy, call `deploy` after \
+     each of the two reports.";
 
 const LEAD_REPORT: &str = "When you report the builder's task, your summary goes to the \
      builder: its work is already on the project's main branch, landed task by task as each \
