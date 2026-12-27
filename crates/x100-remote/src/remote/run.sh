@@ -134,9 +134,9 @@ supervise() {
 start() {
   trap : HUP INT QUIT ABRT ALRM TERM USR1 USR2 PIPE
   echo "helper $(exec /bin/sh -c 'echo $PPID')"
-  (on_its_own; listen <&5 3>&- 4>&- 5<&-) &
+  (on_its_own; exec 3>&- 4>&- <&5 5<&-; listen) &
   echo "helper $!"
-  (on_its_own; tick 3>&- 4>&- 5<&-) &
+  (on_its_own; exec 3>&- 4>&- 5<&-; tick) &
   ticker=$!
   echo "helper $ticker"
   in_its_own_group /bin/sh -c "$hold" "${marker}holder $$ " "$command"
