@@ -16,7 +16,7 @@ use crate::keys::{self, KeyError, KnownHosts, PublicKey};
 use crate::log::{self, Log};
 use crate::marks::Chunk;
 use crate::operation::{Ending, Found, NotRun, OperationId, Output, Run, RunError};
-use crate::options::{self, Session};
+use crate::options::{self, Pin, Session};
 use crate::script::{self, Script};
 use crate::talk::{Heard, Talk, talk, text};
 use crate::unreachable::{Unreachable, last_line};
@@ -325,7 +325,7 @@ impl Ssh {
             config: &self.config().map_err(|e| ssh_said(e.to_string()))?,
             log: log.path(),
             log_level: "ERROR",
-            knows_gssapi_key_exchange: self.ssh_knows_gssapi_key_exchange().await?,
+            known_ways_past: &self.known_ways_past_the_host_key().await?,
             known_hosts: &hosts,
             sockets: &self.sockets,
             key_digest: &key.digest_for(&name),
@@ -410,17 +410,24 @@ impl Ssh {
         }
     }
 
-    async fn ssh_knows_gssapi_key_exchange(&self) -> Result<bool, Unreachable> {
-        let mut line = options::config_arguments(Path::new("/dev/null"));
-        line.extend(options::pin(options::NO_GSSAPI_KEY_EXCHANGE));
-        line.extend(["--".into(), "x100".into()]);
-        let said = self.ask_ssh_itself(line).await?;
-        options::knows_gssapi_key_exchange(&said.stdout, &said.stderr).ok_or_else(|| {
-            ssh_said(format!(
-                "x100 could not find out whether `ssh` can skip the machine's host key: {}",
-                last_line(&said.stderr)
-            ))
-        })
+    async fn known_ways_past_the_host_key(&self) -> Result<Vec<Pin>, Unreachable> {
+        let mut known = Vec::new();
+        for way in options::WAYS_PAST_THE_HOST_KEY.iter().copied() {
+            let mut line = options::config_arguments(Path::new("/dev/null"));
+            line.extend(options::pin(way));
+            line.extend(["--".into(), "x100".into()]);
+            let said = self.ask_ssh_itself(line).await?;
+            let takes = options::takes(way, &said.stdout, &said.stderr).ok_or_else(|| {
+                ssh_said(format!(
+                    "x100 could not find out whether `ssh` can skip the machine's host key: {}",
+                    last_line(&said.stderr)
+                ))
+            })?;
+            if takes {
+                known.push(way);
+            }
+        }
+        Ok(known)
     }
 
     async fn why_no_key(&self, address: &Address) -> Unreachable {
@@ -428,8 +435,8 @@ impl Ssh {
             Ok(config) => config,
             Err(reason) => return ssh_said(reason.to_string()),
         };
-        let knows_gssapi_key_exchange = match self.ssh_knows_gssapi_key_exchange().await {
-            Ok(knows) => knows,
+        let known_ways_past = match self.known_ways_past_the_host_key().await {
+            Ok(known) => known,
             Err(reason) => return reason,
         };
         let log = Log::in_folder(&self.folder);
@@ -437,7 +444,7 @@ impl Ssh {
             config: &config,
             log: log.path(),
             log_level: "VERBOSE",
-            knows_gssapi_key_exchange,
+            known_ways_past: &known_ways_past,
             known_hosts: Path::new("/dev/null"),
             sockets: &self.sockets,
             key_digest: "scanning",

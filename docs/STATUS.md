@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The host key of a machine is checked under Apple's `ssh` whatever the owner's config says (2026-12-26).** Apple's
+  `ssh` has `NoHostAuthenticationForProxyCommand`. With it on in the owner's config, and a `ProxyCommand` to the machine,
+  x100 would have run commands on a machine with another key. x100 now turns it off for its own connections, where
+  `ssh` knows it. Checked by `x100-remote/tests/pins` with the real `ssh` of macOS.
 - **Agents stop at a version that does what was asked (2026-12-26, issue 202).** In a benchmark build one part was still
   being tuned after 38 minutes, long after it worked, and held up the five parts that had landed by 21. Agents are now
   told to report the first version that does all their task asks, and the lead to say in each ask what is good enough and

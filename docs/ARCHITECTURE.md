@@ -5481,9 +5481,11 @@ What the owner decided:
   nothing to pin, and any other answer refuses the call. An `ssh -G` that does not end within 30 s is named as a program
   of this computer, not as a machine that does not answer. `IgnoreUnknown` was rejected: `ssh` keeps only the first one,
   so x100's would replace the owner's and break a config that needs it.
+- **`NoHostAuthenticationForProxyCommand` is off in the same way (2026-12-26).** Apple's `ssh` has it. A config that turns
+  it on and reaches the machine through a `ProxyCommand` would have `ssh` accept any host key.
 - **What is left to the owner's config.** The test `pins` gives `ssh -G` a config that contradicts every pin and reads
-  back what `ssh` would do. It also holds a list of every option that OpenSSH 8.9, 9.6, 10.0 and 10.6 print, and fails
-  on one that nobody has judged. Not pinned, and why:
+  back what `ssh` would do. It also holds a list of every option that OpenSSH 8.9, 9.6, 10.0 and 10.6 and Apple's
+  10.6 print, and fails on one that nobody has judged. Not pinned, and why:
   - The way to the machine: names, addresses, port, user, `ProxyCommand`, `ProxyJump`, timing. They choose whom `ssh`
     reaches, and the host key is still checked against the confirmed one under x100's own name for it.
   - How the owner proves who they are: keys, agent, certificates, host-based, Kerberos. They are not about the
