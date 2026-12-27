@@ -6,6 +6,8 @@ use std::time::Duration;
 use common::*;
 use x100_client::Client;
 use x100_core::harness::HarnessKind;
+use x100_core::settings::DaemonSetting;
+use x100_proto::SetDaemonSetting;
 
 const ANSWER: &str = r#"{"type":"control_response","response":{"subtype":"success","request_id":"x100_models","response":{"models":[{"value":"opus","resolvedModel":"claude-opus-9-9","supportedEffortLevels":["low","high"]}]}}}"#;
 
@@ -58,6 +60,12 @@ async fn a_program_that_was_silent_at_the_start_has_its_models_offered_without_a
         ],
     );
     let client = daemon.client(&env).await;
+    client
+        .request(SetDaemonSetting {
+            setting: DaemonSetting::RunWithoutSandbox(true),
+        })
+        .await
+        .expect("a sandbox's own programs are not on this search path");
 
     let built_in = claude_models(&client, |models| !models.is_empty()).await;
     assert!(
