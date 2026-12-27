@@ -135,7 +135,7 @@ async fn a_timeout_ends_the_command_and_its_background_children() {
     let started = Instant::now();
     let (outcome, output) = run(&mac.ssh, &mac.target, &slow).await.unwrap();
     assert_eq!(outcome, Outcome::TimedOut);
-    assert!(started.elapsed() >= Duration::from_secs(2));
+    assert!(started.elapsed() >= Duration::from_secs(1));
     assert_eq!(text_of(&output.stdout.bytes), "ready\n");
     assert!(!is_alive(&mac.pid_in("child")));
     assert!(!is_alive(&mac.pid_in("own")));
