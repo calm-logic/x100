@@ -25,6 +25,12 @@ pub(crate) struct Pending {
 pub(crate) const UNDER_WAY: &str = "The recording is under way. Its file, or why it could not be \
      made, comes to your inbox.";
 
+const AUTHOR_NEXT: &str = "The recording is in the project's files, linked to the task. Report \
+     the task when its work is done.";
+
+const REVIEWER_NEXT: &str = "The recording is in the project's files, linked to the task you \
+     review. To show a fault with it, put its `file` in the `attachments` of your `comment`.";
+
 pub(crate) async fn finish(
     ctx: Arc<ProjectCtx>,
     recorder: Option<Arc<dyn Record>>,
@@ -59,12 +65,16 @@ pub(crate) async fn finish(
                     attached_to: None,
                     evidence: Some(job.evidence.clone()),
                 };
+                let note = if w.read(|s| s.review_run_of(agent).is_some()) {
+                    REVIEWER_NEXT
+                } else {
+                    AUTHOR_NEXT
+                };
                 let reply = json!({
                     "file": file.id,
                     "name": file.name,
                     "frames": recording.frames,
-                    "note": "The recording is in the project's files, linked to the task. \
-                             Report the task when its work is done.",
+                    "note": note,
                 })
                 .to_string();
                 let file_id = file.id;

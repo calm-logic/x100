@@ -308,6 +308,38 @@ fn reviewed(state: &ProjectState, agent: AgentId) -> bool {
     state.review_run_of(agent).is_some_and(|r| !r.is_open())
 }
 
+pub(crate) fn interrupted(
+    state: &ProjectState,
+    clock: &dyn Clock,
+    agent: AgentId,
+    lease: Lease,
+    warm: std::time::Duration,
+) -> (Events, After) {
+    let of_the_lease = |event| (Actor::Daemon, ProjectEvent::Lease { lease, event });
+    let of_the_agent = |event| (Actor::Daemon, ProjectEvent::Agent { agent, event });
+    let mut events = vec![of_the_lease(LeaseEvent::TurnInterrupted)];
+    if reviewed(state, agent) {
+        let over = LeaseEvent::Retired(RetireReason::AssignmentEnded);
+        events.push(of_the_lease(over));
+        if state
+            .agent(agent)
+            .is_some_and(|a| a.state == AgentState::Working)
+        {
+            events.push(of_the_agent(AgentEvent::WentIdle));
+        }
+        events.push(of_the_agent(AgentEvent::Retired));
+        return (events, After::Retired);
+    }
+    let until = clock.now() + warm;
+    let job = Job {
+        id: new_id(clock, JobId::new),
+        when: Schedule::Once { at: until },
+        does: ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease }),
+    };
+    events.push((Actor::Daemon, ProjectEvent::JobScheduled(job)));
+    (events, After::Warm { until })
+}
+
 const NO_FINAL_VERDICT: &str = "The final review of the finished work stopped several times with \
      no verdict. The work itself is reported and on main: look at it and decide.";
 

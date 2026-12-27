@@ -23,7 +23,9 @@ pub(super) fn record(
     target: &Target,
     steps: &[Step],
 ) -> Result<Plan, Refusal> {
-    at.held_task(task)?;
+    if at.review_task() != Some(task) {
+        at.held_task(task)?;
+    }
     if steps.len() > MAX_STEPS {
         return Err(format!("a recording plays at most {MAX_STEPS} steps"));
     }
@@ -138,6 +140,7 @@ pub(super) fn shown(
             Said::Evidence { file, .. } => Some(file),
             _ => None,
         })
+        .filter(|f| !by_a_reviewer(at.state, *f))
         .collect();
     for f in extra_recordings {
         if !recorded.contains(f) {
@@ -173,6 +176,13 @@ pub(super) fn shown(
     Ok(Shown::Missing {
         pages: pages.to_vec(),
         why,
+    })
+}
+
+fn by_a_reviewer(state: &ProjectState, file: FileId) -> bool {
+    state.file(file).is_some_and(|f| match f.file.added_by {
+        x100_core::party::Party::Agent(a) => state.review_run_of(a).is_some(),
+        x100_core::party::Party::Builder => false,
     })
 }
 

@@ -181,42 +181,25 @@ impl Actor_ {
         let ended_item = self.build_item(Entry::of(ItemBody::TurnEnded {
             how: Ended::Interrupted,
         }));
-        let (ctx, lease) = (Arc::clone(&self.ctx), self.lease);
-        let lifetime = self
+        let (ctx, agent, lease) = (Arc::clone(&self.ctx), self.agent, self.lease);
+        let warm = self
             .observed_cache_ttl
             .map_or(x100_router::DEFAULT_WARM, |o| {
                 x100_router::DEFAULT_WARM.max(o)
             });
-        let until = blocking(move || {
+        let after = blocking(move || {
             ctx.commit_with_items(|s, clock| {
                 let (told, notes) = turns::steers_unread(s, clock, lease);
-                let until = clock.now() + lifetime;
-                let job = x100_core::job::Job {
-                    id: crate::ids::new_id(clock, x100_core::id::JobId::new),
-                    when: x100_core::job::Schedule::Once { at: until },
-                    does: x100_core::job::ProjectJob::Routine(
-                        x100_core::job::ProjectRoutine::EndWarmPeriod { lease },
-                    ),
-                };
-                let mut events = vec![
-                    (
-                        Actor::Daemon,
-                        ProjectEvent::Lease {
-                            lease,
-                            event: LeaseEvent::TurnInterrupted,
-                        },
-                    ),
-                    (Actor::Daemon, ProjectEvent::JobScheduled(job)),
-                ];
+                let (mut events, after) = turns::interrupted(s, clock, agent, lease, warm);
                 events.extend(told);
                 let items = ended_item.into_iter().chain(notes).collect();
-                (events, items, until)
+                (events, items, after)
             })
         })
         .await
         .map_err(|e| format!("the log refused the stop of a turn: {e}"))?;
-        self.notify_turn_ended(msgs, turns::After::Warm { until })
-            .await;
+        self.ended = after == turns::After::Retired;
+        self.notify_turn_ended(msgs, after).await;
         Ok(())
     }
 

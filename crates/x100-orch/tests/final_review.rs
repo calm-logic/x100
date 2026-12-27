@@ -834,6 +834,11 @@ async fn the_builder_cancels_the_review_and_keeps_the_delivered_work() {
     let run = finals(&w.state(), after)[0].run.id;
     w.until("the busy reviewer stops", |s| !reviewer_works(s, run))
         .await;
+    let reviewer = finals(&w.state(), after)[0].run.agent;
+    w.until("the reviewer has retired", |s| {
+        s.agent(reviewer).unwrap().state == AgentState::Retired
+    })
+    .await;
     let s = w.state();
     assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
     assert_eq!(
@@ -841,6 +846,57 @@ async fn the_builder_cancels_the_review_and_keeps_the_delivered_work() {
         Some(after),
         "no other review starts"
     );
+    w.finish().await;
+}
+
+struct Camera;
+
+#[async_trait::async_trait]
+impl x100_recorder::Record for Camera {
+    async fn record(
+        &self,
+        _: x100_recorder::Start,
+        _: Vec<x100_core::evidence::Step>,
+    ) -> Result<x100_recorder::Recording, String> {
+        Ok(x100_recorder::Recording {
+            gif: b"GIF89a".to_vec(),
+            frames: 1,
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reviewer_records_the_work_it_reviews_and_it_is_not_the_authors_evidence() {
+    const RECORD: Final = (
+        "",
+        r#"steps = [
+  { call = { record_evidence = { task = "{{input:Report on}}", target = { page = "left.txt" }, steps = [] } }, save = "shot" },
+  { call = { comment = { on = "{{input:Report on}}", text = "The gap is in the recording.", attachments = ["{{shot.file}}"] } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "The halves do not meet." } } } } },
+]"#,
+    );
+    let script: &'static str = Box::leak(script(&[ACCEPT_REPAIRED, RECORD]).into_boxed_str());
+    let w = World::new(Setup::new(script)).await;
+    w.desk.attach_recorder(std::sync::Arc::new(Camera));
+    w.send("Make both halves").await;
+    w.until("the builder's task is open", |s| whole(s).is_some())
+        .await;
+    let task = whole(&w.state()).unwrap();
+    let s = done(&w, task).await;
+    let reviewer = finals(&s, task)[0].run.agent;
+    let file = s
+        .files()
+        .find(|f| f.file.evidence.is_some())
+        .expect("the reviewer's recording is a file")
+        .file
+        .clone();
+    assert_eq!(file.added_by, Party::Agent(reviewer));
+    assert_eq!(file.evidence.unwrap().task, task);
+    assert!(told(&w, reviewer, "linked to the task you review"));
+    match &s.task(task).unwrap().state {
+        TaskState::Done(_, r) => assert_eq!(r.shown, x100_core::evidence::Shown::Nothing),
+        other => panic!("{other:?}"),
+    }
     w.finish().await;
 }
 
