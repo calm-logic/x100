@@ -1737,9 +1737,12 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
     its report, which moved neither score by more than a point.
   - **proposed (2026-12-26, #202)** An agent reports the first version that does all its task asks and tunes nothing
     beyond it. The lead says in each ask what is good enough, and has an agent that is long at work alone report what
-    works (`pack/guide.rs` `PACE`, `LEAD_PACE`). Both are in the short brief too, since an agent reads the guide only
-    when it asks for it. Why: the builder waits for the slowest part, and in one measured build that part worked long
-    before its agent stopped tuning it.
+    works (`pack/guide.rs` `PACE`, `LEAD_PACE`). Why: the builder waits for the slowest part, and in one measured build
+    that part worked long before its agent stopped tuning it.
+  - **proposed (2026-12-27, #202)** While an agent works on a fix it repeats only the check that shows it, and runs the
+    full set once, at the end. Why: in the next build one fix took 52 minutes, five runs of a whole table of cases.
+  - Both rules are in the short brief too. An agent reads the guide only when it asks for it, and one of the five
+    building agents of that build did.
   - The lead hears the verdict as `Reviewed`, on `accept` after the merge. On `send_back` it gets its task again with
     the note, and delegates the repairs. `discard` is refused: only the builder drops its own ask. The reviewer's
     comments do not wake the lead, so it acts on the verdict and not on half of it.

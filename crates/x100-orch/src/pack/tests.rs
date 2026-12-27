@@ -1337,6 +1337,8 @@ fn only_the_lead_is_told_to_write_what_parts_share_and_to_land_it() {
 fn every_agent_is_told_when_to_stop_and_the_lead_to_say_what_is_good_enough() {
     let stop = "Report the first version that does all it asks, and do not tune it further.";
     let enough = "Say in each ask what is good enough.";
+    let once = "While you work on a fix, repeat only the check that shows it. Run the full set of \
+                checks once, at the end.";
     for specs in [true, false] {
         let (lead, agent, reviewer) = (
             guide::brief(true, false, specs),
@@ -1344,6 +1346,7 @@ fn every_agent_is_told_when_to_stop_and_the_lead_to_say_what_is_good_enough() {
             guide::brief(false, true, specs),
         );
         assert!(agent.contains(stop) && !agent.contains(enough), "{agent}");
+        assert!(agent.contains(once), "{agent}");
         assert!(lead.contains(enough) && !lead.contains(stop), "{lead}");
         assert!(!reviewer.contains(stop), "{reviewer}");
     }

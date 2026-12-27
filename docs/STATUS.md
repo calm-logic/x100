@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Agents repeat one check while they fix one thing (2026-12-27, issue 202).** In a benchmark build one fix took 52
+  minutes, as its agent ran a whole table of cases five times at 6 to 7 minutes each. The rule was in the guide alone,
+  which one of five building agents had read. It is in the short brief now. Checked by `x100-orch/src/pack/tests.rs`,
+  which holds the words only: no build has been measured with them yet.
 - **The project lead can land code (2026-12-26, issue 202, decided by the owner).** Until now each small fix needed a
   new agent, which first had to read the code. The lead now writes the core that several parts share, small fixes and
   the joints between parts, and lands them with `land`: a task, a branch and a commit each, through the same check and
