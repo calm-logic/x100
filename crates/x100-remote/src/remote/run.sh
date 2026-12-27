@@ -15,6 +15,7 @@ tick() {
   while sleep 1; do
     echo "tick $(date +%s)" || break
   done
+  forget_the_unsent
   take_over
 }
 
@@ -49,9 +50,9 @@ take_over() {
 
 in_its_own_group() {
   if command -v perl >/dev/null; then
-    PERL_BADLANG=0 perl -e 'delete $ENV{PERL_BADLANG}; setpgrp(0, 0); exec { $ARGV[0] } @ARGV; exit 127' "$@"
+    PERL_BADLANG=0 perl -e 'delete $ENV{PERL_BADLANG}; setpgrp(0, 0); exec { $ARGV[0] } @ARGV; exit 127' "$@" 5<&-
   elif command -v setsid >/dev/null; then
-    setsid "$@"
+    setsid "$@" 5<&-
   fi
 }
 
@@ -138,7 +139,7 @@ start() {
   (on_its_own; tick 3>&- 4>&- 5<&-) &
   ticker=$!
   echo "helper $ticker"
-  in_its_own_group /bin/sh -c "$hold" "${marker}holder $$ " "$command" 5<&-
+  in_its_own_group /bin/sh -c "$hold" "${marker}holder $$ " "$command"
   echo gone || wait "$ticker"
 }
 
@@ -157,6 +158,7 @@ if ! read_the_table; then
   finish unchecked
 fi
 case $table in *"${marker}holder"*) finish already-started ;; esac
+[ -e "$record/ending" ] && finish already-started
 [ -d "$record" ] || finish no-record
 umask "$mask"
 case $directory in

@@ -530,6 +530,39 @@ async fn a_ticker_that_was_left_no_list_gives_no_count() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_that_looks_as_the_first_run_ends_never_runs_it_again() {
+    let mac = Mac::new().await;
+    mac.standin.replace_tool(
+        "ps",
+        "case \"$*\" in '-A -ww -o args=') ;; *) exec /bin/ps \"$@\" ;; esac\n\
+         [ -e \"$HOME/runs\" ] || exec /bin/ps \"$@\"\n\
+         touch \"$HOME/looks\"; while [ ! -e \"$HOME/look\" ]; do sleep 0.1; done; exec /bin/ps \"$@\"",
+    );
+    let once = command(
+        "echo ran >>runs; until rm -rf .x100-remote; do :; done; touch ready; \
+         while [ ! -e go ]; do sleep 0.1; done",
+    );
+    let first = async {
+        let ended = run(&mac.ssh, &mac.target, &once).await;
+        fs::write(mac.home().join("look"), "").unwrap();
+        ended
+    };
+    let second = async {
+        mac.until_there_is("ready").await;
+        let lets_go = async {
+            mac.until_there_is("looks").await;
+            fs::write(mac.home().join("go"), "").unwrap();
+        };
+        tokio::join!(run(&mac.ssh, &mac.target, &once), lets_go).0
+    };
+    let (first, second) = tokio::join!(first, second);
+    assert_eq!(first.unwrap().0, Outcome::Exited(0));
+    let runs = fs::read_to_string(mac.home().join("runs")).unwrap();
+    assert_eq!(runs, "ran\n");
+    assert_eq!(second, Err(RunError::AlreadyStarted));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_start_never_says_that_a_command_still_running_did_not_run() {
     for (replacement, answer) in [
         ("touch broken", RunError::Unchecked),

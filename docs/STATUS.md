@@ -8,6 +8,24 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **An agent that read a message with no task retires (2026-12-25, issue 193).** It read it in a run on no task, which
   stays open for as long as the agent lives, and an agent with an open run never retired. Only a run on a task holds it
   now. Checked by `x100-orch/src/watchdog.rs`. Not measured: how many agents a real project keeps this way.
+- **A command on another machine can't run twice when a second start meets its end (2026-12-25).** If a command had
+  removed x100's records on that machine, and x100 started it again just as the first run ended, it could run again. A
+  run now leaves a mark before it is ended, and a start looks for it. Checked by `x100-remote/tests/endings.rs`.
+- **A lead no longer waits a day for an agent with no task (2026-12-25, issue 140).** An agent whose task was cancelled
+  could not be reused, did what its lead then asked in a message, and went idle without the lead hearing of it. It can
+  be reused once it is idle, its last text reaches the lead as its reply, and a lead that waits while only planned work
+  is left under it is told after 10 minutes. Checked by `x100-orch/tests/idle_child.rs`.
+- **A Claude turn that waits on background work no longer ends early (2026-12-25, issue 151).** Right after a turn
+  stops with a monitor or a command still running, Claude Code reports that it is working and names that work. x100
+  took this for Claude carrying on, and on a loaded machine ended the turn. It now goes on waiting. Checked by a unit
+  test in `x100-harness` and by `x100-harness/tests/claude_terminal.rs` with the installed Claude Code.
+- **A command on a Mac over SSH is ended after x100's own processes there fail (2026-12-26, issue 201).** macOS's `sh` is
+  bash 3.2, which keeps words it could not write and puts them in front of what it reads from the next program. So a
+  ticker that took over without a list never found the command, which went on. After a failed write to a full disk, a
+  live process could count as gone. x100's scripts there now drop such words. The command also no longer gets an open
+  file of x100's connection. Checked on macOS by `x100-remote/tests/endings.rs`, `processes.rs` and `runs.rs`.
+- **The app's tests with real fonts run on macOS (2026-12-26, issue 55).** All 12 failed there, since GPUI's platform for
+  macOS starts on a process's first thread only. They now take the fonts alone.
 - **The benchmark's browser tests run alone in CI (2026-12-25, issue 137).** They failed now and then on pages that
   lost a request. Chrome can lose one, even to loopback, when a network interface comes or goes, as the Docker tests
   beside them make happen: 5 of 15 trial runs lost one with interfaces changing, none of 14 without. A failed scenario

@@ -69,3 +69,6 @@ x100-harness = { path = "../x100-harness", features = ["testing"] }
 x100-store = { path = "../x100-store" }
 # Only to know whether this machine has a browser to record evidence with.
 x100-recorder = { path = "../x100-recorder" }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_apple = { git = "https://github.com/zed-industries/zed", rev = "3e23a0c48201a9cc34ad4a3a4225910247de41f4", features = ["font-kit"] }

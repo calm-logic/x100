@@ -5,6 +5,7 @@ use std::process::Command;
 use common::*;
 use x100_remote::standin::{Standin, quoted};
 
+const COMMON: &str = include_str!("../src/remote/common.sh");
 const PROCESSES: &str = include_str!("../src/remote/processes.sh");
 
 const ORDINARY: &str = "
@@ -34,7 +35,10 @@ fn shell(tools: &[(&str, &str)], script: &str) -> String {
     let path = format!("{own}:{}", std::env::var("PATH").unwrap());
     let record = quoted(&folder.path().display().to_string());
     let output = Command::new("/bin/sh")
-        .args(["-c", &format!("record={record}\n{PROCESSES}\n{script}")])
+        .args([
+            "-c",
+            &format!("{COMMON}\nrecord={record}\n{PROCESSES}\n{script}"),
+        ])
         .env("PATH", path)
         .output()
         .unwrap();
@@ -257,4 +261,14 @@ fn the_list_left_for_the_ticker_is_the_last_one_or_none() {
     all.sort();
     assert_eq!(listed, all);
     assert_eq!(lines[1..], ["", "none"]);
+}
+
+#[test]
+fn a_list_that_could_not_be_written_leaves_nothing_in_what_x100_reads_next() {
+    let said = shell(
+        &[],
+        "trap '' XFSZ\nulimit -f 0\nholder=$$ group= ours=$$ knows_all=yes left_list= base=1\n\
+         leave_a_list\nstill_there $$ && echo alive\n[ -s \"$record/list\" ] || echo no list",
+    );
+    assert_eq!(said, "alive\nno list\n");
 }
