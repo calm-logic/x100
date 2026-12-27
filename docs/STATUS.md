@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The project lead can land code (2026-12-26, issue 202, decided by the owner).** Until now each small fix needed a
+  new agent, which first had to read the code. The lead now writes the core that several parts share, small fixes and
+  the joints between parts, and lands them with `land`: a task, a branch and a commit each, through the same check and
+  reviews as any other. Checked by `x100-orch/tests/lead_lands.rs`. No build has been measured with it yet.
 - **Agents stop at a version that does what was asked (2026-12-26, issue 202).** In a benchmark build one part was still
   being tuned after 38 minutes, long after it worked, and held up the five parts that had landed by 21. Agents are now
   told to report the first version that does all their task asks, and the lead to say in each ask what is good enough and

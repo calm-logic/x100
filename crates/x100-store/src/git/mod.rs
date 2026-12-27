@@ -156,7 +156,7 @@ impl Git {
             added.push(Added::Excluded);
         }
         if run(&self.project, ["rev-parse", "--verify", "-q", "HEAD"], &[]).is_err() {
-            add_all(&self.project, &[])?;
+            add_all(&self.project, &[], &[])?;
             run(
                 &self.project,
                 [
@@ -473,21 +473,33 @@ pub(crate) const LEFT_OUT: &[&str] = &[
 
 const UNBORN_NESTED: &str = "does not have a commit checked out";
 
-fn add_all(dir: &Path, env: &[(&str, &OsStr)]) -> Result<()> {
-    match add_all_excluding(dir, env, &[]) {
+fn add_all(dir: &Path, only: &[String], env: &[(&str, &OsStr)]) -> Result<()> {
+    match add_all_excluding(dir, only, env, &[]) {
         Ok(()) => Ok(()),
         Err(err) => {
             let empty = unborn_nested(dir, env, &err)?;
             if empty.is_empty() {
                 return Err(err);
             }
-            add_all_excluding(dir, env, &empty)
+            add_all_excluding(dir, only, env, &empty)
         }
     }
 }
 
-fn add_all_excluding(dir: &Path, env: &[(&str, &OsStr)], exclude: &[Vec<u8>]) -> Result<()> {
-    let mut args: Vec<OsString> = vec!["add".into(), "-A".into(), "--".into(), ".".into()];
+fn add_all_excluding(
+    dir: &Path,
+    only: &[String],
+    env: &[(&str, &OsStr)],
+    exclude: &[Vec<u8>],
+) -> Result<()> {
+    let mut args: Vec<OsString> = vec!["add".into(), "-A".into(), "--".into()];
+    if only.is_empty() {
+        args.push(".".into());
+    }
+    args.extend(
+        only.iter()
+            .map(|p| OsString::from(format!(":(literal){p}"))),
+    );
     args.extend(
         LEFT_OUT
             .iter()

@@ -199,7 +199,7 @@ impl Git {
 
 impl Git {
     fn working_tree(&self, worktree: &Path) -> Result<String> {
-        let staged = self.stage(worktree)?;
+        let staged = self.stage(worktree, &[])?;
         out(worktree, ["write-tree"], &staged.env())
     }
 }

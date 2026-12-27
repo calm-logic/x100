@@ -83,14 +83,17 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    resumes its earlier provider session when x100 still has it, and otherwise starts fresh with the earlier run's
    thread named, which it may read. A review is never a reuse. The builder can direct how the project lead
    delegates.
-4. The project lead manages the project and never merges code of its own: it plans,
-   keeps the project's spec files, routes, delegates and checks, and talks to the builder in
+4. The project lead manages the project: it plans,
+   keeps the project's spec files, routes, delegates and checks, puts the whole together, and talks to the builder in
    main chat. When an agent's report is incomplete or fails checks, its delegator sends it back across as many internal
    rounds as needed until it is finished, or discards a losing competing strategy (`Discard`) without merging,
    which ends the task Cancelled, never Done. The
-   project lead still answers the builder's questions itself, and may read the code and run it to decide. x100 enforces
-   that what the project lead writes itself is never merged: it works on no task of its own, and only a task's branch
-   lands.
+   project lead still answers the builder's questions itself, and may read the code and run it to decide.
+   **Decided by the owner, 2026-12-26:** the project lead may land code. It writes the core that several parts share,
+   small fixes and the joints between parts, and lands each with `land`, as a task of its own under the builder's, with
+   one branch and one commit, through the same check, review settings and approvals as an agent's work. What it changes
+   and does not land stays off main. This replaces the rule of 2026-12-01 that it never merges code of its own. Why: in
+   a measured build each small fix cost a new agent that first had to read the code.
    **Decided by the owner, 2026-12-01:** every accepted task lands on main. A task is an issue and its children
    sub-issues; its branch is the feature branch, cut from main; its completed report opens its merge request (the
    branch's diff against main, the check, the review thread); its Review run's accept, send back and discard are

@@ -59,6 +59,15 @@ pub enum ToolCall {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         coverage: Vec<Covered>,
     },
+    Land {
+        title: String,
+        summary: String,
+        paths: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<TaskId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<TaskId>,
+    },
     ReadMergeRequest {
         task: TaskId,
         #[serde(default, skip_serializing_if = "Option::is_none")]

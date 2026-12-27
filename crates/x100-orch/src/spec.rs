@@ -17,8 +17,8 @@ pub(crate) const PERMISSIONS: Permissions = Permissions::AllowAll;
 
 pub(crate) fn workspace(hands_out: bool, contained: bool, toolchain: Option<&str>) -> String {
     let place = if hands_out {
-        "Your copy takes in main on wake. Inspect and test it. Do not change its files: nothing \
-         in it lands."
+        "Your copy takes in main on wake. Inspect and test it. What you change in it lands only \
+         when you call `land`."
     } else {
         "Work only in your project checkout. Your changes are committed when you report."
     };

@@ -154,6 +154,42 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
             ],
         ),
+        Tool::Land => object(
+            &[
+                (
+                    "title",
+                    text("What the work is, in a few words: the title of its task and commit."),
+                ),
+                (
+                    "summary",
+                    text("What you did and how you checked it, for the builder and for reviewers."),
+                ),
+                (
+                    "paths",
+                    array(
+                        text("A file or folder, relative to your working directory."),
+                        "What to land, `.` for everything you changed. Leave out files you made \
+                         only to look at something.",
+                    ),
+                ),
+            ],
+            &[
+                (
+                    "task",
+                    id(
+                        TaskId::PREFIX,
+                        "Only to land again: the task of your landing that came back to you.",
+                    ),
+                ),
+                (
+                    "parent",
+                    id(
+                        TaskId::PREFIX,
+                        "The task you hold that this is part of, when you hold more than one.",
+                    ),
+                ),
+            ],
+        ),
         Tool::ReadMergeRequest => object(
             &[(
                 "task",

@@ -105,6 +105,15 @@ impl Git {
     }
 
     pub fn commit(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
+        self.commit_only(worktree, &[], message)
+    }
+
+    pub fn commit_only(
+        &self,
+        worktree: &Path,
+        paths: &[String],
+        message: &str,
+    ) -> Result<Option<CommitId>> {
         let lock = path_lock(&COMMIT_LOCKS, worktree);
         let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
         self.synced(|seen| {
@@ -113,14 +122,25 @@ impl Git {
             self.head_is_own(worktree)?;
             self.nothing_in_progress(worktree, "commit")?;
             self.take_index(worktree)?;
-            self.commit_now(worktree, message)
+            self.commit_now(worktree, paths, message)
         })
     }
 
-    fn commit_now(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
+    pub fn point(&self, branch: &str, at: &CommitId) -> Result<()> {
+        name_ok(branch)?;
+        let name = format!("refs/heads/{branch}");
+        run(&self.project, ["update-ref", &name, &at.0], &[]).map(drop)
+    }
+
+    fn commit_now(
+        &self,
+        worktree: &Path,
+        paths: &[String],
+        message: &str,
+    ) -> Result<Option<CommitId>> {
         let target = self.target_ref(worktree)?;
         let lock = IndexLock::take(worktree)?;
-        let index = self.stage(worktree)?;
+        let index = self.stage(worktree, paths)?;
         let parent = self.tip_of(&target)?;
         let tree = out(&self.project, ["write-tree"], &index.env())?;
         if out(

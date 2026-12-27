@@ -244,6 +244,15 @@ impl ProjectState {
                 .is_some_and(|root| root != task && self.delegated_by_builder(root))
     }
 
+    pub fn is_a_landing_of(&self, agent: AgentId, task: TaskId) -> bool {
+        self.tasks
+            .get(&task)
+            .and_then(|t| t.state.assignment())
+            .is_some_and(|a| {
+                a.assignee == agent && a.delegator == crate::party::Party::Agent(agent)
+            })
+    }
+
     fn root_of(&self, task: TaskId) -> Option<TaskId> {
         let mut at = task;
         while let Some(parent) = self.tasks.get(&at)?.task.parent {

@@ -9,6 +9,7 @@ pub(crate) enum Tool {
     CannotSee,
     ReadMergeRequest,
     Report,
+    Land,
     Message,
     Wait,
     Schedule,
@@ -64,12 +65,13 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      asked for a deploy, call `deploy` now, before you stop.";
 
 impl Tool {
-    pub const ALL: [Tool; 42] = [
+    pub const ALL: [Tool; 43] = [
         Tool::Delegate,
         Tool::Review,
         Tool::CannotSee,
         Tool::ReadMergeRequest,
         Tool::Report,
+        Tool::Land,
         Tool::Message,
         Tool::Wait,
         Tool::Schedule,
@@ -116,6 +118,7 @@ impl Tool {
             ToolCall::CannotSee { .. } => Tool::CannotSee,
             ToolCall::ReadMergeRequest { .. } => Tool::ReadMergeRequest,
             ToolCall::Report { .. } => Tool::Report,
+            ToolCall::Land { .. } => Tool::Land,
             ToolCall::Message { .. } => Tool::Message,
             ToolCall::Wait { .. } => Tool::Wait,
             ToolCall::Schedule { .. } => Tool::Schedule,
@@ -167,6 +170,7 @@ impl Tool {
             Tool::CannotSee => "cannot_see",
             Tool::ReadMergeRequest => "read_merge_request",
             Tool::Report => "report",
+            Tool::Land => "land",
             Tool::Message => "message",
             Tool::Wait => "wait",
             Tool::Schedule => "schedule",
@@ -249,6 +253,7 @@ impl Tool {
         matches!(
             self,
             Tool::Ask
+                | Tool::Land
                 | Tool::ReadLog
                 | Tool::ProposeChange
                 | Tool::ListIntegrations
@@ -356,6 +361,18 @@ impl Tool {
                  id, and the landing commit or the conflict that stopped it, in which case the task \
                  goes back to the assignee. Called after the task left review, it says where it \
                  stands and records nothing."
+            }
+            Tool::Land => {
+                "Land work you did yourself in your working directory: the core that several \
+                 parts share, or a small fix. x100 commits `paths` (files or folders, `.` for \
+                 everything you changed) with main's latest work, and what you committed there \
+                 yourself goes with it. It opens a task for it under the \
+                 builder's task you hold (name it as `parent` when you hold more than one), and \
+                 reports that task with your `summary`. It lands on main as one commit, through \
+                 the project's check, after a review if this project reviews every part. A \
+                 conflict with main is refused with the files it is in: resolve them, then call \
+                 again. When a landing comes back to you, correct it and call again with its \
+                 `task`. Returns the task's id, and the landing commit or why it did not land."
             }
             Tool::CannotSee => {
                 "Tell the builder you cannot see the work you review, instead of a verdict: the \
@@ -742,8 +759,9 @@ mod tests {
             "add_evidence",
             "classify_batch",
         ];
-        const LEAD_ONLY: [&str; 10] = [
+        const LEAD_ONLY: [&str; 11] = [
             "ask",
+            "land",
             "read_log",
             "propose_change",
             "list_integrations",

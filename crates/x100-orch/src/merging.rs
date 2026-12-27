@@ -252,7 +252,11 @@ fn step(ctx: &ProjectCtx, w: &Writer, key: MergeKey, tell: Tell) -> Step {
                         (idle, own)
                     });
                     let run = (!own).then_some(plan.run);
-                    if idle && let Err(e) = branches::drop_build_output(&git, plan.from, run) {
+                    let landed_itself = plan.by == plan.from && !plan.builders;
+                    if landed_itself {
+                        branches::follow_main(&git, plan.from);
+                    } else if idle && let Err(e) = branches::drop_build_output(&git, plan.from, run)
+                    {
                         eprintln!("x100: {e}");
                     }
                     let mut events =
@@ -349,6 +353,7 @@ fn prepare(
         git,
         plan.from,
         plan.run,
+        plan.task,
         &message,
         &scratch(ctx, plan.key()),
     );

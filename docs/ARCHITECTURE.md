@@ -1483,8 +1483,11 @@ curates the tasks and talks to the builder, and the agents it delegates to run t
 project lead delegates to a fresh agent it names for the work's area, such as Tech, and that agent may delegate
 on; nothing requires a lead between them, and there is no team to form. The project lead still answers the
 builder's questions itself, and it may read the code, run it and use its own harness to look into something it
-has to decide; in the owner's words, "he manages tasks but does not execute on them". The project lead's own
-changes reach nothing, by the rule below.
+has to decide; in the owner's words, "he manages tasks but does not execute on them".
+
+**Changed by the owner, 2026-12-26 (#202):** "Let's also relax the constraint that the lead doesn't land code". The
+project lead still delegates what is worth an agent, and now writes what several parts share, small fixes and the
+joints between parts itself. Its changes reach main only through `land`, described below.
 
 The daemon enforces it, and the prompts explain it. Every `delegate` without `reuse` mints a fresh agent; one
 named `Lead` is refused, since the project lead alone has that name. A scheduled job's `delegate` mints a fresh
@@ -1574,10 +1577,25 @@ Ubuntu 22.04 ships under WSL, and the Docker backend would need one of its own. 
 would also be gone on a daemon with `run_without_sandbox` on. Git covers every harness and both sandbox
 backends:
 
-- The project lead (the only agent held strictly to delegation-only mode by `branches::hands_out`) works on no task of
-  its own: it keeps one slot, `(AgentId, None)`, and its own worktree on `x100/<agent>`, which takes main in at
-  each turn. Only a task's branch lands on main, so nothing in the project lead's worktree ever does, and the daemon
-  never commits it. **Decided by the owner, 2026-12-01**, with landings on main: the settled ref
+- The project lead keeps one slot, `(AgentId, None)`, and its own worktree on `x100/<agent>`, which takes main in at
+  each turn. Only a task's branch lands on main, so what it changes there stays off main until it calls `land`.
+  **Decided by the owner, 2026-12-26 (#202):** the project lead may land code. This replaces the rule of 2026-12-01
+  that nothing it writes ever lands.
+- **`land { title, summary, paths, task?, parent? }`** (`tools/land.rs`, `branches::land_own`), offered to the project
+  lead alone:
+  - x100 commits `paths` on the lead's branch, and takes main in. A conflict, or nothing that main does not have,
+    refuses the call before any task is opened. `paths` is asked for since the lead leaves pictures and trial files in
+    its worktree. What it committed there itself lands too.
+  - It opens a task under the builder's task, delegated by the lead to itself, points the branch `x100/<agent>-<task>`
+    at the commit, and reports the task. From there it goes the way of any report: the project's check, a Review run
+    first where every part is reviewed, the gate, the builder's review of merges, and one squash commit.
+  - After the landing the lead's branch takes main in, so the next landing holds only what is new. The lead hears of a
+    landing in the reply, and in its inbox if it waited for a check or for the builder.
+  - A landing that fails is the lead's again, and `land` with its `task` reports it once more. A builder's task with a
+    landing under it counts as built in parts, so the finished whole still gets its review.
+  - The lead keeps its worktree rather than get one per task: its connection and its sandbox are bound to that folder.
+  - Tests: `x100-orch/tests/lead_lands.rs`.
+- **Decided by the owner, 2026-12-01**, with landings on main: the settled ref
   (`refs/x100/settled/<agent>`) that once said where the daemon left the project lead's branch, and the refusal of a
   report while the project lead's worktree held changes of its own, went with the project lead's branch as a place work
   passed through.
@@ -1585,7 +1603,7 @@ backends:
   its worktree's (see [What a sandbox shows of the repository](#what-a-sandbox-shows-of-the-repository)), so a
   sandbox can move only its own worktree's branch.
 
-So nothing the project lead writes itself reaches the project, and it can still read, run and start what
+So nothing the project lead writes reaches the project unless it lands it, and it can read, run and start what
 it checks. The rule holds against an agent that writes files or commits them, and since 2026-11-28 against
 one that moves another agent's branch: a sandbox can move only its own worktree's branch. With
 `run_without_sandbox` on a project lead could still put a commit on a worker's branch. What git does not enforce at all is that the work is split well:
@@ -1712,8 +1730,9 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
     repair only something that breaks the ask does. Why: a reviewer told to judge what a person would plainly notice repeated
     four visible faults, called them small and accepted.
   - The lead reports as soon as every part has landed and the whole starts. **proposed (2026-12-25, #183)** Where such
-    a review follows, its guide tells it not to go over the work again first, to start no fixes of its own, and to
-    give what it knows is missing as not met (`pack/guide.rs` `LEAD_COVERAGE`). Why: it was also told to check each
+    a review follows, its guide tells it not to go over the work again first, and to give what it knows is missing as
+    not met (`pack/guide.rs` `LEAD_COVERAGE`). Since 2026-12-26 (#202) it uses each main thing once and fixes what it
+    finds itself, and starts no agent for a fix. Why: it was also told to check each
     requirement itself, as every agent is, and in one measured build it opened twelve fix tasks in 87 minutes before
     its report, which moved neither score by more than a point.
   - **proposed (2026-12-26, #202)** An agent reports the first version that does all its task asks and tunes nothing
@@ -2462,7 +2481,7 @@ Done and lands nothing more: its children landed as they were accepted, and its 
 main for its holder, holds nothing unless the holder changed something itself. Sending it back returns it to
 its assignee in progress with the note; the assignee raises follow-up children under it, which land as they
 are accepted, and reports it again. The thread shows each round. Nothing waits on a parent's landing. The
-project lead works on no task of its own, so its report on the builder's task lands nothing.
+project lead's report on the builder's task lands nothing: what it wrote itself landed with `land`, task by task.
 
 **No landing guard (owner, 2026-12-03).** "Let's remove this guard in general assuming that commits are saved
 in git." A landing is not held for deleting what another task landed. Every task lands as its own squash commit on

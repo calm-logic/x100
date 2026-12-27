@@ -25,7 +25,7 @@ use crate::gate;
 use crate::ids::new_id;
 use crate::settle::deliver;
 
-fn task_event(by: Actor, task: TaskId, event: TaskEvent) -> (Actor, ProjectEvent) {
+pub(super) fn task_event(by: Actor, task: TaskId, event: TaskEvent) -> (Actor, ProjectEvent) {
     (by, ProjectEvent::Task { task, event })
 }
 
@@ -945,7 +945,7 @@ fn handed_on(at: &At, task: TaskId) -> Result<(), Refusal> {
     Ok(())
 }
 
-fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> {
+pub(super) fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> {
     let me = at.id();
     if let Some(p) = parent {
         let rec = crate::tree::parent_task(at.state, p)?;
@@ -979,6 +979,7 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
         .iter()
         .copied()
         .filter(|t| at.state.reflection_of(*t).is_none())
+        .filter(|t| !at.state.is_a_landing_of(me, *t))
         .collect();
     match work.as_slice() {
         [one] => Ok(*one),
@@ -1380,7 +1381,7 @@ pub(crate) fn merged(
                         by: decided_by(state, task, run),
                     },
                 ));
-            } else if !plan.builders {
+            } else if !plan.builders && plan.by != plan.from {
                 events.push(deliver(clock, plan.by, InboxItem::Landed { task }));
             }
             if plan.builders {
