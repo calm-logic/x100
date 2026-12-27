@@ -243,7 +243,7 @@ async fn a_command_that_kills_its_holder_leaves_nothing_behind() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_that_removes_its_record_is_still_ended_and_found() {
     let mac = Mac::new().await;
-    let mut removes = command(&format!("{LEAVES_A_CHILD} rm -rf .x100-remote; sleep 300"));
+    let mut removes = command(&format!("{LEAVES_A_CHILD} {REMOVES_THE_RECORDS} sleep 300"));
     removes.limit = seconds(2);
     let (outcome, _) = run(&mac.ssh, &mac.target, &removes).await.unwrap();
     assert_eq!(outcome, Outcome::TimedOut);

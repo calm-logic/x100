@@ -158,6 +158,7 @@ if ! read_the_table; then
   finish unchecked
 fi
 case $table in *"${marker}holder"*) finish already-started ;; esac
+[ -e "$record/ending" ] && finish already-started
 [ -d "$record" ] || finish no-record
 umask "$mask"
 case $directory in

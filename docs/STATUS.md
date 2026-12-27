@@ -9,6 +9,27 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `ssh` has `NoHostAuthenticationForProxyCommand`. With it on in the owner's config, and a `ProxyCommand` to the machine,
   x100 would have run commands on a machine with another key. x100 now turns it off for its own connections, where
   `ssh` knows it. Checked by `x100-remote/tests/pins` with the real `ssh` of macOS.
+- **A comment over MCP says where to wait from (2026-12-25, issue 171).** `post` on a task told its caller to `wait`,
+  which counts from the moment it is called, so an answer that came first was never seen. `post` now names the comment's
+  place in the log, as it did for a message to the lead. Checked by `x100-mcp/tests/builder.rs`.
+- **An agent can ask for a skill with the `x100:` prefix (2026-12-26, issue 25).** `x100:` was only for built-in
+  references, so a worker that asked for `x100:build-and-verify` was refused and went on without it. It now gets the
+  skill, and a refusal names the skills and references the run may use. A worker can no longer load the lead's
+  `executive-summary` by name, which its list already left out. Checked by `x100-orch/tests/mcp.rs`.
+- **An agent that read a message with no task retires (2026-12-25, issue 193).** It read it in a run on no task, which
+  stays open for as long as the agent lives, and an agent with an open run never retired. Only a run on a task holds it
+  now. Checked by `x100-orch/src/watchdog.rs`. Not measured: how many agents a real project keeps this way.
+- **A command on another machine can't run twice when a second start meets its end (2026-12-25).** If a command had
+  removed x100's records on that machine, and x100 started it again just as the first run ended, it could run again. A
+  run now leaves a mark before it is ended, and a start looks for it. Checked by `x100-remote/tests/endings.rs`.
+- **A lead no longer waits a day for an agent with no task (2026-12-25, issue 140).** An agent whose task was cancelled
+  could not be reused, did what its lead then asked in a message, and went idle without the lead hearing of it. It can
+  be reused once it is idle, its last text reaches the lead as its reply, and a lead that waits while only planned work
+  is left under it is told after 10 minutes. Checked by `x100-orch/tests/idle_child.rs`.
+- **A Claude turn that waits on background work no longer ends early (2026-12-25, issue 151).** Right after a turn
+  stops with a monitor or a command still running, Claude Code reports that it is working and names that work. x100
+  took this for Claude carrying on, and on a loaded machine ended the turn. It now goes on waiting. Checked by a unit
+  test in `x100-harness` and by `x100-harness/tests/claude_terminal.rs` with the installed Claude Code.
 - **A command on a Mac over SSH is ended after x100's own processes there fail (2026-12-26, issue 201).** macOS's `sh` is
   bash 3.2, which keeps words it could not write and puts them in front of what it reads from the next program. So a
   ticker that took over without a list never found the command, which went on. After a failed write to a full disk, a
@@ -30,8 +51,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   with the daemon's state alone and hold the one project they are about. On a copy of 20 real projects, listing them
   went from 25.8 MB to 72 KB, and from 4.5 s or more of a development build's daemon CPU to 0.03 s or less. Checked by
   `x100d/tests/protocol.rs`. A command now gives up, with exit code 4, when the project it asks for does not come within
-  `--connect-timeout`, 10 s unless given. Checked by `x100-client/tests/thread_lag.rs`. Not done: work shared between a client that gave up and
-  its retry.
+  `--connect-timeout`, 10 s unless given. Checked by `x100-client/tests/thread_lag.rs`. Not done: work shared between a
+  client that gave up and its retry.
 - **A private address waits for the builder the first time (2026-12-25).** An agent's request to a router, a file
   server, a container or a company's own server was ruled by its name alone, so a read could go through unasked. The
   gate now holds it, and an approval is remembered for that host at that address in the project. Checked by

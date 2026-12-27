@@ -11,6 +11,7 @@ use x100_core::id::{AgentId, EnvironmentId, MachineId, RunId, TaskId};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::run::Lease;
+use x100_core::skill::{SkillName, SkillScope};
 use x100_core::tool::ToolCall;
 use x100_harness::ToolEndpoint;
 use x100_harness::fake::DaemonTools;
@@ -543,4 +544,67 @@ async fn a_project_setting_changes_only_between_two_steps_of_its_writer() {
     drop(release);
     changing.await.unwrap();
     assert_eq!(level(), AskMeAbout::EveryDecision);
+}
+
+fn skills_loaded(w: &World) -> Vec<(AgentId, String)> {
+    w.log()
+        .into_iter()
+        .filter_map(|e| match e.event {
+            ProjectEvent::SkillLoaded { agent, skill, .. } => Some((agent, skill.0)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_skill_is_loaded_with_or_without_the_x100_prefix_and_a_refusal_names_what_there_is() {
+    let (w, _) = world("Two at once").await;
+    let s = w.state();
+    let tech = agent(&s, "Tech");
+    let lead = Client::new(&endpoint(&w, acting(&s, w.lead)));
+    let worker = Client::new(&endpoint(&w, acting(&s, tech)));
+    let load = |name: &str| json!({ "name": name });
+
+    let plain = worker.call("load_skill", load("build-and-verify")).await;
+    let prefixed = worker
+        .call("load_skill", load("x100:build-and-verify"))
+        .await;
+    assert!(!plain.is_error, "{plain:?}");
+    assert_eq!(prefixed, plain);
+    let own_name = (tech, "build-and-verify".to_owned());
+    assert_eq!(skills_loaded(&w), vec![own_name.clone(), own_name]);
+
+    x100_skills::Skills::library(&w.dir.path().join("data"))
+        .write(
+            SkillScope::Library,
+            &SkillName("workflow".into()),
+            "---\nname: workflow\ndescription: Another workflow.\n---\n\nNot the reference.\n",
+            None,
+            "A skill named like a reference",
+        )
+        .unwrap();
+    let skill = worker.call("load_skill", load("workflow")).await;
+    assert!(skill.text.contains("Not the reference."), "{skill:?}");
+    let reference = worker.call("load_skill", load("x100:workflow")).await;
+    assert!(!reference.is_error, "{reference:?}");
+    assert!(
+        !reference.text.contains("Not the reference."),
+        "{reference:?}"
+    );
+
+    for missing in ["x100:nothing", "nothing", "Not A Name", "../design"] {
+        let refused = worker.call("load_skill", load(missing)).await;
+        assert!(refused.is_error, "{refused:?}");
+        for there_is in ["build-and-verify", "workflow", "x100:models"] {
+            assert!(refused.text.contains(there_is), "{refused:?}");
+        }
+        assert!(!refused.text.contains("executive-summary"), "{refused:?}");
+    }
+    for name in ["executive-summary", "x100:executive-summary"] {
+        let given = lead.call("load_skill", load(name)).await;
+        assert!(!given.is_error, "{given:?}");
+        let refused = worker.call("load_skill", load(name)).await;
+        assert!(refused.is_error, "{refused:?}");
+    }
+    w.finish().await;
 }
