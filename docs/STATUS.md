@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The host key of a machine is checked under Apple's `ssh` whatever the owner's config says (2026-12-26).** Apple's
+  `ssh` has `NoHostAuthenticationForProxyCommand`. With it on in the owner's config, and a `ProxyCommand` to the machine,
+  x100 would have run commands on a machine with another key. x100 now turns it off for its own connections, where
+  `ssh` knows it. Checked by `x100-remote/tests/pins` with the real `ssh` of macOS.
 - **The benchmark's browser tests run alone in CI (2026-12-25, issue 137).** They failed now and then on pages that
   lost a request. Chrome can lose one, even to loopback, when a network interface comes or goes, as the Docker tests
   beside them make happen: 5 of 15 trial runs lost one with interfaces changing, none of 14 without. A failed scenario
