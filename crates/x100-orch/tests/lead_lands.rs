@@ -293,14 +293,21 @@ steps = [
     assert_eq!(main, "main");
     w.send("Build it").await;
     let own = w.project_dir().join(".x100/worktrees");
-    w.until("the lead wrote its file", |_| {
+    let written = || {
         std::fs::read_dir(&own)
             .into_iter()
             .flatten()
             .flatten()
             .any(|e| e.path().join("core.txt").exists())
-    })
-    .await;
+    };
+    let hung = std::time::Instant::now() + Duration::from_secs(60);
+    while !written() {
+        assert!(
+            std::time::Instant::now() < hung,
+            "the lead never wrote its file"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     std::fs::write(w.project_dir().join("core.txt"), "someone else's\n").unwrap();
     git(&w, &["add", "core.txt"]);
     git(&w, &["commit", "-qm", "theirs"]);
