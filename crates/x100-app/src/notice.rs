@@ -3,6 +3,7 @@ use std::future::Future;
 use crate::zoom::px;
 use gpui::{Context, Div, div, prelude::*};
 use x100_client::ClientError;
+pub(crate) use x100_client::words::capital;
 use x100_proto::ErrorCode;
 
 use crate::{select, theme};
@@ -29,14 +30,6 @@ impl Outcome {
             other => Outcome::Failed(capital(&other.to_string())),
         }
     }
-}
-
-pub(crate) fn capital(s: &str) -> String {
-    let mut chars = s.chars();
-    chars
-        .next()
-        .map(|c| c.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
 }
 
 pub fn run<V: 'static, T: 'static>(

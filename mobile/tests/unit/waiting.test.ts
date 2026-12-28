@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import type { GatewayClient, Status } from '../../src/gateway/client';
 import { GatewayError } from '../../src/gateway/errors';
 import { METHOD_NOT_FOUND_CODE, WRONG_STATE_CODE, type WaitingItem } from '../../src/gateway/protocol';
+import { forgetLoaded, heldValue, Loader, NOT_LOADED, OLD_DAEMON, type LoadState } from '../../src/project/loader';
 import { readWaiting, type Way } from '../../src/waiting/items';
-import { WaitingLoader, type WaitingState } from '../../src/waiting/loader';
 import { NOT_WAITING, sendBack, settle, settleProblem } from '../../src/waiting/settle';
 
 const PROJECT = 'prj_1';
@@ -125,40 +125,55 @@ describe('what waits for the builder', () => {
   });
 });
 
-describe('loading the list', () => {
-  function loading() {
-    const shown: WaitingState[] = [];
-    return { shown, loader: new WaitingLoader((state) => shown.push(state)) };
+describe('loading', () => {
+  function loading(key: string) {
+    const shown: LoadState<string>[] = [];
+    return { shown, loader: new Loader<string>(key, (state) => shown.push(state)) };
   }
+  const daemon = new Daemon();
+  const slow = () => {
+    let answer: (value: string) => void = () => undefined;
+    const promise = new Promise<string>((done) => (answer = done));
+    return { read: () => promise, answer };
+  };
 
-  it('shows only the newest answer', async () => {
-    const { shown, loader } = loading();
-    let answerFirst: (value: unknown) => void = () => undefined;
-    const daemon = new Daemon(new Promise((done) => (answerFirst = done)), Promise.resolve({ waiting: [] }));
-    const first = loader.load(daemon);
-    await loader.load(daemon);
-    answerFirst({ waiting: [item(HELD)] });
-    await first;
-    assert.deepEqual(shown, [{ entries: [], problem: null }]);
+  it('never shows an older answer over a newer one', async () => {
+    const { shown, loader } = loading('newest');
+    const first = slow();
+    const load = loader.load(daemon, first.read);
+    await loader.load(daemon, async () => 'new');
+    first.answer('old');
+    await load;
+    assert.deepEqual(shown, [{ value: 'new', problem: null }]);
   });
 
-  it('keeps the last list when a load fails, and names a daemon that has no such list', async () => {
-    const { shown, loader } = loading();
-    const daemon = new Daemon(
-      Promise.resolve({ waiting: [item(HELD)] }),
-      Promise.reject(new GatewayError('timeout', 'late')),
-      Promise.reject(new GatewayError('rpc', 'method not found', METHOD_NOT_FOUND_CODE)),
-    );
-    await loader.load(daemon);
-    await loader.load(daemon);
-    await loader.load(daemon);
-    assert.deepEqual(shown.map((state) => state.entries?.length), [1, 1, 1]);
-    assert.deepEqual(shown.map((state) => state.problem), [null, 'The list did not load.', 'Update x100 on the desktop to see this list.']);
+  it('shows an answer that comes while the next one is still asked for', async () => {
+    const { shown, loader } = loading('steady');
+    const first = slow();
+    const load = loader.load(daemon, first.read);
+    void loader.load(daemon, slow().read);
+    first.answer('one');
+    await load;
+    assert.deepEqual(shown, [{ value: 'one', problem: null }]);
+  });
+
+  it('keeps the last value when a load fails, and names a daemon that has no such method', async () => {
+    const { shown, loader } = loading('kept');
+    const failing = (error: GatewayError) => () => Promise.reject(error);
+    await loader.load(daemon, async () => 'one');
+    await loader.load(daemon, failing(new GatewayError('timeout', 'late')));
+    await loader.load(daemon, failing(new GatewayError('rpc', 'method not found', METHOD_NOT_FOUND_CODE)));
+    await loader.load(daemon, failing(new GatewayError('rpc', 'specs are off', WRONG_STATE_CODE)));
+    assert.deepEqual(shown.map((state) => state.value), ['one', 'one', 'one', 'one']);
+    assert.deepEqual(shown.map((state) => state.problem), [null, NOT_LOADED, OLD_DAEMON, 'specs are off']);
+    assert.equal(heldValue('kept'), 'one');
+    forgetLoaded();
+    assert.equal(heldValue('kept'), null);
   });
 
   it('shows nothing after it is dropped', async () => {
-    const { shown, loader } = loading();
-    const load = loader.load(new Daemon(Promise.resolve({ waiting: [] })));
+    const { shown, loader } = loading('dropped');
+    const load = loader.load(daemon, async () => 'one');
     loader.drop();
     await load;
     assert.deepEqual(shown, []);

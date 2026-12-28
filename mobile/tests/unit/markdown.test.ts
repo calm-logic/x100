@@ -1,42 +1,41 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { blocksOf, spansOf } from '../../src/chat/markdown';
+import { highlight, languageOf } from '../../src/markdown/highlight';
+import { blocksOf, taskRuns, webAddress } from '../../src/markdown/parse';
+import { plain } from '../../src/markdown/plain';
 
-describe('message formatting', () => {
-  it('splits headings, paragraphs, lists and code', () => {
-    const blocks = blocksOf('# Plan\nFirst line\nsecond line\n\n- one\n  - two\n3. three\n```rust\nlet a = "**x**";\n\n# not a heading\n```\nafter');
-    assert.deepEqual(
-      blocks.map((block) => (block.kind === 'code' ? ['code', block.text] : [block.kind, block.spans.map((span) => span.text).join('')])),
-      [
-        ['heading', 'Plan'],
-        ['text', 'First line\nsecond line'],
-        ['item', 'one'],
-        ['item', 'two'],
-        ['item', 'three'],
-        ['code', 'let a = "**x**";\n\n# not a heading'],
-        ['text', 'after'],
-      ],
-    );
-    assert.deepEqual(blocks.flatMap((block) => (block.kind === 'item' ? [[block.marker, block.depth]] : [])), [['•', 0], ['•', 1], ['3.', 0]]);
+describe('markdown', () => {
+  it('reads what agents write', () => {
+    const types = blocksOf('# A\n\ntext\n\n- one\n- two\n\n```rust\nfn a() {}\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> said').map((token) => token.type);
+    assert.deepEqual(types, ['heading', 'paragraph', 'list', 'code', 'table', 'blockquote']);
   });
 
-  it('marks bold and code and shows where a link leads', () => {
-    assert.deepEqual(spansOf('Run `a*b` **now**, see [docs](https://x.dev/a).'), [
-      { text: 'Run ', style: 'plain' },
-      { text: 'a*b', style: 'code' },
-      { text: ' ', style: 'plain' },
-      { text: 'now', style: 'bold' },
-      { text: ', see ', style: 'plain' },
-      { text: 'docs (https://x.dev/a)', style: 'plain' },
-      { text: '.', style: 'plain' },
-    ]);
-  });
-
-  it('loses no text it cannot format', () => {
-    for (const text of ['**open', '`tick', '[a](', '| a | b |', '5 * 3 * 2', 'Проект 项目 🚀']) {
-      assert.equal(spansOf(text).map((span) => span.text).join(''), text);
+  it('opens only web and mail addresses', () => {
+    assert.equal(webAddress('https://x.dev'), 'https://x.dev');
+    for (const href of ['javascript:alert(1)', 'file:///etc/passwd', 'intent://x', '/src/a.rs']) {
+      assert.equal(webAddress(href), null);
     }
-    assert.deepEqual(blocksOf('```\nnever closed'), [{ kind: 'code', text: 'never closed' }]);
-    assert.deepEqual(blocksOf(''), []);
+  });
+
+  it('finds the tasks named in text', () => {
+    assert.deepEqual(taskRuns('see T-004.').map(({ text, task }) => [text, task]), [['see ', null], ['T-004', 4], ['.', null]]);
+    assert.deepEqual(taskRuns('GPT-5 and XT-0042').map((run) => run.task), [null]);
+  });
+
+  it('keeps every character and every line of highlighted code', () => {
+    const code = 'fn a() {\n    // note\n\n    "x\\ny"\n}';
+    const lines = highlight(code, 'rs');
+    assert.equal(lines.map((pieces) => pieces.map((piece) => piece.text).join('')).join('\n'), code);
+    assert.equal(lines[1].some((piece) => piece.kind === 'comment'), true);
+    assert.equal(highlight('a\n\nb', 'no-such').length, 3);
+  });
+
+  it('knows a language by its file', () => {
+    assert.deepEqual(['src/a.rs', 'b.tsx', 'c.unknown'].map(languageOf), ['rust', 'typescript', null]);
+  });
+
+  it('previews text on one line without its marks', () => {
+    assert.equal(plain('## Done\n\n- **12** tests in `a.rs`, see [docs](https://x.dev)\n```sh\nls\n```'), 'Done 12 tests in a.rs, see docs ls');
+    assert.equal(plain('snake_case stays'), 'snake_case stays');
   });
 });

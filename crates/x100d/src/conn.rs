@@ -707,8 +707,11 @@ impl Conn {
             let denied = RpcError::new(ErrorCode::Rejected, APPROVES_A_PATH);
             return (Err(denied), After::Go);
         }
-        let outcome = self.dispatch(call).await.map_err(without_not_found);
-        (outcome, After::Go)
+        let outcome = match call {
+            Call::ReadMergeDiff(p) => methods::merge_diff_for_a_phone(hub, p).await,
+            call => self.dispatch(call).await,
+        };
+        (outcome.map_err(without_not_found), After::Go)
     }
 
     async fn dispatch(&mut self, call: Call) -> Result<Value, RpcError> {

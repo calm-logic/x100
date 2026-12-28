@@ -1,62 +1,57 @@
+import { ChevronRight } from 'lucide-react-native';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { GatewayClient } from '../gateway/client';
 import type { GatewayError } from '../gateway/errors';
 import type { OfTask } from '../gateway/protocol';
-import { color, radius, space, touchTarget, type } from '../theme/tokens';
-import type { Way, WaitingEntry } from '../waiting/items';
+import { useLink } from '../link/LinkProvider';
+import { Markdown } from '../markdown/Markdown';
+import { useGo, type ScreenProps } from '../navigation/routes';
+import { useWaiting } from '../project/reads';
+import { themed } from '../theme/ThemeProvider';
+import { radius, space, touchTarget } from '../theme/tokens';
+import { Button } from '../ui/Button';
+import { Field } from '../ui/Field';
+import { Header } from '../ui/Header';
+import { Icon } from '../ui/Icon';
+import { Empty, Problem } from '../ui/Notice';
+import { Screen } from '../ui/Screen';
+import { RowSkeleton } from '../ui/Skeleton';
+import { Tap } from '../ui/Tap';
+import { Text } from '../ui/Text';
+import { useToast } from '../ui/Toast';
+import { Typing } from '../ui/Typing';
+import type { WaitingEntry, Way } from '../waiting/items';
 import { MAX_NOTE_CHARS, NOT_WAITING, sendBack, settle, settleProblem } from '../waiting/settle';
-import { ConnectionStatus, type ConnectionProps } from './ConnectionStatus';
-import { MessageText } from './MessageText';
-import { ScreenHeader } from './ScreenHeader';
+import { ConnectionLine } from './ConnectionLine';
 
-type Props = ConnectionProps & {
-  entry: WaitingEntry;
-  waits: boolean;
-  onBack: () => void;
-  onSettled: () => void;
-  onRefused: () => void;
-  onOpenChat: (() => void) | null;
-};
+const SETTLED: Record<string, string> = { Approve: 'Approved', Deny: 'Denied', 'Check again': 'Checking again', Resume: 'Resumed' };
 
-type ButtonProps = { label: string; filled: boolean; disabled: boolean; onPress: () => void };
-
-function Button({ label, filled, disabled, onPress }: ButtonProps) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [styles.button, filled && styles.filled, (pressed || disabled) && styles.dim]}
-    >
-      <Text style={[type.strong, filled ? styles.filledText : styles.buttonText]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-export function WaitingEntryScreen({ entry, waits, onBack, onSettled, onRefused, onOpenChat, ...connection }: Props) {
-  const { client } = connection.snapshot;
-  const [busy, setBusy] = useState(false);
+function Entry({ entry, waits, onSettled, onRefused }: { entry: WaitingEntry; waits: boolean; onSettled: (said: string) => void; onRefused: () => void }) {
+  const styles = useStyles();
+  const go = useGo();
+  const { bottom } = useSafeAreaInsets();
+  const { client } = useLink();
+  const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [returning, setReturning] = useState<OfTask | null>(null);
   const [note, setNote] = useState('');
   const asked = useRef(false);
-  const gone = !waits && !busy;
+  const gone = !waits && busy === null;
 
-  async function run(ask: (client: GatewayClient) => Promise<GatewayError | null>) {
+  async function run(label: string, said: string, ask: (client: GatewayClient) => Promise<GatewayError | null>) {
     if (client === null || asked.current) {
       return;
     }
     asked.current = true;
-    setBusy(true);
+    setBusy(label);
     setProblem(null);
     const failed = await ask(client);
     asked.current = false;
-    setBusy(false);
+    setBusy(null);
     if (failed === null) {
-      onSettled();
+      onSettled(said);
       return;
     }
     setProblem(settleProblem(failed));
@@ -64,129 +59,129 @@ export function WaitingEntryScreen({ entry, waits, onBack, onSettled, onRefused,
   }
 
   function wayButton(way: Way, index: number) {
-    const filled = index === 0;
+    const look = index === 0 ? 'filled' : 'quiet';
+    const off = client === null || busy !== null;
     if (way.way === 'chat') {
-      return <Button key="chat" label="Open the chat" filled={filled} disabled={onOpenChat === null} onPress={() => onOpenChat?.()} />;
+      return <Button label="Open the chat" look={look} onPress={() => go.navigate('Chat', { project: entry.project, message: way.message ?? undefined })} />;
     }
     if (way.way === 'send_back') {
-      return <Button key="send_back" label="Send back" filled={filled} disabled={client === null || busy} onPress={() => setReturning(way.merge)} />;
+      return <Button label="Send back" look={look} disabled={off} onPress={() => setReturning(way.merge)} />;
     }
-    return (
-      <Button
-        key={way.label}
-        label={way.label}
-        filled={filled}
-        disabled={client === null || busy}
-        onPress={() => void run((live) => settle(live, way.request))}
-      />
-    );
+    const { label, request } = way;
+    return <Button label={label} look={look} busy={busy === label} disabled={off} onPress={() => void run(label, SETTLED[label] ?? label, (live) => settle(live, request))} />;
   }
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding">
-      <ScreenHeader title={entry.label} line={entry.projectName} backLabel="Back" onBack={onBack} />
-      {connection.snapshot.phase === 'connected' ? null : (
-        <View style={styles.banner}>
-          <ConnectionStatus {...connection} />
-        </View>
-      )}
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        <Text selectable style={styles.ink}>
+    <Typing>
+      <ScrollView style={styles.fill} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <Text kind="title" selectable>
           {entry.title}
         </Text>
         {entry.detail === null ? null : entry.kind === 'merge' ? (
-          <MessageText text={entry.detail} />
+          <Markdown text={entry.detail} />
         ) : (
-          <Text selectable style={styles.literal}>
+          <Text kind="code" tone="body" selectable style={styles.literal}>
             {entry.detail}
           </Text>
         )}
         {entry.why === null ? null : (
-          <Text selectable style={styles.muted}>
+          <Text tone="muted" selectable>
             {entry.why}
           </Text>
         )}
+        {entry.kind !== 'merge' || entry.task === null ? null : (
+          <Tap label="See the changes" onPress={() => go.navigate('Merge', { project: entry.project, task: entry.task ?? '' })} style={styles.link}>
+            <Text kind="row" style={styles.fill}>
+              See the changes
+            </Text>
+            <Icon of={ChevronRight} size={18} tone="dim" />
+          </Tap>
+        )}
+        {returning === null || gone ? null : (
+          <Field label="What should change?" tall value={note} onChangeText={setNote} editable={busy === null} autoFocus maxLength={MAX_NOTE_CHARS} />
+        )}
       </ScrollView>
-      <View style={styles.foot}>
-        {problem === null || gone ? null : <Text style={styles.error}>{problem}</Text>}
-        {gone ? (
-          <Text style={styles.muted}>{NOT_WAITING}</Text>
-        ) : (
-          <>
-            {entry.note === null ? null : <Text style={styles.muted}>{entry.note}</Text>}
-            {returning === null ? null : (
-              <TextInput
-                style={styles.input}
-                value={note}
-                onChangeText={setNote}
-                editable={!busy}
-                autoFocus
-                multiline
-                maxLength={MAX_NOTE_CHARS}
-                placeholder="What should change?"
-                placeholderTextColor={color.muted}
-                accessibilityLabel="What should change?"
-              />
-            )}
-            <View style={styles.buttons}>
-              {busy ? (
-                <View style={styles.button}>
-                  <ActivityIndicator color={color.accent} />
+      <View style={[styles.foot, { paddingBottom: bottom + space.md }]}>
+        {gone ? <Text tone="muted">{NOT_WAITING}</Text> : entry.note === null ? null : <Text kind="small" tone="muted">{entry.note}</Text>}
+        {problem === null || gone ? null : (
+          <Text kind="small" tone="error" accessibilityLiveRegion="polite">
+            {problem}
+          </Text>
+        )}
+        {gone ? null : (
+          <View style={styles.buttons}>
+            {returning === null ? (
+              entry.ways.map((way, index) => (
+                <View key={index} style={styles.fill}>
+                  {wayButton(way, index)}
                 </View>
-              ) : returning === null ? (
-                entry.ways.map(wayButton)
-              ) : (
-                <>
-                  <Button label="Send back" filled disabled={client === null} onPress={() => void run((live) => sendBack(live, returning, note.trim()))} />
-                  <Button label="Cancel" filled={false} disabled={false} onPress={() => setReturning(null)} />
-                </>
-              )}
-            </View>
-          </>
+              ))
+            ) : (
+              <>
+                <View style={styles.fill}>
+                  <Button label="Cancel" disabled={busy !== null} onPress={() => setReturning(null)} />
+                </View>
+                <View style={styles.fill}>
+                  <Button
+                    label="Send back"
+                    look="filled"
+                    busy={busy !== null}
+                    disabled={client === null || note.trim() === ''}
+                    onPress={() => void run('Send back', 'Sent back', (live) => sendBack(live, returning, note.trim()))}
+                  />
+                </View>
+              </>
+            )}
+          </View>
         )}
       </View>
-    </KeyboardAvoidingView>
+    </Typing>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.bg },
-  banner: { marginHorizontal: space.md, padding: space.md, borderRadius: radius, backgroundColor: color.field },
-  scroll: { flex: 1 },
-  body: { padding: space.md, gap: space.md },
-  ink: { ...type.body, color: color.ink },
-  muted: { ...type.body, color: color.muted },
-  error: { ...type.body, color: color.danger },
-  literal: {
-    fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
-    fontSize: 14,
-    lineHeight: 20,
-    padding: space.md,
-    borderRadius: radius,
-    backgroundColor: color.field,
-    color: color.ink,
-  },
-  foot: { gap: space.sm, padding: space.md, backgroundColor: color.surface },
-  buttons: { flexDirection: 'row', gap: space.sm },
-  button: {
-    flex: 1,
-    minHeight: touchTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius,
-    backgroundColor: color.field,
-  },
-  filled: { backgroundColor: color.accent },
-  buttonText: { color: color.ink },
-  filledText: { color: color.accentInk },
-  dim: { opacity: 0.5 },
-  input: {
-    ...type.body,
-    minHeight: touchTarget,
-    maxHeight: 140,
-    padding: space.md,
-    borderRadius: radius,
-    backgroundColor: color.field,
-    color: color.ink,
-  },
-});
+export function WaitingEntryScreen({ route, navigation }: ScreenProps<'WaitingEntry'>) {
+  const { value, problem, reload, refresh } = useWaiting();
+  const { refresh: refreshProjects } = useLink();
+  const { say } = useToast();
+  const seen = useRef<WaitingEntry | null>(null);
+  const live = value?.find((held) => held.id === route.params.id) ?? null;
+  seen.current = live ?? seen.current;
+  const entry = seen.current;
+  return (
+    <Screen>
+      <Header title={entry?.label ?? 'Waiting on you'} line={entry?.projectName} onBack={() => navigation.goBack()} />
+      <ConnectionLine />
+      {entry !== null ? (
+        <Entry
+          key={entry.id}
+          entry={entry}
+          waits={live !== null}
+          onSettled={(said) => {
+            say(said);
+            void refresh();
+            void refreshProjects();
+            navigation.goBack();
+          }}
+          onRefused={() => void refresh()}
+        />
+      ) : value !== null ? (
+        <Empty text={NOT_WAITING} />
+      ) : problem !== null ? (
+        <Problem text={problem} onRetry={reload} />
+      ) : (
+        <RowSkeleton />
+      )}
+    </Screen>
+  );
+}
+
+const useStyles = themed(({ color }) =>
+  StyleSheet.create({
+    fill: { flex: 1 },
+    body: { padding: space.lg, gap: space.lg },
+    literal: { padding: space.md, borderRadius: radius.md, backgroundColor: color.raised, overflow: 'hidden' },
+    link: { flexDirection: 'row', alignItems: 'center', minHeight: touchTarget + 4, paddingHorizontal: space.lg, borderRadius: radius.lg, backgroundColor: color.raised },
+    foot: { gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md },
+    buttons: { flexDirection: 'row', gap: space.sm },
+  }),
+);

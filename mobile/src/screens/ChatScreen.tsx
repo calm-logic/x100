@@ -1,239 +1,210 @@
-import { useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { openQuestions, type ChatRow, type Choice, type MessageRow } from '../chat/rows';
-import { MAX_MESSAGE_CHARS, sendMessage, sendProblem } from '../chat/send';
-import { useChat } from '../chat/useChat';
-import { moment } from '../format/clock';
-import type { Project } from '../gateway/protocol';
-import { color, radius, space, touchTarget, type } from '../theme/tokens';
-import { ConnectionStatus, type ConnectionProps } from './ConnectionStatus';
-import { MessageText } from './MessageText';
-import { ScreenHeader } from './ScreenHeader';
+import { ChartNoAxesColumn, Ellipsis, FileText, GitCommitHorizontal, ListChecks, Pause, Play, Plus, Users } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { keepDraft, useKeepLead, useKeptChat, type KeptChat } from '../chat/kept';
+import { Composer } from '../chat/Composer';
+import { conversationOf, sameTarget } from '../chat/lead';
+import { QuestionCard } from '../chat/QuestionCard';
+import { useLeadChat } from '../chat/useLeadChat';
+import type { ChatPick, ChatTarget, Conversation } from '../gateway/protocol';
+import { useLink, useProject } from '../link/LinkProvider';
+import { useGo, type ScreenProps } from '../navigation/routes';
+import { WaitingBar } from '../project/WaitingBar';
+import { useDo } from '../project/useDo';
+import type { Block } from '../thread/blocks';
+import { BlockList } from '../thread/BlockList';
+import { BlockView, type Opening } from '../thread/BlockView';
+import { LiveRow } from '../thread/LiveRow';
+import { Choice } from '../ui/Choice';
+import { ButtonPill, Header } from '../ui/Header';
+import { Empty, Problem } from '../ui/Notice';
+import { Screen } from '../ui/Screen';
+import { Sheet } from '../ui/Sheet';
+import { ChatSkeleton } from '../ui/Skeleton';
+import { Typing } from '../ui/Typing';
+import { ConnectionLine } from './ConnectionLine';
 
-type Props = ConnectionProps & { project: Project; onBack: () => void };
-type Answer = (row: MessageRow, choice: Choice) => void;
+type Props = { project: string; target: ChatTarget; onTarget: (target: ChatTarget) => void };
+type ChatProps = Props & { kept: KeptChat; message: string | undefined };
 
-const SPEAKER = { you: 'You', lead: 'Lead', x100: 'x100' } as const;
+const UNNAMED = 'Project';
+const FIRST_CONVERSATION = 'First conversation';
 
-function ChoiceButton({ choice, disabled, onPress }: { choice: Choice; disabled: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={choice.label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [styles.choice, (pressed || disabled) && styles.dim]}
-    >
-      <Text style={[type.strong, styles.ink]}>{choice.recommended ? `${choice.label} (recommended)` : choice.label}</Text>
-      <Text style={styles.muted}>{choice.description}</Text>
-    </Pressable>
-  );
+function titleOf({ target, title }: Conversation): string {
+  return title === '' && target === 'primary' ? FIRST_CONVERSATION : title;
 }
 
-function Message({ row, open, disabled, onAnswer }: { row: MessageRow; open: boolean; disabled: boolean; onAnswer: Answer }) {
-  if (row.from === 'you') {
-    return (
-      <View style={styles.mine}>
-        <Text selectable style={styles.mineText}>
-          {row.text}
-        </Text>
-        <Text style={styles.mineTime}>{moment(row.at, Date.now())}</Text>
-      </View>
-    );
-  }
+function ChatHead({ project, target, onTarget, conversations }: Props & { conversations: Conversation[] }) {
+  const go = useGo();
+  const listed = useProject(project);
+  const { run } = useDo();
+  const [sheet, setSheet] = useState<'conversations' | 'more' | null>(null);
+  const paused = listed?.paused === true;
+  const here = conversations.find((held) => sameTarget(held.target, target));
+  const named = target === 'new' ? 'New conversation' : conversations.length > 1 && here !== undefined ? titleOf(here) : undefined;
+  const close = () => setSheet(null);
+  const show = (open: () => void) => () => {
+    close();
+    open();
+  };
   return (
-    <View style={styles.entry}>
-      <Text style={styles.small}>{`${SPEAKER[row.from]} · ${moment(row.at, Date.now())}`}</Text>
-      <MessageText text={row.text} />
-      {open
-        ? row.question?.options.map((choice) => (
-            <ChoiceButton key={choice.label} choice={choice} disabled={disabled} onPress={() => onAnswer(row, choice)} />
-          ))
-        : null}
-    </View>
-  );
-}
-
-function Notice({ title, at, text }: { title: string; at: number; text: string }) {
-  return (
-    <View style={styles.notice}>
-      <Text style={[type.strong, styles.ink]}>{title}</Text>
-      <MessageText text={text} />
-      <Text style={styles.small}>{moment(at, Date.now())}</Text>
-    </View>
-  );
-}
-
-export function ChatScreen({ project, onBack, ...connection }: Props) {
-  const { client, current } = connection.snapshot;
-  const { chat, reload } = useChat(project.project, client);
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const busy = useRef(false);
-
-  const rows = chat.rows ?? [];
-  const questions = openQuestions(rows);
-  const openIds = new Set(questions.map((row) => row.id));
-  const answering = questions[0] ?? null;
-  const cannotSend = client === null || sending || chat.rows === null;
-  const empty = draft.trim() === '';
-
-  async function send(body: string, inReplyTo: string | null): Promise<boolean> {
-    if (client === null || busy.current) {
-      return false;
-    }
-    busy.current = true;
-    setSending(true);
-    setProblem(null);
-    const failed = await sendMessage(client, project.project, body, inReplyTo);
-    busy.current = false;
-    setSending(false);
-    setProblem(failed === null ? null : sendProblem(failed));
-    return failed === null;
-  }
-
-  async function sendDraft() {
-    if (await send(draft.trim(), answering?.message ?? null)) {
-      setDraft('');
-    }
-  }
-
-  function renderRow({ item }: { item: ChatRow }) {
-    if (item.kind === 'report') {
-      return <Notice title={item.completed ? 'Work finished' : 'Work failed'} at={item.at} text={item.summary} />;
-    }
-    if (item.kind === 'need') {
-      return <Notice title="Needs you" at={item.at} text="Open this project on the desktop to settle it." />;
-    }
-    return (
-      <Message
-        row={item}
-        open={openIds.has(item.id)}
-        disabled={cannotSend}
-        onAnswer={(row, choice) => void send(choice.label, row.message)}
-      />
-    );
-  }
-
-  return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding">
-      <ScreenHeader
-        title={project.name}
-        line={current ? (project.live ? 'Working' : 'Idle') : 'Not current'}
-        backLabel="Back"
-        onBack={onBack}
-      />
-      {connection.snapshot.phase === 'connected' ? null : (
-        <View style={styles.banner}>
-          <ConnectionStatus {...connection} />
-        </View>
-      )}
-      {chat.problem === null || client === null ? null : (
-        <View style={styles.banner}>
-          <Text style={styles.error}>The chat did not load.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Load again" onPress={reload} style={styles.reload}>
-            <Text style={[type.strong, styles.ink]}>Load again</Text>
-          </Pressable>
-        </View>
-      )}
-      {chat.rows === null ? (
-        <View style={styles.center}>{chat.problem === null ? <ActivityIndicator color={color.accent} /> : null}</View>
-      ) : rows.length === 0 ? (
-        <View style={styles.center}>
-          <Text style={styles.muted}>No messages yet.</Text>
-        </View>
-      ) : (
-        <FlatList
-          inverted
-          style={styles.list}
-          contentContainerStyle={styles.listBody}
-          data={[...rows].reverse()}
-          keyExtractor={(row) => row.id}
-          renderItem={renderRow}
-          keyboardShouldPersistTaps="handled"
+    <>
+      <Header
+        title={listed?.name ?? UNNAMED}
+        line={paused ? 'Paused' : named}
+        titleLabel="Conversations"
+        onBack={() => go.goBack()}
+        onTitle={() => setSheet('conversations')}
+      >
+        <ButtonPill
+          buttons={[
+            { label: 'Tasks', icon: ListChecks, onPress: () => go.navigate('Tasks', { project }) },
+            { label: 'Agents', icon: Users, onPress: () => go.navigate('Agents', { project }) },
+            { label: 'More', icon: Ellipsis, onPress: () => setSheet('more') },
+          ]}
         />
-      )}
-      <View style={styles.composer}>
-        {problem === null ? null : <Text style={styles.error}>{problem}</Text>}
-        {answering === null ? null : (
-          <Text style={styles.small} numberOfLines={1}>{`Answering: ${answering.question.header}`}</Text>
-        )}
-        <View style={styles.composerRow}>
-          <TextInput
-            style={styles.input}
-            value={draft}
-            onChangeText={setDraft}
-            editable={!sending}
-            multiline
-            maxLength={MAX_MESSAGE_CHARS}
-            placeholder={answering === null ? 'Message the lead' : 'Your answer'}
-            placeholderTextColor={color.muted}
-            accessibilityLabel="Message"
+      </Header>
+      <Sheet open={sheet === 'conversations'} title="Conversations" onClose={close}>
+        {conversations.map((held) => (
+          <Choice
+            key={JSON.stringify(held.target)}
+            title={titleOf(held)}
+            selected={sameTarget(held.target, target)}
+            onPress={show(() => onTarget(held.target))}
           />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            accessibilityState={{ disabled: cannotSend || empty }}
-            disabled={cannotSend || empty}
-            onPress={() => void sendDraft()}
-            style={({ pressed }) => [styles.send, (pressed || cannotSend || empty) && styles.dim]}
-          >
-            {sending ? <ActivityIndicator color={color.accentInk} /> : <Text style={[type.strong, styles.sendText]}>Send</Text>}
-          </Pressable>
-        </View>
-      </View>
-    </KeyboardAvoidingView>
+        ))}
+        <Choice title="New conversation" icon={Plus} onPress={show(() => onTarget('new'))} />
+      </Sheet>
+      <Sheet open={sheet === 'more'} title={listed?.name ?? UNNAMED} onClose={close}>
+        <Choice title="Changes" icon={GitCommitHorizontal} onPress={show(() => go.navigate('Changes', { project }))} />
+        <Choice title="Specs" icon={FileText} onPress={show(() => go.navigate('Specs', { project }))} />
+        <Choice title="Usage" icon={ChartNoAxesColumn} onPress={show(() => go.navigate('Usage', { project }))} />
+        {paused ? (
+          <Choice title="Resume" icon={Play} onPress={show(() => void run('projects.resume', { project }, 'Resumed'))} />
+        ) : (
+          <Choice title="Pause" icon={Pause} onPress={show(() => void run('projects.pause', { project }, 'Paused'))} />
+        )}
+      </Sheet>
+    </>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.bg },
-  ink: { color: color.ink },
-  muted: { ...type.body, color: color.muted },
-  small: { ...type.small, color: color.muted },
-  error: { ...type.body, color: color.danger },
-  banner: { marginHorizontal: space.md, padding: space.md, borderRadius: radius, backgroundColor: color.field },
-  reload: { alignSelf: 'flex-start', minHeight: touchTarget, justifyContent: 'center' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  list: { flex: 1 },
-  listBody: { padding: space.md, gap: space.lg },
-  entry: { gap: space.xs },
-  mine: {
-    alignSelf: 'flex-end',
-    maxWidth: '85%',
-    gap: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius,
-    backgroundColor: color.accent,
-  },
-  mineText: { ...type.body, color: color.accentInk },
-  mineTime: { ...type.small, color: color.accentInk, opacity: 0.7, alignSelf: 'flex-end' },
-  notice: { gap: space.xs, padding: space.md, borderRadius: radius, backgroundColor: color.field },
-  choice: { minHeight: touchTarget, marginTop: space.xs, padding: space.md, borderRadius: radius, backgroundColor: color.surface },
-  dim: { opacity: 0.5 },
-  composer: { gap: space.xs, paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: color.surface },
-  composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
-  input: {
-    ...type.body,
-    flex: 1,
-    minHeight: touchTarget,
-    maxHeight: 140,
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-    borderRadius: radius,
-    backgroundColor: color.field,
-    color: color.ink,
-  },
-  send: {
-    minWidth: 72,
-    height: touchTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius,
-    backgroundColor: color.accent,
-  },
-  sendText: { color: color.accentInk },
-});
+function Chat({ project, target, onTarget, kept, message }: ChatProps) {
+  const go = useGo();
+  const { client } = useLink();
+  const chat = useLeadChat(project, target, kept.items, onTarget);
+  const [draft, setDraft] = useState(kept.draft);
+  const [chosen, setChosen] = useState<ChatPick | null>(null);
+  const typed = useRef(kept.draft);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  useKeepLead(project, chat.said.items, chat.said.current);
+
+  const { tasks, overview } = chat;
+  useEffect(() => {
+    if (message !== undefined && overview !== null) {
+      onTarget(conversationOf(overview, message));
+    }
+  }, [message, overview, onTarget]);
+  const opening = useMemo<Opening>(
+    () => ({
+      onTask: (number) => {
+        const task = tasks?.find((row) => row.number === number);
+        if (task !== undefined) {
+          go.navigate('Task', { project, task: task.task });
+        }
+      },
+      onThread: (thread, title) => go.navigate('Thread', { project, thread, title }),
+      onCall: (call, title) => {
+        if (overview?.run != null) {
+          go.navigate('Thread', { project, thread: { agent: overview.lead, run: overview.run, call }, title });
+        }
+      },
+      onAction: (action) => go.navigate('WaitingEntry', { id: `${project}/held/${action}` }),
+    }),
+    [go, project, tasks, overview?.lead, overview?.run],
+  );
+
+  const open = new Set(chat.questions.map((question) => question.id));
+  const answering = chat.questions.find((question) => !dismissed.includes(question.id)) ?? null;
+
+  function change(next: string) {
+    typed.current = next;
+    setDraft(next);
+    keepDraft(project, next);
+  }
+
+  async function submit(body: string, inReplyTo: string | null, fromDraft: boolean) {
+    if (fromDraft) {
+      change('');
+    }
+    const sent = await chat.send(body, inReplyTo, chosen);
+    if (sent) {
+      setChosen(null);
+      return;
+    }
+    if (fromDraft) {
+      change([body, typed.current].filter((text) => text !== '').join('\n'));
+    }
+  }
+
+  const render = (block: Block) => (
+    <BlockView block={block} opening={opening}>
+      {block.kind === 'message' && block.question !== null && open.has(block.id) ? (
+        <QuestionCard question={block.question} disabled={client === null} onChoose={(answer) => void submit(answer, block.message, false)} />
+      ) : null}
+    </BlockView>
+  );
+
+  return (
+    <Screen>
+      <ChatHead project={project} target={target} onTarget={onTarget} conversations={overview?.conversations ?? []} />
+      <ConnectionLine />
+      <Typing>
+        {chat.failed ? (
+          <Problem text="The chat did not load." onRetry={chat.reload} />
+        ) : chat.ready ? (
+          <BlockList
+            key={JSON.stringify(target)}
+            blocks={chat.blocks}
+            earlier={chat.earlier}
+            onEarlier={chat.loadEarlier}
+            render={render}
+            empty={<Empty text={target === 'new' ? 'Start a new conversation.' : 'No messages yet.'} />}
+            live={
+              chat.working ? (
+                <LiveRow doing={chat.doing} since={chat.since} stopping={chat.stopping} onStop={client === null ? undefined : () => void chat.stop()} />
+              ) : null
+            }
+          />
+        ) : (
+          <ChatSkeleton />
+        )}
+        <WaitingBar project={project} />
+        <Composer
+          draft={draft}
+          placeholder={answering === null ? 'Message the lead' : 'Your answer'}
+          canSend={client !== null}
+          problem={chat.problem}
+          answering={answering === null ? null : { header: answering.question.header, onDrop: () => setDismissed((all) => [...all, answering.id]) }}
+          models={overview === null || overview.models.length === 0 ? null : { overview, pick: chosen ?? overview.pick ?? {}, onPick: setChosen }}
+          onDraft={change}
+          onSend={() => void submit(draft.trim(), answering?.message ?? null, true)}
+        />
+      </Typing>
+    </Screen>
+  );
+}
+
+export function ChatScreen({ route, navigation }: ScreenProps<'Chat'>) {
+  const { project, target = 'primary', message } = route.params;
+  const kept = useKeptChat(project);
+  const onTarget = useCallback((next: ChatTarget) => navigation.setParams({ target: next, message: undefined }), [navigation]);
+  if (kept === null) {
+    return (
+      <Screen>
+        <ChatHead project={project} target={target} onTarget={onTarget} conversations={[]} />
+        <ChatSkeleton />
+      </Screen>
+    );
+  }
+  return <Chat key={project} project={project} target={target} onTarget={onTarget} kept={kept} message={message} />;
+}

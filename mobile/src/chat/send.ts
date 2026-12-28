@@ -1,20 +1,21 @@
 import type { GatewayClient } from '../gateway/client';
 import { toGatewayError, type GatewayError } from '../gateway/errors';
 import { callMethod } from '../gateway/methods';
+import type { ChatPick, ChatTarget } from '../gateway/protocol';
 
 export const MAX_MESSAGE_CHARS = 16_000;
 
-export async function sendMessage(
-  client: GatewayClient,
-  project: string,
-  body: string,
-  inReplyTo: string | null,
-): Promise<GatewayError | null> {
+export type Outgoing = { body: string; inReplyTo: string | null; target: ChatTarget; pick: ChatPick | null };
+export type Sent = { message: string; failed: null } | { message: null; failed: GatewayError };
+
+export async function sendMessage(client: GatewayClient, project: string, { body, inReplyTo, target, pick }: Outgoing): Promise<Sent> {
+  const where = inReplyTo === null ? { target } : {};
+  const how = pick === null ? {} : { pick };
   try {
-    await callMethod(client, 'chat.send', { project, body, attachments: [], in_reply_to: inReplyTo });
-    return null;
+    const { message } = await callMethod(client, 'chat.send', { project, body, attachments: [], in_reply_to: inReplyTo, ...where, ...how });
+    return { message, failed: null };
   } catch (error) {
-    return toGatewayError(error, 'protocol');
+    return { message: null, failed: toGatewayError(error, 'protocol') };
   }
 }
 

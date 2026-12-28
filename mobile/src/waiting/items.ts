@@ -6,12 +6,13 @@ export type SettleRequest = RequestOf<'actions.decide'> | RequestOf<'merges.chec
 export type Way =
   | { way: 'ask'; label: string; request: SettleRequest }
   | { way: 'send_back'; merge: OfTask }
-  | { way: 'chat' };
+  | { way: 'chat'; message: string | null };
 
 export type WaitingEntry = {
   id: string;
   kind: string;
   project: string;
+  task: string | null;
   projectName: string;
   since: number;
   label: string;
@@ -25,7 +26,6 @@ export type WaitingEntry = {
 const ON_THE_DESKTOP = 'Settle this on the desktop.';
 const SHARES_A_PATH = 'This shares a folder with the agents. Approve it on the desktop.';
 const NOT_SHOWN_WHOLE = 'This is too long to show here. Approve it on the desktop.';
-const DIFF_ON_THE_DESKTOP = 'The changed lines are on the desktop.';
 
 type Settling = { ways: Way[]; note: string | null };
 
@@ -68,7 +68,7 @@ function settling(item: WaitingItem, kind: string, fields: Record<string, unknow
     return { ways: [approve, deny], note: null };
   }
   if (kind === 'merge') {
-    return { ways: [approve, sendBack], note: DIFF_ON_THE_DESKTOP };
+    return { ways: [approve, sendBack], note: null };
   }
   if (kind === 'check') {
     const again: Way = { way: 'ask', label: 'Check again', request: { method: 'merges.check_again', params: { project, task } } };
@@ -78,7 +78,7 @@ function settling(item: WaitingItem, kind: string, fields: Record<string, unknow
     return { ways: [{ way: 'ask', label: 'Resume', request: { method: 'projects.resume', params: { project } } }], note: null };
   }
   if (kind === 'question' || isUnanswered(kind, fields)) {
-    return { ways: [{ way: 'chat' }], note: null };
+    return { ways: [{ way: 'chat', message: text(fields.message) || null }], note: null };
   }
   return { ways: [], note: ON_THE_DESKTOP };
 }
@@ -90,6 +90,7 @@ export function readWaiting(item: WaitingItem): WaitingEntry {
     id: `${item.project}/${kind}/${of || JSON.stringify(fields.target ?? null)}`,
     kind,
     project: item.project,
+    task: text(fields.task) || null,
     projectName: item.name ?? 'Unnamed project',
     since: item.waiting.since,
     label: item.label,

@@ -7,7 +7,7 @@ export const CLIENT_NAME = 'x100-mobile';
 export const STAND_IN_BUILD = 'standin-gateway';
 export const BACKOFF_BASE_MS = 1_000;
 export const BACKOFF_MAX_MS = 30_000;
-export const REFRESH_MS = 30_000;
+export const REFRESH_MS = 10_000;
 export const CLOSE_REFRESH_MS = 3_000;
 
 export type LinkPhase = 'connecting' | 'connected' | 'retrying' | 'auth_failed' | 'failed';
@@ -34,6 +34,8 @@ export type LinkDeps = {
   later: (run: () => void, ms: number) => () => void;
 };
 
+export type KnownProjects = { projects: Project[]; listedAt: number };
+
 export const INITIAL_SNAPSHOT: LinkSnapshot = {
   phase: 'connecting',
   attempt: 1,
@@ -56,18 +58,22 @@ function isRefusal(error: unknown): boolean {
 }
 
 export class LinkSession {
-  private snapshot: LinkSnapshot = INITIAL_SNAPSHOT;
+  private snapshot: LinkSnapshot;
   private failures = 0;
   private generation = 0;
   private client: GatewayClient | null = null;
   private refreshMs = REFRESH_MS;
+  private longCalls = 0;
   private cancelTimer: (() => void) | null = null;
   private readonly listeners = new Set<(snapshot: LinkSnapshot) => void>();
 
   constructor(
     private readonly endpoint: Endpoint,
     private readonly deps: LinkDeps,
-  ) {}
+    lastKnown: KnownProjects | null = null,
+  ) {
+    this.snapshot = { ...INITIAL_SNAPSHOT, ...lastKnown };
+  }
 
   get state(): LinkSnapshot {
     return this.snapshot;
@@ -92,10 +98,32 @@ export class LinkSession {
 
   watchClosely(on: boolean): void {
     this.refreshMs = on ? CLOSE_REFRESH_MS : REFRESH_MS;
+    void this.refreshNow();
+  }
+
+  async refreshNow(): Promise<void> {
+    if (this.snapshot.phase === 'connected' && this.longCalls === 0) {
+      this.clearTimer();
+      await this.refresh(this.generation);
+    }
+  }
+
+  async during<T>(longCall: Promise<T>): Promise<T> {
+    this.longCalls++;
     if (this.snapshot.phase === 'connected') {
       this.clearTimer();
-      void this.refresh(this.generation);
     }
+    try {
+      return await longCall;
+    } finally {
+      this.longCalls--;
+      void this.refreshNow();
+    }
+  }
+
+  wake(): void {
+    this.retryNow();
+    void this.refreshNow();
   }
 
   stop(): void {
@@ -189,7 +217,9 @@ export class LinkSession {
 
   private scheduleRefresh(generation: number): void {
     this.clearTimer();
-    this.cancelTimer = this.deps.later(() => void this.refresh(generation), this.refreshMs);
+    if (this.longCalls === 0) {
+      this.cancelTimer = this.deps.later(() => void this.refresh(generation), this.refreshMs);
+    }
   }
 
   private async refresh(generation: number): Promise<void> {
