@@ -840,6 +840,11 @@ pub fn icon_with_tip(vcx: &mut VisualTestContext, selector: &'static str, tip: &
 }
 
 pub fn click(vcx: &mut VisualTestContext, selector: &'static str) {
+    if vcx.debug_bounds(selector).is_none() {
+        pump_until(vcx, &format!("{selector} is drawn"), |vcx| {
+            vcx.debug_bounds(selector).is_some()
+        });
+    }
     let drawn = |vcx: &mut VisualTestContext| {
         vcx.debug_bounds(selector)
             .unwrap_or_else(|| panic!("nothing drawn as {selector}"))
