@@ -322,6 +322,7 @@ impl Actor_ {
     }
 
     pub(super) async fn entered(&mut self, entry: Entry, spent: Option<Spent>) {
+        let at = self.ctx.clock.now();
         let streaming = entry.streaming;
         let own = entry.parent.is_none();
         let after = (own && follows(&entry.body, streaming)).then(|| entry.body.clone());
@@ -361,6 +362,7 @@ impl Actor_ {
                     id: call,
                     name,
                     input,
+                    since: at,
                 });
             }
             ItemBody::ToolResult {
@@ -368,7 +370,7 @@ impl Actor_ {
                 output,
                 is_error,
             } => {
-                self.open.retain(|o| o.id != call);
+                self.answered(&call).await;
                 if !is_error {
                     self.confirm_steers(&output).await;
                 }
@@ -379,11 +381,38 @@ impl Actor_ {
                         id: call,
                         name: "command".into(),
                         input: serde_json::json!({ "command": command }),
+                        since: at,
                     });
                 }
             }
-            ItemBody::Command { call, .. } => self.open.retain(|o| o.id != call),
+            ItemBody::Command { call, .. } => self.answered(&call).await,
             _ => {}
+        }
+    }
+
+    async fn answered(&mut self, call: &str) {
+        let now = self.ctx.clock.now();
+        let since = self.open.iter().find(|o| o.id == call).map(|o| o.since);
+        self.open.retain(|o| o.id != call);
+        let Some(since) = since.filter(|s| now.since(*s) > x100_router::DEFAULT_WARM) else {
+            return;
+        };
+        if self.long_cache {
+            return;
+        }
+        let (ctx, lease) = (Arc::clone(&self.ctx), self.lease);
+        let told = blocking(move || {
+            ctx.commit(|s, _| {
+                let event = LeaseEvent::LongPause;
+                let paused = s
+                    .counts_long_pause(since)
+                    .then_some((Actor::Daemon, ProjectEvent::Lease { lease, event }));
+                (paused.into_iter().collect(), ())
+            })
+        })
+        .await;
+        if let Err(e) = told {
+            eprintln!("x100: a long pause of {lease} is not in the log: {e}");
         }
     }
 

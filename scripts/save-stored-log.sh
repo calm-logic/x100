@@ -42,6 +42,7 @@ background     background    a_restart_tells_an_agent_whose_turn_left_background
 agents_review  agents_review finished_work_is_reviewed_once_and_reads_the_same_after_a_restart
 review_after   agents_review finished_work_is_reviewed_once_and_reads_the_same_after_a_restart
 lead_lands     agents_review what_the_lead_landed_itself_reads_the_same_after_a_restart
+long_pause     handoff_restart a_project_with_long_pauses_keeps_the_long_cache_after_a_restart
 accounts       accounts      accounts_of_every_kind_read_the_same_after_a_restart
 gateway        gateway       revoking_a_phone_ends_its_session_and_its_sign_in
 "

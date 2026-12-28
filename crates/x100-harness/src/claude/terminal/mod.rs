@@ -368,6 +368,7 @@ impl Harness for ClaudeTerminal {
             make_home(&home, &login.inside, &spec.dir, spec.code_mode)
                 .map_err(StartError::Prepare)?;
             let mut env = self.environment(&home, spec.code_mode);
+            env.push(super::cache_ttl(spec.long_cache));
             env.extend(spec.env.iter().cloned());
             let reported = self.version(&spec, &env).await?;
             let reported = reported

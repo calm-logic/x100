@@ -128,6 +128,7 @@ struct Open {
     id: String,
     name: String,
     input: serde_json::Value,
+    since: Timestamp,
 }
 
 fn x100_tool(name: &str) -> Option<Tool> {
@@ -201,6 +202,7 @@ struct Actor_ {
     screen: redact::Screen,
     open: Vec<Open>,
     handing_off: Option<(PlannedReason, Timestamp)>,
+    long_cache: bool,
     observed_cache_ttl: Option<Duration>,
     interrupting: bool,
     too_long: Option<TooLong>,

@@ -711,6 +711,32 @@ async fn claude_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one()
     );
 }
 
+#[tokio::test]
+async fn claude_in_a_terminal_keeps_its_prompt_cache_as_long_as_x100_asks() {
+    let Some(s) = setup().await else { return };
+    for (n, long, ttl) in [(41, false, "5m"), (42, true, "1h")] {
+        let seen = s.work.join(format!("cache-{ttl}.txt"));
+        s.provider.reply(Reply::Tool {
+            name: "Bash".into(),
+            input: json!({
+                "command": format!(
+                    "printf %s \"$CLAUDE_CODE_PROMPT_CACHE_TTL\" > {}",
+                    seen.display()
+                ),
+                "description": "read the lifetime",
+            }),
+        });
+        s.provider.reply(Reply::Text("Read.".into()));
+        let mut spec = s.spec(n);
+        spec.long_cache = long;
+        let mut w = s.start(spec).await;
+        w.handle.turn("Read the lifetime.").await.unwrap();
+        w.until_end().await;
+        w.handle.stop().await;
+        assert_eq!(std::fs::read_to_string(&seen).unwrap(), ttl);
+    }
+}
+
 async fn two_subagents(s: &Setup) {
     use x100_harness::testing::Block;
     let agent = |p: &str| Block::Tool {

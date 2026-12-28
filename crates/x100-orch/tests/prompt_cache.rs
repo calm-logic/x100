@@ -3,11 +3,13 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use x100_core::event::DaemonEvent;
+use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
-use x100_core::run::{EndReason, LeaseStart, LeaseState, RetireReason};
+use x100_core::run::{EndReason, Lease, LeaseEvent, LeaseStart, LeaseState, RetireReason};
+use x100_core::thread::ItemBody;
+use x100_core::time::Clock;
 
 fn agent(s: &ProjectState, role: &str) -> AgentId {
     s.agents()
@@ -728,4 +730,84 @@ price = {price}
         ]
     );
     w.finish().await;
+}
+
+fn paused_script(at: &std::path::Path) -> String {
+    let step = |n: u32| {
+        let (begun, go) = (at.join(format!("begun-{n}")), at.join(format!("go-{n}")));
+        format!(
+            "{{ run = \"touch '{}'; until [ -e '{}' ]; do sleep 0.02; done\" }},",
+            begun.display(),
+            go.display()
+        )
+    };
+    let builds = "{ usage = { input = 800, output = 100, cache_read = 200 } },";
+    resume_script(false).replacen(builds, &format!("{} {}", step(1), step(2)), 1)
+}
+
+fn called(w: &World, who: AgentId, words: &str) -> bool {
+    let thread = w.store.threads.read_agent(who, None, 1_000).unwrap();
+    thread.into_iter().any(|(_, e)| {
+        matches!(e.body, ItemBody::ToolCall { input, .. } if input.to_string().contains(words))
+    })
+}
+
+async fn pauses_of(minutes: [u64; 2]) -> (Vec<Lease>, ProjectState) {
+    let gates = tempfile::tempdir().unwrap();
+    let w = World::new(Setup::new(&paused_script(gates.path()))).await;
+    let task = w.send("Start: first").await;
+    for (n, minutes) in (1..).zip(minutes) {
+        let command = format!("begun-{n}");
+        w.until("Dev is at work", |s| s.agents().any(|a| a.name == "Dev"))
+            .await;
+        let dev = agent(&w.state(), "Dev");
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while !called(&w, dev, &command) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the command is in the thread");
+        let s = w.state();
+        assert!(s.long_cache(agent(&s, "Lead")));
+        assert!(!s.long_cache(agent(&s, "Dev")), "at most one pause so far");
+        w.clock_to(w.clock.now() + Duration::from_secs(60 * minutes))
+            .await;
+        std::fs::write(gates.path().join(format!("go-{n}")), "").unwrap();
+    }
+    w.until("the task is done", |s| both_reports_in(s, task, "first"))
+        .await;
+    w.settle().await;
+    let paused = w
+        .log()
+        .into_iter()
+        .filter_map(|e| match e.event {
+            ProjectEvent::Lease {
+                lease,
+                event: LeaseEvent::LongPause,
+            } => Some(lease),
+            _ => None,
+        })
+        .collect();
+    let s = w.state();
+    w.assert_log_folds();
+    w.finish().await;
+    (paused, s)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_second_long_pause_gives_every_later_connection_the_long_cache() {
+    let (paused, s) = pauses_of([6, 6]).await;
+    let dev = agent(&s, "Dev");
+    let lease = leases(&s, dev)[0].lease;
+    assert_eq!(paused, [lease, lease]);
+    assert!(s.long_cache(dev));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_long_pause_and_the_leads_waits_leave_the_short_cache() {
+    let (paused, s) = pauses_of([4, 6]).await;
+    let dev = agent(&s, "Dev");
+    assert_eq!(paused, [leases(&s, dev)[0].lease]);
+    assert!(!s.long_cache(dev));
 }

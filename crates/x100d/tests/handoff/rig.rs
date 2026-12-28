@@ -236,6 +236,16 @@ impl Rig {
         .await
     }
 
+    #[allow(dead_code)]
+    pub async fn calls(&self, agent: AgentId, words: &str) -> Lease {
+        self.recorded(
+            agent,
+            &format!("{agent} calls {words}"),
+            |e| matches!(&e.body, Item::ToolCall { input, .. } if input.to_string().contains(words)),
+        )
+        .await
+    }
+
     pub async fn wrote(&self, agent: AgentId, item: &Item) -> Lease {
         self.recorded(agent, &format!("{agent} writes {item:?}"), |e| {
             e.body == *item
