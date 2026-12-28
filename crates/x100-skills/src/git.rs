@@ -35,6 +35,11 @@ fn command(dir: &Path, args: &[&OsStr], env: &[(&str, &OsStr)]) -> Command {
     c
 }
 
+fn started(command: &mut Command) -> std::io::Result<std::process::Child> {
+    let _starting = x100_core::starting::brief();
+    command.spawn()
+}
+
 pub(crate) fn raw(
     dir: &Path,
     args: &[&str],
@@ -44,12 +49,17 @@ pub(crate) fn raw(
     let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
     let mut c = command(dir, &args, env);
     let Some(input) = stdin else {
-        return c.output().map_err(io(dir));
+        c.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        return started(&mut c)
+            .and_then(std::process::Child::wait_with_output)
+            .map_err(io(dir));
     };
     c.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = c.spawn().map_err(io(dir))?;
+    let mut child = started(&mut c).map_err(io(dir))?;
     let mut pipe = child.stdin.take().expect("stdin was piped");
     let input = input.to_vec();
     let writer = std::thread::spawn(move || {

@@ -158,9 +158,11 @@ pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
         .stderr(Stdio::null())
         .process_group(0)
         .kill_on_drop(true);
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("the command could not start: {e}"))?;
+    let mut child = {
+        let _starting = x100_core::starting::lasting();
+        cmd.spawn()
+            .map_err(|e| format!("the command could not start: {e}"))?
+    };
     let mut group = Group {
         pid: child.id(),
         registry: c.registry,

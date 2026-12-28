@@ -5,10 +5,18 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **On a Mac, landings and git no longer freeze until some other program ends (2026-12-28).** A program that x100
+  started at the same moment as a `git` command could keep that command's output open, and x100 waited for it, with
+  the project's worktrees locked. In a test with programs starting all the time, 2 to 4 of 6,700 `git` commands
+  waited; now none does. Checked by `x100-store/tests/git_beside_lasting_programs.rs` on macOS.
 - **A small fix after delivery no longer starts a second review of everything (2026-12-27, issue 202).** In a benchmark
   build the lead fixed one line after its report, while the review ran. `land` refused it, as the lead held no task,
   so it raised one, and that got a full review of its own: 18 faults, at least six of them found by the first review
   too. The fix now goes with the review that is under way. Checked by `x100-orch/tests/lead_lands.rs`.
+- **A large video plays to its end in the desktop app on a Mac (2026-12-28).** macOS gives each connection the
+  listener's non-blocking mode, so the app's own video server stopped when the player's buffer was full: 0.5 MB of a
+  16 MB video arrived. A request that came a moment late was dropped too. Checked by the tests in
+  `x100-app/src/viewer/video.rs`.
 - **A recording tells its agent the id a report needs (2026-12-27, issue 202).** `report` names evidence by its
   `evi_` id, and `record_evidence` gave back only the file's id, so an agent in a benchmark build had its report
   refused. It gives back both now. Checked by `x100-orch/tests/evidence.rs`.
