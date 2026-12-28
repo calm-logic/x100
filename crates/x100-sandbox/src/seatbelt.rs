@@ -575,6 +575,7 @@ impl Seatbelt {
     }
 
     async fn watch(&self, marks: &Marks) -> Result<(Child, ChildStdin), Error> {
+        let starting = x100_core::starting::lasting();
         let mut watcher = Command::new(&self.helper)
             .arg("watch")
             .arg(marks.dir())
@@ -587,6 +588,7 @@ impl Seatbelt {
             .process_group(0)
             .spawn()
             .map_err(io("starting the sandbox's watcher"))?;
+        drop(starting);
         let (Some(held), Some(says)) = (watcher.stdin.take(), watcher.stdout.take()) else {
             return Err(Error::Spec("the sandbox's watcher has no pipes".into()));
         };

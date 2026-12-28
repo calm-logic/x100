@@ -1669,6 +1669,11 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
     name what is left. A review that finds nothing puts one line of x100's in the chat and wakes nobody; one that
     the builder ended says nothing, since no agent gave a verdict. The copy of the
     delivered report that the review reads never shows in the chat (`ProjectState::is_held_back`).
+  - A fix the lead lands while the review runs goes under the review's task (`tools::land::parent_of_landing`), so it
+    is part of the same delivery and opens no second review. When the builder has written to the lead since the
+    delivery, the fix may be new work: the lead then names the review or the delivered task as `parent`, or raises a
+    task of its own, which gets its own review. The running review is not told of the fix. If it finds nothing,
+    x100's line in the chat names the fix.
   - The reflection after accepted work starts once the review's task is done, not at the delivery, and is about the
     delivered task.
   - The review opens only once the delivered work is on main, in the commit that records its landing (`tools::merged`).
@@ -3635,6 +3640,14 @@ made, it looks for its agent programs again and work starts, in sandboxes, witho
 of the disk. So `x100d`'s first step at start is to mark every file it was started with, other than its standard input,
 output and error, to close in the programs it starts (`inherited.rs`). It closes none of them itself. If it cannot,
 it does not start. `x100d --test inherited_files` starts a daemon with files open and has an agent try them.
+
+**As built (2026-12-28).** macOS makes a pipe first and marks it to close in other programs a moment later. A program
+that starts between the two keeps the pipe open for as long as it runs, and whoever reads it to its end waits that
+long: x100 waited for a `git` that had ended, holding the lock on the project's worktrees, until an unrelated agent
+stopped. So every start of a program that lasts takes `x100_core::starting::lasting()` while it starts, and `git` and
+`ps` take `starting::brief()`: brief ones start side by side, and none while a lasting one does. A new place that
+starts a program which outlives a moment takes `lasting()`. Linux makes and marks a pipe in one call and takes no lock.
+Other short commands (`ssh`, `gh`, version questions) do not take `brief()` yet.
 
 **As built (2026-11-28).** No sandbox shows the daemon's socket or its data directory, so nothing run inside can
 speak the daemon's protocol: the builder's own tools are kept from agents by the tool catalogue, and this is the

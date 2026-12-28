@@ -109,11 +109,17 @@ impl ProcessRegistry {
 }
 
 fn start_time(pid: u32) -> Option<String> {
-    let out = Command::new("ps")
-        .args(["-o", "lstart=", "-p", &pid.to_string()])
+    let mut ps = Command::new("ps");
+    ps.args(["-o", "lstart=", "-p", &pid.to_string()])
         .env("LC_ALL", "C")
-        .output()
-        .ok()?;
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let started = {
+        let _starting = x100_core::starting::brief();
+        ps.spawn()
+    };
+    let out = started.ok()?.wait_with_output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     (out.status.success() && !text.is_empty()).then_some(text)
 }

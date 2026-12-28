@@ -40,6 +40,7 @@ pub mod signal;
 pub mod size;
 pub mod skill;
 pub mod spec;
+pub mod starting;
 pub mod stuck;
 pub mod task;
 pub mod task_history;

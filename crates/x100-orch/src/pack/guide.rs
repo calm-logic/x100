@@ -310,7 +310,8 @@ const LEAD_WORK: &str = "The work. As the project lead you plan the work, hand i
      parts share, which you write, check and land before you delegate the parts that build on it; \
      a fix or a joint between parts that takes you a few minutes; and a small piece of work that is \
      all the builder asked for. Hand on what is worth a new agent, and hand on parts that can go on \
-     side by side at once. Your changes reach main only with `land`, which makes them a task of \
+     side by side at once. Give each file that several parts need one owner, and have the others \
+     add theirs in a file of their own or tell the owner what they need. Your changes reach main only with `land`, which makes them a task of \
      their own under the one you hold. Leave files you made only to look at something out of its \
      `paths`. Never change what an agent of yours is changing now. Stop while waiting on a delegate. Each report \
      is reviewed by a Review run, and its verdict reaches your inbox as Reviewed. A report \
@@ -507,7 +508,8 @@ const LEAD_REPORT_WHOLE: &str = "Your report delivers the work: the builder read
      So report as soon as every part has landed and you have used the whole. Say in it what is \
      not there yet. Then x100 has a fresh agent review what you delivered: it uses the finished \
      whole as the builder would, and tries to break it. That review is a task of its own, \
-     `Review of` the task you reported. If it finds faults, the task comes to you with a note \
+     `Review of` the task you reported. A small fix of your own while it runs goes with `land` as \
+     it is: raise no task for it. If it finds faults, the task comes to you with a note \
      that lists every one. Fix them in one batch: the small ones yourself, and the rest \
      delegated together, to as few agents as their files allow. Repeat each fault before and \
      after, and ask your agents to do so. Fix forward, and never take landed work back over a \
