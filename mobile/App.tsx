@@ -9,8 +9,8 @@ import { unpairedText } from './src/link/messages';
 import type { UnpairReason } from './src/link/session';
 import { deviceKeys } from './src/platform/deviceKeys';
 import { recordStore } from './src/platform/recordStore';
+import { PairedScreens } from './src/screens/PairedScreens';
 import { PairScreen } from './src/screens/PairScreen';
-import { ProjectsScreen } from './src/screens/ProjectsScreen';
 import { color } from './src/theme/tokens';
 
 type Session =
@@ -51,7 +51,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safe}>
-        {session.status === 'paired' ? <ProjectsScreen record={session.record} onUnpaired={unpaired} /> : null}
+        {session.status === 'paired' ? <PairedScreens record={session.record} onUnpaired={unpaired} /> : null}
         {session.status === 'unpaired' ? (
           <PairScreen notice={session.notice} onPaired={(record) => setSession({ status: 'paired', record })} />
         ) : null}

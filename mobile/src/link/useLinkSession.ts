@@ -57,5 +57,5 @@ export function useLinkSession(record: DeviceRecord, onUnpaired: (reason: Unpair
     };
   }, [session]);
   const now = useClock(snapshot.phase === 'retrying');
-  return { snapshot, now, retryNow: () => session.retryNow() };
+  return { snapshot, now, session };
 }

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { Endpoint, GatewayClient, Status } from '../../src/gateway/client';
 import { GatewayError } from '../../src/gateway/errors';
 import { REFUSED_CODE, type Project } from '../../src/gateway/protocol';
-import { BACKOFF_MAX_MS, LinkSession, REFRESH_MS, type LinkDeps, type LinkSnapshot } from '../../src/link/session';
+import { BACKOFF_MAX_MS, CLOSE_REFRESH_MS, LinkSession, REFRESH_MS, type LinkDeps, type LinkSnapshot } from '../../src/link/session';
 
 type Handler = (params: unknown) => unknown;
 
@@ -153,6 +153,24 @@ describe('link session: connecting and the list', () => {
     assert.equal(state.fixture, true);
     assert.deepEqual(state.projects, [PROJECT]);
     assert.deepEqual(client.log, ['signIn', 'hello', 'projects.list']);
+    session.stop();
+  });
+
+  it('hands out its client only while connected, and lists more often while a project is open', async () => {
+    const client = connected();
+    const { session, clock } = harness([client]);
+    assert.equal(session.state.client, null);
+    session.start();
+    await settle();
+    assert.equal(session.state.client, client);
+    session.watchClosely(true);
+    assert.deepEqual(clock.delays(), [CLOSE_REFRESH_MS]);
+    await clock.advance(CLOSE_REFRESH_MS);
+    assert.equal(client.log.filter((method) => method === 'projects.list').length, 2);
+    session.watchClosely(false);
+    assert.deepEqual(clock.delays(), [REFRESH_MS]);
+    client.emit({ state: 'closed', reason: 'gone' });
+    assert.equal(session.state.client, null);
     session.stop();
   });
 
