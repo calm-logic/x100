@@ -903,7 +903,7 @@ pub(super) fn piped(
     c.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = c.spawn().map_err(io(dir))?;
+    let mut child = super::started(&mut c).map_err(io(dir))?;
     let mut stdin = child.stdin.take().expect("piped");
     let input = input.to_vec();
     let writer = std::thread::spawn(move || stdin.write_all(&input));

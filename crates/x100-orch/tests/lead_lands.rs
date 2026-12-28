@@ -10,11 +10,13 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::TaskId;
 use x100_core::inbox::InboxItem;
+use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
 use x100_core::project::SettingChange;
 use x100_core::review::{AgentsReview, CheckCommand};
 use x100_core::run::RunPurpose;
 use x100_core::task::TaskState;
+use x100_core::time::Clock;
 
 const HEAD: &str = r#"
 [harness]
@@ -325,5 +327,208 @@ steps = [
     let s = w.state();
     assert_eq!(s.tasks().filter(|t| t.task.title == "The core").count(), 1);
     assert_eq!(read(&w.project_dir().join("core.txt")).unwrap(), "both\n");
+    w.finish().await;
+}
+
+fn late(before: &str, parent: &str, go: &std::path::Path) -> String {
+    let go = go.display();
+    HEAD.replace(
+        r#"  { call = { review ="#,
+        &format!(
+            r#"  {{ run = "until [ -e '{go}' ]; do sleep 0.05; done" }},
+  {{ call = {{ review ="#
+        ),
+    ) + &format!(
+        r#"
+[[turn]]
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Build it" }}
+steps = [
+  {{ write = "core.txt", content = "one\n" }},
+  {{ call = {{ land = {{ title = "The core", summary = "All of it.", paths = ["core.txt"] }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "It is built." }} }} }},
+  {before}
+  {{ write = "core.txt", content = "two\n" }},
+  {{ call = {{ land = {{ title = "A late fix", summary = "One was wrong.", paths = ["core.txt"] {parent} }} }} }},
+]
+
+[[turn]]
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Now make it blue." }}
+steps = [{{ text = "Heard." }}]
+"#
+    )
+}
+
+async fn a_late_fix(w: &World, whole: TaskId, go: &std::path::Path) {
+    let review = |s: &ProjectState| s.tasks().find(|t| t.reviews.is_some()).cloned();
+    w.until("the late fix is on main", |s| is_done(s, "A late fix"))
+        .await;
+    let s = w.state();
+    let after = review(&s).unwrap();
+    assert_eq!(after.reviews, Some(whole));
+    assert!(matches!(after.state, TaskState::InReview(..)));
+    let fix = s.task(titled(&s, "A late fix").unwrap()).unwrap();
+    assert_eq!(fix.task.parent, Some(after.task.id));
+    assert_eq!(read(&w.project_dir().join("core.txt")).unwrap(), "two\n");
+    std::fs::write(go, "").unwrap();
+    w.until("the review is done", |s| {
+        review(s).is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let reviews = s
+        .runs()
+        .filter(|r| r.run.purpose == RunPurpose::Review)
+        .count();
+    assert_eq!(reviews, 1, "one review of what was delivered");
+    assert_eq!(s.tasks().filter(|t| t.reviews.is_some()).count(), 1);
+}
+
+async fn late_world(script: &str) -> World {
+    let w = World::new(Setup::new(&format!("{script}{REST}"))).await;
+    set(&w, SettingChange::AgentsReview(AgentsReview::FinishedWork));
+    w
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fix_the_lead_lands_while_its_delivery_is_reviewed_opens_no_second_review() {
+    let signal = tempfile::tempdir().unwrap();
+    let go = signal.path().join("go");
+    let w = late_world(&late("", "", &go)).await;
+    let whole = w.send("Build it").await;
+    a_late_fix(&w, whole, &go).await;
+    assert_eq!(landings(&w), [None, None]);
+    let s = w.state();
+    let line = s
+        .messages()
+        .find(|m| m.message.route == Route::DaemonToBuilder)
+        .unwrap();
+    assert_eq!(
+        line.message.body,
+        "The review of T-001 is done. It found nothing to fix. After its report the lead also \
+         worked on: A late fix."
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn once_the_builder_has_written_a_landing_goes_with_the_review_only_by_name() {
+    let signal = tempfile::tempdir().unwrap();
+    let (go, wrote) = (signal.path().join("go"), signal.path().join("wrote"));
+    let before = format!(
+        r#"{{ run = "until [ -e '{}' ]; do sleep 0.05; done" }},
+  {{ write = "core.txt", content = "new\n" }},
+  {{ call = {{ land = {{ title = "Unnamed", summary = "It may be new.", paths = ["core.txt"] }} }} }},"#,
+        wrote.display()
+    );
+    let parent = r#", parent = "{{input:Current task}}""#;
+    let w = late_world(&late(&before, parent, &go)).await;
+    let whole = w.send("Build it").await;
+    w.until("the review runs", |s| {
+        s.tasks().any(|t| t.reviews.is_some())
+    })
+    .await;
+    w.clock_to(w.clock.now() + Duration::from_secs(1)).await;
+    w.say("Now make it blue.").await;
+    std::fs::write(&wrote, "").unwrap();
+    a_late_fix(&w, whole, &go).await;
+    let said = landings(&w);
+    assert_eq!((said.len(), &said[0], &said[2]), (3, &None, &None));
+    let refused = said[1].as_ref().unwrap();
+    assert!(
+        refused.contains("name that review as `parent`"),
+        "{refused}"
+    );
+    assert_eq!(titled(&w.state(), "Unnamed"), None);
+    w.finish().await;
+}
+
+async fn the_review_ends_before_the_late_fix_is_checked(check: &str, turns: &str) -> World {
+    let signal = tempfile::tempdir().unwrap();
+    let (go, checked) = (signal.path().join("go"), signal.path().join("checked"));
+    let before = format!(
+        r#"{{ run = "until [ -e '{}' ]; do sleep 0.05; done" }},"#,
+        checked.display()
+    );
+    let heard = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n" }
+repeat = true
+steps = [{ text = "Heard." }]
+"#;
+    let w = late_world(&(late(&before, "", &go) + turns + heard)).await;
+    w.send("Build it").await;
+    w.until("the review runs", |s| {
+        s.tasks().any(|t| t.reviews.is_some())
+    })
+    .await;
+    set(
+        &w,
+        SettingChange::Check(Some(CheckCommand {
+            command: check.into(),
+            dir: "".into(),
+            limit: Duration::from_secs(60),
+            network: false,
+        })),
+    );
+    std::fs::write(&checked, "").unwrap();
+    w.until("the late fix is on its way", |s| {
+        titled(s, "A late fix").is_some()
+    })
+    .await;
+    std::fs::write(&go, "").unwrap();
+    w.until("the review is done", |s| {
+        s.tasks()
+            .any(|t| t.reviews.is_some() && matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    assert!(
+        !is_done(&w.state(), "A late fix"),
+        "the review ended before the check did"
+    );
+    w.until("the late fix is on main", |s| is_done(s, "A late fix"))
+        .await;
+    w.settle().await;
+    let s = w.state();
+    assert_eq!(s.tasks().filter(|t| t.reviews.is_some()).count(), 1);
+    assert_eq!(
+        s.tasks().filter(|t| t.task.title == "A late fix").count(),
+        1
+    );
+    let said: Vec<_> = s
+        .messages()
+        .filter(|m| m.message.route == Route::DaemonToBuilder)
+        .map(|m| m.message.body.clone())
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].ends_with("the lead also worked on: A late fix."),
+        "{said:?}"
+    );
+    w
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_fix_still_in_its_check_lands_after_the_review_has_ended() {
+    let w = the_review_ends_before_the_late_fix_is_checked("sleep 5", "").await;
+    assert_eq!(landings(&w), [None, None]);
+    assert_eq!(read(&w.project_dir().join("core.txt")).unwrap(), "two\n");
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_fix_that_fails_its_check_after_the_review_has_ended_lands_again_as_the_same_task() {
+    let again = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "the project's check command" }
+steps = [
+  { write = "core.txt", content = "good\n" },
+  { call = { land = { title = "A late fix", summary = "Second try.", paths = ["core.txt"], task = "{{input:Task}}" } } },
+]
+"#;
+    let check = "grep -q good core.txt || { sleep 5; false; }";
+    let w = the_review_ends_before_the_late_fix_is_checked(check, again).await;
+    assert_eq!(landings(&w), [None, None, None]);
+    assert_eq!(read(&w.project_dir().join("core.txt")).unwrap(), "good\n");
     w.finish().await;
 }

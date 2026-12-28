@@ -50,7 +50,7 @@ pub(super) fn land(
             id
         }
         None => {
-            let parent = delegated_parent(at, parent)?;
+            let parent = parent_of_landing(at, parent)?;
             let id = new_id(at.ctx.clock, TaskId::new);
             let mut assignment = Assignment::new(
                 Party::Agent(me),
@@ -90,6 +90,46 @@ pub(super) fn land(
         }),
         ..Plan::default()
     })
+}
+
+fn parent_of_landing(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> {
+    let me = at.id();
+    let reviews: Vec<_> = at.state.reviews_under_way(me).collect();
+    if let Some(named) = parent
+        && let Some(review) = reviews
+            .iter()
+            .find(|r| r.task.id == named || r.reviews == Some(named))
+    {
+        return Ok(review.task.id);
+    }
+    let refused = match delegated_parent(at, parent) {
+        Ok(parent) => return Ok(parent),
+        Err(refused) => refused,
+    };
+    let reflects = |t: TaskId| at.state.reflection_of(t).is_some();
+    let holds_work = at
+        .me
+        .open_tasks
+        .iter()
+        .any(|t| !reflects(*t) && !at.state.is_a_landing_of(me, *t));
+    if parent.is_some() || holds_work || at.lease_task().is_some_and(reflects) {
+        return Err(refused);
+    }
+    match reviews.as_slice() {
+        [] => Err(refused),
+        [one] if !at.state.builder_wrote_since(one.opened) => Ok(one.task.id),
+        some => {
+            let named: Vec<String> = some
+                .iter()
+                .map(|r| format!("{} ({})", r.task.id, r.task.title))
+                .collect();
+            Err(format!(
+                "{refused} If this is a fix to work you delivered that is being reviewed, name \
+                 that review as `parent` and it goes with it: {}.",
+                named.join(", ")
+            ))
+        }
+    }
 }
 
 fn only(paths: &[String]) -> Result<Vec<String>, Refusal> {

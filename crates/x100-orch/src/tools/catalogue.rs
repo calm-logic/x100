@@ -367,7 +367,8 @@ impl Tool {
                  parts share, or a small fix. x100 commits `paths` (files or folders, `.` for \
                  everything you changed) with main's latest work, and what you committed there \
                  yourself goes with it. It opens a task for it under the \
-                 builder's task you hold (name it as `parent` when you hold more than one), and \
+                 builder's task you hold (name it as `parent` when you hold more than one), or \
+                 under the review of work you delivered while that runs, and \
                  reports that task with your `summary`. It lands on main as one commit, through \
                  the project's check, after a review if this project reviews every part. A \
                  conflict with main is refused with the files it is in: resolve them, then call \
@@ -530,7 +531,8 @@ impl Tool {
                  file in your working directory, such as index.html, served as it is. The \
                  browser reaches nothing but that address. Show the feature working: for a todo \
                  app, type a todo, add it, and open / again to show it was kept. Takes seconds; \
-                 returns the file's id and name, or which step failed and why."
+                 returns the `evidence` id that a report's `coverage` takes and the file's id and \
+                 name, or which step failed and why."
             }
             Tool::SearchLog => {
                 "Search the project's decisions in its log: what it was set up or renamed to. \

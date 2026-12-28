@@ -954,9 +954,11 @@ impl Sandboxes {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .process_group(0);
-            let mut child = cmd
-                .spawn()
-                .map_err(|e| format!("the preview could not start: {e}"))?;
+            let mut child = {
+                let _starting = x100_core::starting::lasting();
+                cmd.spawn()
+                    .map_err(|e| format!("the preview could not start: {e}"))?
+            };
             let pid = child.id();
             let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
             let (exit_tx, exit_rx) = tokio::sync::oneshot::channel::<Option<i32>>();

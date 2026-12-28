@@ -257,6 +257,7 @@ impl Wrapper {
         if req.writable.iter().any(|w| inside(&program, w)) {
             return Err(refused(Refusal::CommandNotAllowed));
         }
+        let starting = x100_core::starting::lasting();
         let mut child = Command::new(&program)
             .args(&req.args)
             .current_dir(&req.dir)
@@ -269,6 +270,7 @@ impl Wrapper {
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| WrapError::Spawn(req.command.clone(), e))?;
+        drop(starting);
         drop(value);
         let stdout = child.stdout.take().expect("piped");
         let stderr = child.stderr.take().expect("piped");

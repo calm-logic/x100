@@ -1373,7 +1373,7 @@ pub(crate) fn merged(
                     t.send_backs == 0 && matches!(t.verdict_by, Some(Party::Agent(_)))
                 });
                 if nothing {
-                    events.push((Actor::Daemon, nothing_found(state, clock, of)));
+                    events.push((Actor::Daemon, nothing_found(state, clock, task, of)));
                 }
             } else if let Some(run) = state
                 .review_run_on(task)
@@ -1428,12 +1428,29 @@ fn code_of(state: &ProjectState, task: TaskId) -> String {
         .map_or_else(|| task.to_string(), x100_core::task::task_code)
 }
 
-fn nothing_found(state: &ProjectState, clock: &dyn Clock, of: TaskId) -> ProjectEvent {
+fn nothing_found(
+    state: &ProjectState,
+    clock: &dyn Clock,
+    review: TaskId,
+    of: TaskId,
+) -> ProjectEvent {
+    let since: Vec<&str> = state
+        .subtasks(review)
+        .filter(|t| !matches!(t.state, TaskState::Cancelled(..)))
+        .map(|t| t.task.title.as_str())
+        .collect();
+    let since = match since.as_slice() {
+        [] => String::new(),
+        some => format!(
+            " After its report the lead also worked on: {}.",
+            some.join("; ")
+        ),
+    };
     let mut message = x100_core::message::Message::new(
         new_id(clock, x100_core::id::MessageId::new),
         x100_core::message::Route::DaemonToBuilder,
         format!(
-            "The review of {} is done. It found nothing to fix.",
+            "The review of {} is done. It found nothing to fix.{since}",
             code_of(state, of)
         ),
     );
