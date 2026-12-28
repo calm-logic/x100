@@ -429,8 +429,9 @@ fn chat_task_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
         ))
         .expect("the comment");
 
-    assert!(bounds(&mut o.vcx, "thread-list-chat").is_some(), "chat");
-    assert!(bounds(&mut o.vcx, "thread-message").is_some());
+    pump_until(&mut o.vcx, "the lead's chat is drawn", |vcx| {
+        bounds(vcx, "thread-list-chat").is_some() && bounds(vcx, "thread-message").is_some()
+    });
     o.open_agent(agent);
     assert!(bounds(&mut o.vcx, "thread-list-run").is_some(), "agent");
 
