@@ -367,7 +367,8 @@ impl Tool {
                  parts share, or a small fix. x100 commits `paths` (files or folders, `.` for \
                  everything you changed) with main's latest work, and what you committed there \
                  yourself goes with it. It opens a task for it under the \
-                 builder's task you hold (name it as `parent` when you hold more than one), and \
+                 builder's task you hold (name it as `parent` when you hold more than one), or \
+                 under the review of work you delivered while that runs, and \
                  reports that task with your `summary`. It lands on main as one commit, through \
                  the project's check, after a review if this project reviews every part. A \
                  conflict with main is refused with the files it is in: resolve them, then call \

@@ -253,6 +253,19 @@ impl ProjectState {
         self.tasks.get(&task)?.reviews
     }
 
+    pub fn reviews_under_way(&self, lead: AgentId) -> impl Iterator<Item = &TaskRecord> {
+        self.tasks.values().filter(move |t| {
+            t.reviews.is_some()
+                && matches!(&t.state, TaskState::InReview(a, ..) if a.assignee == lead)
+        })
+    }
+
+    pub fn builder_wrote_since(&self, at: Timestamp) -> bool {
+        self.messages
+            .values()
+            .any(|m| m.at > at && m.message.route == crate::message::Route::BuilderToLead)
+    }
+
     fn delegated_by_builder(&self, task: TaskId) -> bool {
         self.tasks
             .get(&task)

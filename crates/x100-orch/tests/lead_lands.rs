@@ -15,6 +15,7 @@ use x100_core::project::SettingChange;
 use x100_core::review::{AgentsReview, CheckCommand};
 use x100_core::run::RunPurpose;
 use x100_core::task::TaskState;
+use x100_core::time::Clock;
 
 const HEAD: &str = r#"
 [harness]
@@ -325,5 +326,108 @@ steps = [
     let s = w.state();
     assert_eq!(s.tasks().filter(|t| t.task.title == "The core").count(), 1);
     assert_eq!(read(&w.project_dir().join("core.txt")).unwrap(), "both\n");
+    w.finish().await;
+}
+
+fn late(before: &str, parent: &str, go: &std::path::Path) -> String {
+    let go = go.display();
+    HEAD.replace(
+        r#"  { call = { review ="#,
+        &format!(
+            r#"  {{ run = "until [ -e '{go}' ]; do sleep 0.05; done" }},
+  {{ call = {{ review ="#
+        ),
+    ) + &format!(
+        r#"
+[[turn]]
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Build it" }}
+steps = [
+  {{ write = "core.txt", content = "one\n" }},
+  {{ call = {{ land = {{ title = "The core", summary = "All of it.", paths = ["core.txt"] }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "It is built." }} }} }},
+  {before}
+  {{ write = "core.txt", content = "two\n" }},
+  {{ call = {{ land = {{ title = "A late fix", summary = "One was wrong.", paths = ["core.txt"] {parent} }} }} }},
+]
+
+[[turn]]
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Now make it blue." }}
+steps = [{{ text = "Heard." }}]
+"#
+    )
+}
+
+async fn a_late_fix(w: &World, whole: TaskId, go: &std::path::Path) {
+    let review = |s: &ProjectState| s.tasks().find(|t| t.reviews.is_some()).cloned();
+    w.until("the late fix is on main", |s| is_done(s, "A late fix"))
+        .await;
+    let s = w.state();
+    let after = review(&s).unwrap();
+    assert_eq!(after.reviews, Some(whole));
+    assert!(matches!(after.state, TaskState::InReview(..)));
+    let fix = s.task(titled(&s, "A late fix").unwrap()).unwrap();
+    assert_eq!(fix.task.parent, Some(after.task.id));
+    assert_eq!(read(&w.project_dir().join("core.txt")).unwrap(), "two\n");
+    std::fs::write(go, "").unwrap();
+    w.until("the review is done", |s| {
+        review(s).is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let reviews = s
+        .runs()
+        .filter(|r| r.run.purpose == RunPurpose::Review)
+        .count();
+    assert_eq!(reviews, 1, "one review of what was delivered");
+    assert_eq!(s.tasks().filter(|t| t.reviews.is_some()).count(), 1);
+}
+
+async fn late_world(script: &str) -> World {
+    let w = World::new(Setup::new(&format!("{script}{REST}"))).await;
+    set(&w, SettingChange::AgentsReview(AgentsReview::FinishedWork));
+    w
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fix_the_lead_lands_while_its_delivery_is_reviewed_opens_no_second_review() {
+    let signal = tempfile::tempdir().unwrap();
+    let go = signal.path().join("go");
+    let w = late_world(&late("", "", &go)).await;
+    let whole = w.send("Build it").await;
+    a_late_fix(&w, whole, &go).await;
+    assert_eq!(landings(&w), [None, None]);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn once_the_builder_has_written_a_landing_goes_with_the_review_only_by_name() {
+    let signal = tempfile::tempdir().unwrap();
+    let (go, wrote) = (signal.path().join("go"), signal.path().join("wrote"));
+    let before = format!(
+        r#"{{ run = "until [ -e '{}' ]; do sleep 0.05; done" }},
+  {{ write = "core.txt", content = "new\n" }},
+  {{ call = {{ land = {{ title = "Unnamed", summary = "It may be new.", paths = ["core.txt"] }} }} }},"#,
+        wrote.display()
+    );
+    let parent = r#", parent = "{{input:Current task}}""#;
+    let w = late_world(&late(&before, parent, &go)).await;
+    let whole = w.send("Build it").await;
+    w.until("the review runs", |s| {
+        s.tasks().any(|t| t.reviews.is_some())
+    })
+    .await;
+    w.clock_to(w.clock.now() + Duration::from_secs(1)).await;
+    w.say("Now make it blue.").await;
+    std::fs::write(&wrote, "").unwrap();
+    a_late_fix(&w, whole, &go).await;
+    let said = landings(&w);
+    assert_eq!((said.len(), &said[0], &said[2]), (3, &None, &None));
+    let refused = said[1].as_ref().unwrap();
+    assert!(
+        refused.contains("name that review as `parent`"),
+        "{refused}"
+    );
+    assert_eq!(titled(&w.state(), "Unnamed"), None);
     w.finish().await;
 }

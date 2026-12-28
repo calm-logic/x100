@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A small fix after delivery no longer starts a second review of everything (2026-12-27, issue 202).** In a benchmark
+  build the lead fixed one line after its report, while the review ran. `land` refused it, as the lead held no task,
+  so it raised one, and that got a full review of its own: 18 faults, at least six of them found by the first review
+  too. The fix now goes with the review that is under way. Checked by `x100-orch/tests/lead_lands.rs`.
 - **Agents that build use the cheaper prompt cache until a project shows it needs the long one (2026-12-27, issue
   202).** x100 meant to ask for a one-hour cache only for the lead and agents that delegate, but Claude Code gives a
   subscription one hour by default, so every agent paid for it. In three measured benchmark builds that came to $0.63
