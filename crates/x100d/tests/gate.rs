@@ -77,7 +77,7 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "NAS" }
+when = { input_contains = "HOME SERVER" }
 repeat = true
 steps = [
   { run = "curl -s -o /dev/null -w '%{http_code}\n' http://nas.x100.test:{{input:Port}}/status >> nas.txt" },
@@ -291,14 +291,23 @@ async fn said(client: &Client, p: &Project, needle: &str) -> (Lease, String) {
         let entries = x100_client::thread_view::read_agent_items(client, p.id, p.lead)
             .await
             .unwrap();
-        let hit = entries.into_iter().find_map(|e| match e.body {
-            Item::Text { text } if text.contains(needle) => Some((e.lease?, text)),
+        let hit = entries.iter().find_map(|e| match &e.body {
+            Item::Text { text } if text.contains(needle) => Some((e.lease?, text.clone())),
             _ => None,
         });
         if let Some(hit) = hit {
             return hit;
         }
-        assert!(Instant::now() < until, "nothing said {needle:?}");
+        if Instant::now() >= until {
+            let words = entries.iter().filter_map(|e| match &e.body {
+                Item::Text { text } => Some(text.as_str()),
+                _ => None,
+            });
+            let words: Vec<_> = words.collect();
+            let s = state(client, p).await;
+            let connections: Vec<_> = s.leases().map(|l| (l.lease, &l.state)).collect();
+            panic!("nothing said {needle:?}, only {words:#?}; connections: {connections:#?}");
+        }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
@@ -764,7 +773,7 @@ async fn a_private_address_waits_once_and_is_remembered_for_the_project() {
     let mut daemon = spawn_with(&env, own);
     let client = env.client().await;
     let p = project(&client, &env, "nas", AskMeAbout::HighRiskOnly).await;
-    let ask = format!("NAS\nPort: {port}");
+    let ask = format!("HOME SERVER\nPort: {port}");
     say(&client, &p, &ask).await;
     assert_eq!(lines(&p.work, "nas.txt", 1).await, ["403"]);
     assert_eq!(sent(&seen, NAS_HOST), 0, "nothing reached it");
@@ -859,7 +868,7 @@ async fn a_private_address_tried_again_waits_once_and_the_log_says_nothing_was_s
     let mut daemon = spawn_with(&env, own);
     let client = env.client().await;
     let p = project(&client, &env, "nas-again", AskMeAbout::HighRiskOnly).await;
-    let ask = format!("NAS\nPort: {port}");
+    let ask = format!("HOME SERVER\nPort: {port}");
     for n in 1..4 {
         say(&client, &p, &ask).await;
         assert_eq!(lines(&p.work, "nas.txt", n).await[n - 1], "403");
