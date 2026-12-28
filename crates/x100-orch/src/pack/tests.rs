@@ -1255,10 +1255,9 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
 }
 
 #[test]
-fn a_lead_whose_whole_gets_a_review_reports_before_it_checks_or_fixes_more() {
-    let first = "When a review of the finished whole follows your report, do not go over the work \
-                 again before it: see that every part has landed, start the whole, and use each \
-                 main thing it does once. Fix what you find there yourself and land it";
+fn a_lead_whose_whole_gets_a_review_checks_it_once_and_starts_no_agent_for_a_fix() {
+    let first = "When a review of the finished whole follows your report, go over the work once \
+                 before it, and not again.";
     let fixes = "Start no agent for a fix before that review, unless the whole does not start or \
                  cannot do its main thing.";
     let otherwise = "When no such review follows, check it in full, as follows. Before you report \
@@ -1331,6 +1330,31 @@ fn only_the_lead_is_told_to_write_what_parts_share_and_to_land_it() {
     }
     assert!(guide::brief(true, false, false).contains("land them with `land`"));
     assert!(!guide::brief(false, false, false).contains("`land`"));
+}
+
+#[test]
+fn only_the_lead_is_told_to_go_over_the_whole_once_and_to_leave_the_rest_for_the_review() {
+    let told = [
+        "every one from a fresh start such as a newly loaded page",
+        "Finish that round before you repair anything.",
+        "Then repair what is broken or missing yourself, land it in one batch",
+        "it is repaired with what the review finds",
+    ];
+    for agents in x100_core::review::AgentsReview::ALL {
+        let (lead, agent) = (
+            guide::guide(true, true, agents),
+            guide::guide(false, true, agents),
+        );
+        for what in told {
+            assert!(lead.contains(what), "{agents:?}, {what:?}: {lead}");
+            assert!(!agent.contains(what), "{agents:?}, {what:?}: {agent}");
+        }
+    }
+    let short = "try each thing once from a fresh start, repair what is broken or missing in one \
+                 batch, report, and name the rest there";
+    assert!(guide::brief(true, false, false).contains(short));
+    assert!(!guide::brief(false, false, false).contains(short));
+    assert!(!guide::brief(true, true, false).contains(short));
 }
 
 #[test]

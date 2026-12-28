@@ -5,6 +5,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The lead goes over the finished work once before it reports (2026-12-28, issue 202).** In two of five measured
+  builds it went on repairing and polishing for ten minutes or more after the last part was in, with no gain in the
+  scores. In another it missed a broken rename, as an earlier step of its check had already selected the layer. It is
+  now told to try each thing once from a fresh start, to repair what is broken or missing in one batch, and to leave
+  the rest for the review that follows. Checked by `x100-orch/src/pack/tests.rs`, which holds the words only: no build
+  has been measured with them yet.
 - **A small fix after delivery no longer starts a second review of everything (2026-12-27, issue 202).** In a benchmark
   build the lead fixed one line after its report, while the review ran. `land` refused it, as the lead held no task,
   so it raised one, and that got a full review of its own: 18 faults, at least six of them found by the first review

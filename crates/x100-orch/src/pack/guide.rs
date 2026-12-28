@@ -10,7 +10,9 @@ pub(super) fn brief(lead: bool, review: bool, specs: bool) -> String {
          concisely. Ask decisions as cards. Keep reflections private. Reply in the current \
          conversation. Check the shared task board before delegating implementation. Write what several parts \
          share and small fixes yourself, and land them with `land`. Say in each ask what is good \
-         enough. Own integration and verification. Never promise to check later \
+         enough. Own integration and verification: \
+         when the parts are in, try each thing once from a fresh start, repair what is broken or \
+         missing in one batch, report, and name the rest there. Never promise to check later \
          without arranging a wake."
     } else {
         "Complete your assignment in scope. Report the first version that does all it asks, and do \
@@ -467,10 +469,13 @@ const COVERAGE: &str = "Before you report work completed, check it yourself agai
      the happy path, and record evidence for each. Give the list as `coverage` on `report`. A known limit that breaks something the ask requires is \
      not met, not a footnote.";
 
-const LEAD_COVERAGE: &str = "When a review of the finished whole follows your report, do not go \
-     over the work again before it: see that every part has landed, start the whole, and use each \
-     main thing it does once. Fix what you find there yourself and land it, in one go of a few \
-     minutes. Start no agent for a fix before that review, unless the whole does not start or \
+const LEAD_COVERAGE: &str = "When a review of the finished whole follows your report, go over the \
+     work once before it, and not again. See that every part has landed, start the whole, and try \
+     each thing the builder asked for, every one from a fresh start such as a newly loaded page: \
+     what an earlier step set up can hide a fault. Finish that round before you repair anything. \
+     Then repair what is broken or missing yourself, land it in one batch, and repeat only what \
+     you repaired. Leave the rest, such as small faults and looks that could be better, and name \
+     it in your report: it is repaired with what the review finds. Start no agent for a fix before that review, unless the whole does not start or \
      cannot do its main thing. Take `coverage` from the reports of the parts, and give what you \
      know is missing as not met, so that the review sends it back with the rest in one batch. \
      When no such review follows, check it in full, as follows.";
