@@ -296,6 +296,13 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   Seen on 2.1.354: 10 to 80 ms after a `Stop` that lists running work it reports `state=working` with the
   message "1 monitor still running" or "1 shell still running". When it resumes, it reports `state=working` with
   no message.
+- **A line beside a result.** A `PostToolUse` or `PostToolUseFailure` hook answered with
+  `hookSpecificOutput.additionalContext` puts that text next to the result the model reads, as 2.1.354 showed on the
+  fake provider. x100 uses it for slow checks (`slow_checks.rs`): when a command of 30 seconds or more runs a script
+  that already took that long in the same turn, the line gives the runs and their total time and asks for only the
+  cases that show the fix. The time is the hook's `duration_ms`, which leaves out waiting for a permission. In Code
+  Mode the commands run inside a script, so the line goes with the next result the model itself asked for. That part
+  is checked on made-up hooks only, because Code Mode is not offered through the fake provider.
 - **Usage.** On `Stop`, the rows added to the session file named in the hook carry each request's tokens. The
   status line command receives cumulative cost and context fill, but runs only now and then.
 - **Tools.** HTTP MCP with a bearer header. In bypass mode the daemon's tools never prompt.

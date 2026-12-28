@@ -14,6 +14,7 @@ use x100_core::thread::{SubEnd, bound_output};
 
 use super::children::Children;
 use super::held::Held;
+use super::slow_checks::SlowChecks;
 use super::transcript::Transcript;
 use crate::claude::rows::Said;
 use crate::failure::{classify_claude, is_prompt_too_long};
@@ -109,6 +110,7 @@ pub(crate) struct ClaudeTerminal {
     next_ask: u64,
     sources: Sources,
     screen: Screen,
+    slow_checks: SlowChecks,
 }
 
 impl ClaudeTerminal {
@@ -137,6 +139,7 @@ impl ClaudeTerminal {
             sources: Sources::new(setup.lease),
             screen,
             setup,
+            slow_checks: SlowChecks::default(),
         }
     }
 
@@ -353,6 +356,17 @@ impl ClaudeTerminal {
         reply.is_some_and(|reply| reply.send(question).is_ok())
     }
 
+    fn tell_of_slow_checks(&mut self, event: &str, reply: Option<oneshot::Sender<Value>>) {
+        let Some(reply) = reply else { return };
+        let Some(line) = self.slow_checks.tell() else {
+            return;
+        };
+        let _ = reply.send(json!({ "hookSpecificOutput": {
+            "hookEventName": event,
+            "additionalContext": line,
+        }}));
+    }
+
     fn end_unless_in_background(&mut self, fx: &mut Effects) {
         self.background &= self.work_running || self.wake_limit().is_some();
         if !self.background {
@@ -457,6 +471,7 @@ fn wake_delay(input: &Value) -> Option<Duration> {
 }
 
 const REPL_TOOL: &str = "REPL";
+const CALL_INSIDE_A_SCRIPT: &str = "repl_";
 
 fn shown_input(tool: &str, input: &Value) -> Value {
     let mut shown = input.clone();
@@ -487,7 +502,7 @@ fn still_running(tasks: &[&Value]) -> String {
     )
 }
 
-fn clipped(command: &str) -> String {
+pub(super) fn clipped(command: &str) -> String {
     let mut shown: String = command.chars().take(COMMAND_SHOWN).collect();
     if shown.len() < command.len() {
         shown.push('…');
@@ -590,6 +605,16 @@ impl Protocol for ClaudeTerminal {
                 self.held.call(call_id, shown.placed(None, source), fx);
             }
             "PostToolUse" | "PostToolUseFailure" => {
+                if let ("Bash", Some(command), Some(took)) = (
+                    tool,
+                    body["tool_input"]["command"].as_str(),
+                    body["duration_ms"].as_u64(),
+                ) {
+                    self.slow_checks.ran(command, Duration::from_millis(took));
+                }
+                if !call_id.starts_with(CALL_INSIDE_A_SCRIPT) {
+                    self.tell_of_slow_checks(&call.event, call.reply);
+                }
                 let is_error = call.event == "PostToolUseFailure";
                 let output = if is_error {
                     Self::tool_output(&body["error"])
@@ -798,6 +823,7 @@ impl Protocol for ClaudeTerminal {
                 self.phase = Some(Phase::Turn);
                 self.turn += 1;
                 self.idle = false;
+                self.slow_checks = SlowChecks::default();
                 let text = crate::protocol::turn_text(&mut self.pending_initial, text);
                 let text = text.replace('\x1b', "");
                 let mut paste = b"\x1b[200~".to_vec();
@@ -970,6 +996,62 @@ mod tests {
         });
         hook(claude, "PreToolUse", body.clone());
         hook(claude, "PostToolUse", body);
+    }
+
+    fn answer_to(claude: &mut ClaudeTerminal, event: &str, body: Value) -> Option<String> {
+        let (tx, mut rx) = oneshot::channel();
+        let call = HookCall {
+            event: event.into(),
+            body,
+            reply: Some(tx),
+        };
+        claude.hook(call, &mut Effects::default());
+        let answer = rx.try_recv().ok()?["hookSpecificOutput"].take();
+        assert_eq!(answer["hookEventName"], event);
+        answer["additionalContext"].as_str().map(str::to_owned)
+    }
+
+    fn call(tool: &str, id: &str) -> Value {
+        json!({
+            "tool_name": tool, "tool_use_id": id,
+            "tool_input": { "command": "node check.js" },
+            "tool_response": "ok", "error": "2 cases differ", "duration_ms": 40_000,
+        })
+    }
+
+    #[test]
+    fn a_slow_check_that_is_run_again_answers_with_its_total() {
+        for end in ["PostToolUse", "PostToolUseFailure"] {
+            let (mut claude, _dir) = mid_turn("");
+            let run = |claude: &mut ClaudeTerminal| answer_to(claude, end, call("Bash", "toolu_1"));
+            assert_eq!(run(&mut claude), None);
+            let told = run(&mut claude).unwrap();
+            assert!(
+                told.contains("`check.js` has now taken 1 min 20 s"),
+                "{told}"
+            );
+            claude
+                .input(Input::Turn("go on".into()), &mut Effects::default())
+                .unwrap();
+            assert_eq!(run(&mut claude), None, "a new turn counts anew");
+        }
+    }
+
+    #[test]
+    fn a_slow_check_inside_a_script_is_told_with_the_next_result_the_model_reads() {
+        let (mut claude, _dir) = mid_turn("");
+        for id in ["repl_a", "repl_b"] {
+            assert_eq!(
+                answer_to(&mut claude, "PostToolUse", call("Bash", id)),
+                None
+            );
+        }
+        let told = answer_to(&mut claude, "PostToolUse", call("Poll", "toolu_2")).unwrap();
+        assert!(told.contains("in 2 runs"), "{told}");
+        assert_eq!(
+            answer_to(&mut claude, "PostToolUse", call("Poll", "toolu_3")),
+            None
+        );
     }
 
     fn report(claude: &mut ClaudeTerminal, state: Status) -> Effects {

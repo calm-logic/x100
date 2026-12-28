@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent that keeps running a slow check is told what it costs (2026-12-28, issue 202).** In half of eight
+  benchmark builds one part came in late because its agent ran its own full check again and again, or sat behind a
+  web server. The guide already asked for only the case being fixed. Now x100 adds a line to the result when a script
+  of 30 seconds or more is run again in the same turn, with the runs and the total. Only for Claude Code in a
+  terminal. Whether it saves time is not measured yet. A command that never comes back is issue 217.
 - **On a Mac, landings and git no longer freeze until some other program ends (2026-12-28).** A program that x100
   started at the same moment as a `git` command could keep that command's output open, and x100 waited for it, with
   the project's worktrees locked. In a test with programs starting all the time, 2 to 4 of 6,700 `git` commands
