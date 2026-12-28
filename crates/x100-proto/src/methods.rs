@@ -152,6 +152,14 @@ methods! {
     /// Held actions, held merges and questions wait in the dock and are not among them.
     OpenNeeds, "needs.open", OpenNeeds => NeedList, [NotFound];
 
+    /// Lists everything that waits for the builder in every project that is not archived, oldest
+    /// first, in the words the clients show: held actions, merges to review, checks that could not
+    /// run, questions and the cards of `needs.open`. `detail` is what a held action would do, how
+    /// much a merge changes and what the agent reported of it, or the end of a check's output.
+    /// `why` is why an action is held. `cut` says that a text was over 4,000 characters and ends
+    /// early. `asks_for_a_path` marks a request that a paired phone may deny and not approve.
+    ListWaiting, "waiting.list", ListWaiting => WaitingList, [];
+
     /// Follows a thread: the rows after `after` are notified first, then new or updated rows as
     /// `thread_items` gains them. The result returns current rows at the requested `refresh`
     /// positions at or before `after`, from the same snapshot as the backlog.

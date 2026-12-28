@@ -385,6 +385,28 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(
+            ListWaiting {},
+            WaitingList {
+                waiting: vec![WaitingItem {
+                    project: prj,
+                    name: Some("Fernleaf".into()),
+                    waiting: x100_core::fold::Waiting {
+                        kind: x100_core::fold::WaitingKind::Held {
+                            action: id(ActionId::new, 10),
+                            agent: agt,
+                        },
+                        since: at(30),
+                    },
+                    label: "Held action".into(),
+                    title: "Tech wants to run git push origin main".into(),
+                    detail: None,
+                    why: Some("A push leaves this machine.".into()),
+                    asks_for_a_path: false,
+                    cut: false,
+                }],
+            },
+        ),
+        s(
             SubscribeThread {
                 project: prj,
                 thread: x100_core::thread::ThreadAddress::Run(ThreadKey::run(agt, drv.run)),

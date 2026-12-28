@@ -39,7 +39,7 @@ x100 is free and open source.
 |---|---|
 | Desktop app | MVP |
 | Terminal interface (TUI) | MVP |
-| Mobile app | V2. The daemon's side is built; the app is in `mobile/`, lists the projects, opens a project's lead chat to read and send, and is not released |
+| Mobile app | V2. The daemon's side is built; the app is in `mobile/`, lists the projects, opens a project's lead chat to read and send, settles what waits for the builder, and is not released |
 
 Every client is a view onto the same daemon, so each shows the same projects, chat and tabs.
 
@@ -1347,6 +1347,9 @@ say whether its teams climb better than a lone agent or a team that never change
   has turned the gateway on with `x100 gateway on`. It then follows projects, chats, decides held actions and
   stops work, over an encrypted connection to an address the builder chose. It cannot change settings, read
   credentials or give the agents a folder. `x100 devices` lists phones and revokes one.
+- **proposed (2026-12-27)** The phone app's "Waiting on you" lists what waits in every project. A tap opens one with
+  its full text: approve or deny a held action, approve a merge or send it back with a note, run a check again, resume
+  a project, or open the chat for a question. What a phone may not settle says so.
 - **later** The same project, in step, on more than one device. A message typed on a phone appears on the
   laptop at once.
 - **later (owner, 2026-12-15)** Several machines: each runs its own projects, they are linked once with a pairing code,

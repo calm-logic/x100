@@ -57,6 +57,7 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::SearchThreads(_)
         | Call::ReadThread(_)
         | Call::OpenNeeds(_)
+        | Call::ListWaiting(_)
         | Call::SubscribeThread(_)
         | Call::ListProjects(_)
         | Call::GetProject(_)

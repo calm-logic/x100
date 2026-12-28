@@ -29,6 +29,7 @@ name = "x100d-sandbox"
 path = "src/bin/sandbox.rs"
 
 [dependencies]
+x100-client = { path = "../x100-client" }
 x100-core = { path = "../x100-core" }
 x100-store = { path = "../x100-store" }
 x100-proto = { path = "../x100-proto" }
@@ -61,7 +62,6 @@ base64 = "0.22"
 ulid = "3"
 
 [dev-dependencies]
-x100-client = { path = "../x100-client" }
 x100-gate = { path = "../x100-gate" }
 x100-harness = { path = "../x100-harness", features = ["testing"] }
 x100-remote = { path = "../x100-remote", features = ["testing"] }

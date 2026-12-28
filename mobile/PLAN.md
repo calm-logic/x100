@@ -1,6 +1,6 @@
 # x100 mobile: plan (phase 1, plan only)
 
-Status: M1 is built. Of M2 the project list is built, refreshed on a timer. Of M3 a project opens its lead chat: read, live updates, send, and answers to questions. Everything else below is still a plan.
+Status: M1 is built. Of M2 the project list is built, refreshed on a timer. Of M3 a project opens its lead chat: read, live updates, send, and answers to questions. Of M4 the "Waiting on you" list is built on `waiting.list`: held actions, merges, checks, a paused project, and the way to a question's chat. Everything else below is still a plan.
 Sources read: `x100/docs/PRODUCT.md`, `x100/docs/ARCHITECTURE.md` (Protocol, "Reaching a machine", relay decision of 2026-11-14), `x100/crates/x100-proto/PROTOCOL.md` (protocol 3, 104 methods).
 
 ## 1. What the app is
@@ -62,7 +62,7 @@ This changes the decided rule that the daemon has no network listener. It is not
 
 The phone is a paired device with its own scope, not the desktop's trust. Phase 1 proposal:
 
-- **Read**: everything the app shows: `events.subscribe`, `events.read`, `projects.list`, `projects.get`, `threads.list`, `threads.read`, `threads.subscribe`, `runs.list`, `needs.open`, `specs.list`/`specs.read`, `tasks` reads, `git.history` reads.
+- **Read**: everything the app shows: `events.subscribe`, `events.read`, `projects.list`, `projects.get`, `threads.list`, `threads.read`, `threads.subscribe`, `runs.list`, `needs.open`, `waiting.list`, `specs.list`/`specs.read`, `tasks` reads, `git.history` reads.
 - **Write (phase 1)**: `chat.send` (text, model/effort pick, `choice` answers), `actions.decide`, `comments.post`, `merges.send_back` / `merges.check_again`, `agents.interrupt_turn`, `projects.pause`/`resume`/`stop`, `jobs.cancel`, `tasks.update`.
 - **Never from a phone**: credential values (`credentials.*`), harness logins (`harnesses.connect`), `machines.*`, `environments.*`, `integrations.*`, `decision_model.*`, `projects.delete`, `projects.revoke_access`, `daemon.set_setting`, `daemon.stop_everything`, `files.upload` of attachments in phase 1 (a later decision).
 

@@ -776,6 +776,44 @@ Errors: not_found
 }
 ```
 
+### `waiting.list`
+
+Lists everything that waits for the builder in every project that is not archived, oldest first, in the words the clients show: held actions, merges to review, checks that could not run, questions and the cards of `needs.open`. `detail` is what a held action would do, how much a merge changes and what the agent reported of it, or the end of a check's output. `why` is why an action is held. `cut` says that a text was over 4,000 characters and ends early. `asks_for_a_path` marks a request that a paired phone may deny and not approve.
+
+Params type `ListWaiting`, result type `WaitingList`.
+
+Errors: none
+
+```json params
+{}
+```
+
+```json result
+{
+  "waiting": [
+    {
+      "asks_for_a_path": false,
+      "cut": false,
+      "detail": null,
+      "label": "Held action",
+      "name": "Fernleaf",
+      "project": "prj_01M74XBRM00000000000000001",
+      "title": "Tech wants to run git push origin main",
+      "waiting": {
+        "kind": {
+          "held": {
+            "action": "act_01M74XBRM0000000000000000A",
+            "agent": "agt_01M74XBRM00000000000000002"
+          }
+        },
+        "since": 1794387630000
+      },
+      "why": "A push leaves this machine."
+    }
+  ]
+}
+```
+
 ### `threads.subscribe`
 
 Follows a thread: the rows after `after` are notified first, then new or updated rows as `thread_items` gains them. The result returns current rows at the requested `refresh` positions at or before `after`, from the same snapshot as the backlog.

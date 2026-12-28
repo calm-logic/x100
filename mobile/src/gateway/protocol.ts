@@ -6,6 +6,7 @@ export const METHOD_NOT_FOUND_CODE = -32601;
 export const INVALID_PARAMS_CODE = -32602;
 export const UNSUPPORTED_PROTOCOL_CODE = -32000;
 export const REFUSED_CODE = -32001;
+export const WRONG_STATE_CODE = -32002;
 
 export type RpcErrorBody = { code: number; message: string; data?: unknown };
 
@@ -26,8 +27,26 @@ export type Project = {
   live: boolean;
   name: string;
   project: string;
+  paused?: boolean;
+  waiting?: number;
 };
 export type ProjectList = { projects: Project[] };
+
+export type WaitingItem = {
+  project: string;
+  name: string | null;
+  waiting: { kind: string | Record<string, Record<string, unknown>>; since: number };
+  label: string;
+  title: string;
+  detail: string | null;
+  why: string | null;
+  asks_for_a_path: boolean;
+  cut: boolean;
+};
+export type WaitingList = { waiting: WaitingItem[] };
+export type DecideAction = { project: string; action: string; decision: 'approved' | 'denied' };
+export type OfTask = { project: string; task: string };
+export type OfProject = { project: string };
 
 export const LEAD_THREAD = 'lead';
 
@@ -58,6 +77,11 @@ export type Methods = {
   'auth.challenge': { params: ChallengeRequest; result: ChallengeIssued };
   'auth.prove': { params: ChallengeProof; result: Empty };
   'projects.list': { params: Empty; result: ProjectList };
+  'waiting.list': { params: Empty; result: WaitingList };
+  'actions.decide': { params: DecideAction; result: Empty };
+  'merges.send_back': { params: OfTask & { note: string }; result: Empty };
+  'merges.check_again': { params: OfTask; result: Empty };
+  'projects.resume': { params: OfProject; result: Empty };
   'threads.read': { params: ReadThread; result: ThreadPage };
   'threads.subscribe': { params: SubscribeThread; result: ThreadSubscribed };
   unsubscribe: { params: Unsubscribe; result: Empty };

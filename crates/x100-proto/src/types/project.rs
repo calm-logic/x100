@@ -4,6 +4,7 @@ use x100_core::comment::Target;
 use x100_core::event::Seq;
 use x100_core::evidence::EvidenceDraft;
 use x100_core::file::FileRef;
+use x100_core::fold::Waiting;
 use x100_core::git::CommitId;
 use x100_core::id::{
     ActionId, AgentId, CommentId, EvidenceId, FileId, InboxItemId, JobId, MessageId, ProjectId,
@@ -37,6 +38,27 @@ pub struct ProjectSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectList {
     pub projects: Vec<ProjectSummary>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ListWaiting {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingItem {
+    pub project: ProjectId,
+    pub name: Option<String>,
+    pub waiting: Waiting,
+    pub label: String,
+    pub title: String,
+    pub detail: Option<String>,
+    pub why: Option<String>,
+    pub asks_for_a_path: bool,
+    pub cut: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingList {
+    pub waiting: Vec<WaitingItem>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
