@@ -5,6 +5,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A recording tells its agent the id a report needs (2026-12-27, issue 202).** `report` names evidence by its
+  `evi_` id, and `record_evidence` gave back only the file's id, so an agent in a benchmark build had its report
+  refused. It gives back both now. Checked by `x100-orch/tests/evidence.rs`.
 - **Agents that build use the cheaper prompt cache until a project shows it needs the long one (2026-12-27, issue
   202).** x100 meant to ask for a one-hour cache only for the lead and agents that delegate, but Claude Code gives a
   subscription one hour by default, so every agent paid for it. In three measured benchmark builds that came to $0.63

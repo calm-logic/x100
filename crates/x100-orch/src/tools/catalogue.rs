@@ -530,7 +530,8 @@ impl Tool {
                  file in your working directory, such as index.html, served as it is. The \
                  browser reaches nothing but that address. Show the feature working: for a todo \
                  app, type a todo, add it, and open / again to show it was kept. Takes seconds; \
-                 returns the file's id and name, or which step failed and why."
+                 returns the `evidence` id that a report's `coverage` takes and the file's id and \
+                 name, or which step failed and why."
             }
             Tool::SearchLog => {
                 "Search the project's decisions in its log: what it was set up or renamed to. \
