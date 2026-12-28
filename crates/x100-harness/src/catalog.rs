@@ -388,6 +388,7 @@ fn probe(
 }
 
 fn probe_claude(mut command: Command, patience: Patience<'_>) -> Option<Vec<DiscoveredModel>> {
+    let starting = x100_core::starting::lasting();
     let mut child = command
         .args([
             "--print",
@@ -402,6 +403,7 @@ fn probe_claude(mut command: Command, patience: Patience<'_>) -> Option<Vec<Disc
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    drop(starting);
     let mut stdin = child.stdin.take()?;
     let stdout = child.stdout.take()?;
     let req = r#"{"type":"control_request","request_id":"x100_models","request":{"subtype":"initialize"}}"#;
@@ -420,6 +422,7 @@ fn probe_claude(mut command: Command, patience: Patience<'_>) -> Option<Vec<Disc
 }
 
 fn probe_codex(mut command: Command, patience: Patience<'_>) -> Option<Vec<DiscoveredModel>> {
+    let starting = x100_core::starting::lasting();
     let mut child = command
         .arg("app-server")
         .stdin(Stdio::piped())
@@ -427,6 +430,7 @@ fn probe_codex(mut command: Command, patience: Patience<'_>) -> Option<Vec<Disco
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    drop(starting);
     let mut stdin = child.stdin.take()?;
     let stdout = child.stdout.take()?;
     let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"x100","version":"0.1.0"}}}"#;
@@ -447,6 +451,7 @@ fn probe_codex(mut command: Command, patience: Patience<'_>) -> Option<Vec<Disco
 }
 
 fn probe_antigravity(mut command: Command, patience: Patience<'_>) -> Option<Vec<DiscoveredModel>> {
+    let starting = x100_core::starting::lasting();
     let mut child = command
         .arg("models")
         .stdin(Stdio::null())
@@ -454,6 +459,7 @@ fn probe_antigravity(mut command: Command, patience: Patience<'_>) -> Option<Vec
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    drop(starting);
     let stdout = child.stdout.take()?;
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {

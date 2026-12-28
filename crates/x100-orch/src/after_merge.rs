@@ -273,6 +273,7 @@ async fn host(
             ("X100_SOCKET", socket.into()),
             ("X100_DAEMON_PID", std::process::id().to_string().into()),
         ];
+        let starting = x100_core::starting::lasting();
         let spawned = tokio::process::Command::new("/bin/sh")
             .arg("-c")
             .arg(WRAPPER)
@@ -287,6 +288,7 @@ async fn host(
             .process_group(0)
             .kill_on_drop(false)
             .spawn();
+        drop(starting);
         match spawned {
             Ok(c) => child = Some(c),
             Err(e) => return could_not(format!("/bin/sh could not start: {e}")),

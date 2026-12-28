@@ -76,6 +76,7 @@ pub(crate) fn spawn(
     size: Size,
     incoming: mpsc::UnboundedSender<Incoming>,
 ) -> std::io::Result<(Child, Terminal)> {
+    let starting = x100_core::starting::lasting();
     let (pty, pts) = pty_process::open().map_err(std::io::Error::other)?;
     pty.resize(pty_size(size)).map_err(std::io::Error::other)?;
     let child = pty_process::Command::new(&line.program)
@@ -86,6 +87,7 @@ pub(crate) fn spawn(
         .kill_on_drop(true)
         .spawn(pts)
         .map_err(std::io::Error::other)?;
+    drop(starting);
     let (read, write) = pty.into_split();
     let writer: Writer = Arc::new(tokio::sync::Mutex::new(write));
     let screen = Screen(Arc::new(Mutex::new(Emulator::new(size))));

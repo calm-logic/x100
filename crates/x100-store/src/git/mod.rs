@@ -333,13 +333,23 @@ where
     c
 }
 
+pub(super) fn started(command: &mut Command) -> std::io::Result<std::process::Child> {
+    let _starting = x100_core::starting::brief();
+    command.spawn()
+}
+
 fn run_raw<I, S>(dir: &Path, args: I, env: &[(&str, &OsStr)]) -> Result<Output>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
     let mut c = command(dir, args, env);
-    c.output().map_err(io(dir))
+    c.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    started(&mut c)
+        .and_then(std::process::Child::wait_with_output)
+        .map_err(io(dir))
 }
 
 fn run_up_to<I, S>(dir: &Path, args: I, most: usize) -> Result<Option<Vec<u8>>>
@@ -347,12 +357,11 @@ where
     I: IntoIterator<Item = S> + Clone,
     S: AsRef<OsStr>,
 {
-    let mut child = command(dir, args.clone(), &[])
-        .stdin(Stdio::null())
+    let mut c = command(dir, args.clone(), &[]);
+    c.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(io(dir))?;
+        .stderr(Stdio::piped());
+    let mut child = started(&mut c).map_err(io(dir))?;
     let mut stdout = child.stdout.take().expect("the output is piped");
     let mut stderr = child.stderr.take().expect("the errors are piped");
     let mut said_out = Vec::new();

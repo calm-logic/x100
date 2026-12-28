@@ -24,6 +24,7 @@ pub(crate) fn spawn(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    let _starting = x100_core::starting::lasting();
     command.spawn()
 }
 
@@ -88,14 +89,20 @@ pub(crate) async fn kill_left(started: &[Started]) {
 }
 
 async fn processes() -> Vec<(u32, Started)> {
-    let out = tokio::process::Command::new("ps")
-        .args(["-A", "-o", "pid=,ppid=,pgid=,lstart="])
+    let mut ps = tokio::process::Command::new("ps");
+    ps.args(["-A", "-o", "pid=,ppid=,pgid=,lstart="])
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .await;
-    let Ok(out) = out else {
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let started = {
+        let _starting = x100_core::starting::brief();
+        ps.spawn()
+    };
+    let Ok(child) = started else {
+        return Vec::new();
+    };
+    let Ok(out) = child.wait_with_output().await else {
         return Vec::new();
     };
     String::from_utf8_lossy(&out.stdout)

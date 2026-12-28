@@ -102,6 +102,7 @@ impl Processes {
         let err = out
             .try_clone()
             .map_err(io(format!("opening {}", log.display())))?;
+        let starting = x100_core::starting::lasting();
         let mut child = Command::new(&wrapped.program)
             .args(&wrapped.args)
             .env_clear()
@@ -114,6 +115,7 @@ impl Processes {
             .kill_on_drop(true)
             .spawn()
             .map_err(io(format!("starting {}", asked.program.display())))?;
+        drop(starting);
         let pid = child.id();
         let (ended, rx) = watch::channel(None);
         let exit = Exit(rx);

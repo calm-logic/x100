@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **On a Mac, landings and git no longer freeze until some other program ends (2026-12-28).** A program that x100
+  started at the same moment as a `git` command could keep that command's output open, and x100 waited for it, with
+  the project's worktrees locked. In a test with programs starting all the time, 2 to 4 of 6,700 `git` commands
+  waited; now none does. Checked by `x100-store/tests/git_beside_lasting_programs.rs` on macOS.
 - **A recording tells its agent the id a report needs (2026-12-27, issue 202).** `report` names evidence by its
   `evi_` id, and `record_evidence` gave back only the file's id, so an agent in a benchmark build had its report
   refused. It gives back both now. Checked by `x100-orch/tests/evidence.rs`.

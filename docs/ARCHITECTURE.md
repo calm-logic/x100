@@ -3635,6 +3635,14 @@ of the disk. So `x100d`'s first step at start is to mark every file it was start
 output and error, to close in the programs it starts (`inherited.rs`). It closes none of them itself. If it cannot,
 it does not start. `x100d --test inherited_files` starts a daemon with files open and has an agent try them.
 
+**As built (2026-12-28).** macOS makes a pipe first and marks it to close in other programs a moment later. A program
+that starts between the two keeps the pipe open for as long as it runs, and whoever reads it to its end waits that
+long: x100 waited for a `git` that had ended, holding the lock on the project's worktrees, until an unrelated agent
+stopped. So every start of a program that lasts takes `x100_core::starting::lasting()` while it starts, and `git` and
+`ps` take `starting::brief()`: brief ones start side by side, and none while a lasting one does. A new place that
+starts a program which outlives a moment takes `lasting()`. Linux makes and marks a pipe in one call and takes no lock.
+Other short commands (`ssh`, `gh`, version questions) do not take `brief()` yet.
+
 **As built (2026-11-28).** No sandbox shows the daemon's socket or its data directory, so nothing run inside can
 speak the daemon's protocol: the builder's own tools are kept from agents by the tool catalogue, and this is the
 other half. A sandbox's own directory is under the data directory's `sb`, and the proxy's public certificate

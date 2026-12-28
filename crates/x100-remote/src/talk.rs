@@ -94,6 +94,7 @@ pub(crate) async fn talk(
     sink: &mut (dyn FnMut(Chunk<'_>) + Send),
     stop: impl Future<Output = ()> + Send,
 ) -> io::Result<Heard> {
+    let starting = x100_core::starting::lasting();
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -101,6 +102,7 @@ pub(crate) async fn talk(
         .process_group(0)
         .kill_on_drop(true)
         .spawn()?;
+    drop(starting);
     let stdin = child.stdin.take().expect("standard input is piped");
     let stdout = child.stdout.take().expect("standard output is piped");
     let stderr = child.stderr.take().expect("standard error is piped");
