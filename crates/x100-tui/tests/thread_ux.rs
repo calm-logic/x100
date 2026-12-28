@@ -19,6 +19,31 @@ const FIRST_WORDS: &str = "  { text = \"Fernleaf it is: a waitlist page for a pl
 
 const A_JOB_FIRST: &str = r#"  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look at the waitlist page again." } } } } },"#;
 
+const HEARS_A_DECISION: &str = r#"[[turn]]
+when = { input_contains = "Your held action was" }
+repeat = true
+steps = [{ text = "Heard." }]
+
+"#;
+
+const AFTER_THE_RAISE: &str = r#"  { call = { task = { update = { task = "{{launch.task}}""#;
+
+fn stops_after_two_calls() -> String {
+    assert!(SCRIPT.contains(FIRST_WORDS));
+    let script = SCRIPT.replacen(FIRST_WORDS, A_JOB_FIRST, 1);
+    let from = script
+        .find(AFTER_THE_RAISE)
+        .expect("the first turn goes on");
+    let to = from + script[from..].find("\n]").expect("the first turn ends");
+    let first = script.find("[[turn]]").expect("the script has turns");
+    format!(
+        "{}{HEARS_A_DECISION}{}{}",
+        &script[..first],
+        &script[first..from],
+        &script[to + 1..]
+    )
+}
+
 struct Held {
     run: Run,
     project: ProjectId,
@@ -34,8 +59,7 @@ fn held_call(s: &ProjectState, f: impl Fn(&ToolCall) -> bool) -> Option<ActionId
 }
 
 fn held() -> Held {
-    assert!(SCRIPT.contains(FIRST_WORDS));
-    let run = Run::scripted(&SCRIPT.replacen(FIRST_WORDS, A_JOB_FIRST, 1), &[]);
+    let run = Run::scripted(&stops_after_two_calls(), &[]);
     let project = run.fernleaf_project();
     run.rt
         .block_on(run.client.request(ChangeProjectSetting {
