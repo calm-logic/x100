@@ -60,8 +60,8 @@ when = { start_pack_contains = "NAME: Frontend\n", input_contains = "Todo page" 
 steps = [
   { write = "index.html", content = "<form id=add><input id=text><button>Add</button></form><ul id=list></ul>\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built it." } } },
-  { call = { record_evidence = { task = "{{input:Task}}", target = { page = "index.html" }, steps = [{ type = { into = "#text", text = "Buy milk" } }, { click = "#add button" }] } } },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built it, recorded." } } },
+  { call = { record_evidence = { task = "{{input:Task}}", target = { page = "index.html" }, steps = [{ type = { into = "#text", text = "Buy milk" } }, { click = "#add button" }] } }, save = "shot" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built it, recorded.", coverage = [{ requirement = "One page to add todos.", met = true, how = "Added one.", evidence = ["{{shot.evidence}}"] }] } } },
 ]
 
 # Tech reports once the page's Review run accepted the report that names its evidence.
@@ -157,6 +157,15 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
         };
         assert_eq!(shown, Shown::Recorded(vec![file.file.id]), "{task}");
     }
+
+    let covered = match &s.task(page_task).unwrap().state {
+        TaskState::Done(_, r) => r.coverage[0].evidence.clone(),
+        other => panic!("{other:?}"),
+    };
+    let item = s
+        .evidence(covered[0])
+        .expect("the report names its evidence");
+    assert_eq!(item.item.file, Some(file.file.id));
 
     let recording = s
         .actions()

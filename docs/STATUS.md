@@ -9,6 +9,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   build the lead fixed one line after its report, while the review ran. `land` refused it, as the lead held no task,
   so it raised one, and that got a full review of its own: 18 faults, at least six of them found by the first review
   too. The fix now goes with the review that is under way. Checked by `x100-orch/tests/lead_lands.rs`.
+- **A recording tells its agent the id a report needs (2026-12-27, issue 202).** `report` names evidence by its
+  `evi_` id, and `record_evidence` gave back only the file's id, so an agent in a benchmark build had its report
+  refused. It gives back both now. Checked by `x100-orch/tests/evidence.rs`.
 - **Agents that build use the cheaper prompt cache until a project shows it needs the long one (2026-12-27, issue
   202).** x100 meant to ask for a one-hour cache only for the lead and agents that delegate, but Claude Code gives a
   subscription one hour by default, so every agent paid for it. In three measured benchmark builds that came to $0.63
@@ -17,7 +20,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   record of x100's own project, which has slow builds, the rule costs $93.83 against $82.43 with one hour for all and
   $133.73 with five minutes for all. Checked by
   `x100-orch/tests/prompt_cache.rs`, `x100d/tests/handoff_restart.rs` and `x100-harness/tests/claude_terminal.rs`,
-  which reads the setting inside the real Claude Code. No build has been measured with it yet.
+  which reads the setting inside the real Claude Code. In the first build measured with it the agents that build cost
+  $4.16 up to delivery, against $5.83 in the one before.
 - **A reviewer can record the work it reviews (2026-12-27, issues 214 and 212).** The guide asks a reviewer to attach
   the pictures that show a fault, and x100 refused its recordings, as the task was in review. It now takes them, keeps
   them apart from the author's evidence, and tells the reviewer to attach them to its comment. A reviewer whose review
