@@ -55,13 +55,30 @@ impl Drop for MediaServer {
     }
 }
 
-fn serve(mut stream: TcpStream, secret: &str, media_type: &str, bytes: &[u8]) {
-    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+const LONGEST_REQUEST: usize = 64 * 1024;
+
+fn request(stream: &mut TcpStream) -> Option<Vec<u8>> {
+    let mut req = Vec::new();
     let mut buf = [0u8; 4096];
-    let Ok(n) = stream.read(&mut buf) else {
+    while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+        let n = stream.read(&mut buf).ok().filter(|n| *n > 0)?;
+        req.extend_from_slice(&buf[..n]);
+        if req.len() > LONGEST_REQUEST {
+            return None;
+        }
+    }
+    Some(req)
+}
+
+fn serve(mut stream: TcpStream, secret: &str, media_type: &str, bytes: &[u8]) {
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+    let Some(req) = request(&mut stream) else {
         return;
     };
-    let req = String::from_utf8_lossy(&buf[..n]);
+    let req = String::from_utf8_lossy(&req);
     let mut lines = req.lines();
     let first = lines.next().unwrap_or("");
     let mut parts = first.split_whitespace();
@@ -204,6 +221,39 @@ mod tests {
         for path in ["/", "/player", "/media", "/0/media", &own] {
             assert!(ask(&server, path).starts_with("HTTP/1.1 404"), "{path}");
         }
+    }
+
+    #[test]
+    fn a_request_that_comes_in_pieces_is_heard_whole() {
+        let server = MediaServer::start("video/mp4".into(), Arc::new(b"moving".to_vec())).unwrap();
+        let mut stream = TcpStream::connect(server.addr).unwrap();
+        for piece in [
+            "GET /",
+            &server.secret,
+            "/media HTTP/1.1\r\n",
+            "Range: bytes=1-2\r\n\r\n",
+        ] {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            stream.write_all(piece.as_bytes()).unwrap();
+        }
+        let mut said = String::new();
+        stream.read_to_string(&mut said).unwrap();
+        assert!(said.starts_with("HTTP/1.1 206"), "{said}");
+        assert!(said.ends_with("\r\n\r\nov"), "{said}");
+    }
+
+    #[test]
+    fn a_large_video_arrives_whole_at_a_slow_reader() {
+        let video = vec![7u8; 16 * 1024 * 1024];
+        let server = MediaServer::start("video/mp4".into(), Arc::new(video.clone())).unwrap();
+        let mut stream = TcpStream::connect(server.addr).unwrap();
+        stream
+            .write_all(format!("GET /{}/media HTTP/1.1\r\n\r\n", server.secret).as_bytes())
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let mut said = Vec::new();
+        stream.read_to_end(&mut said).unwrap();
+        assert!(said.ends_with(&video), "{} bytes came", said.len());
     }
 
     #[test]
