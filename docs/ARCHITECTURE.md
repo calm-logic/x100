@@ -1671,7 +1671,8 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   - A fix the lead lands while the review runs goes under the review's task (`tools::land::parent_of_landing`), so it
     is part of the same delivery and opens no second review. When the builder has written to the lead since the
     delivery, the fix may be new work: the lead then names the review or the delivered task as `parent`, or raises a
-    task of its own, which gets its own review. The running review is not told of the fix.
+    task of its own, which gets its own review. The running review is not told of the fix. If it finds nothing,
+    x100's line in the chat names the fix.
   - The reflection after accepted work starts once the review's task is done, not at the delivery, and is about the
     delivered task.
   - The review opens only once the delivered work is on main, in the commit that records its landing (`tools::merged`).

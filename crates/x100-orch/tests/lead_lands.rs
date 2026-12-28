@@ -10,6 +10,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::TaskId;
 use x100_core::inbox::InboxItem;
+use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
 use x100_core::project::SettingChange;
 use x100_core::review::{AgentsReview, CheckCommand};
@@ -397,6 +398,16 @@ async fn a_fix_the_lead_lands_while_its_delivery_is_reviewed_opens_no_second_rev
     let whole = w.send("Build it").await;
     a_late_fix(&w, whole, &go).await;
     assert_eq!(landings(&w), [None, None]);
+    let s = w.state();
+    let line = s
+        .messages()
+        .find(|m| m.message.route == Route::DaemonToBuilder)
+        .unwrap();
+    assert_eq!(
+        line.message.body,
+        "The review of T-001 is done. It found nothing to fix. After its report the lead also \
+         worked on: A late fix."
+    );
     w.finish().await;
 }
 
