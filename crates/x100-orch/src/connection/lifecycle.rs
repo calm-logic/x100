@@ -45,6 +45,7 @@ pub(crate) async fn run(
         screen: redact::Screen::new(&actor_redactor),
         open: Vec::new(),
         handing_off: None,
+        long_cache: false,
         observed_cache_ttl: None,
         interrupting: false,
         too_long: start.too_long,
@@ -129,7 +130,7 @@ impl Actor_ {
                     .and_then(|a| a.parent_run)
                     .or_else(|| s.parent_run_of(agent))
                     .filter(|_| purpose == RunPurpose::Work);
-                let long_cache = s.delegates(agent);
+                let long_cache = s.long_cache(agent);
                 (
                     why,
                     s.agent(agent).and_then(|a| a.leases.last().copied()),
@@ -140,6 +141,7 @@ impl Actor_ {
                 )
             })
             .await;
+        self.long_cache = long_cache;
         let run = Run {
             continues: None,
             id: lease.run,

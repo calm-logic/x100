@@ -49,6 +49,13 @@ pub(crate) const HELD: &[(&str, &str)] = &[
     ("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "0"),
     ("CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND", "1"),
 ];
+const CACHE_TTL_ENV: &str = "CLAUDE_CODE_PROMPT_CACHE_TTL";
+
+pub(crate) fn cache_ttl(long: bool) -> (String, String) {
+    let ttl = if long { "1h" } else { "5m" };
+    (CACHE_TTL_ENV.into(), ttl.into())
+}
+
 const KEY_ENV: &str = "ANTHROPIC_API_KEY";
 
 #[derive(Debug, Clone)]
@@ -332,6 +339,7 @@ impl Harness for ClaudeCode {
         }
 
         let mut env = self.environment(&config_dir);
+        env.push(cache_ttl(spec.long_cache));
         env.extend(spec.env.iter().cloned());
 
         let line = spec.wrap.connection(CommandLine {

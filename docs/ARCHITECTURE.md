@@ -1201,9 +1201,15 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
 - **Warm connections and observed cache TTL.** A lease whose turn ends goes to Warm instead of ending, its
   connection kept. Its warm period is the longer of its model's published `cache_lifetime` and the TTL observed
   from its provider usage (when a connection reports `cache_write_long > 0`, x100 treats its cache lifetime as one
-  hour instead of five minutes). The end of that time is a job. The connections of the project lead and of agents whose open run has delegated request
-  extended cache TTL where their harness supports it, since their turns are separated by waits on their children,
-  while other agents keep the short sliding cache.
+  hour instead of five minutes). The end of that time is a job. The connections of the project lead and of agents whose open run has delegated ask
+  for the one-hour cache where their harness supports it, since their turns are separated by waits on their children.
+  Other agents start on the five-minute cache, whose writes cost less. **proposed (issue 202)** When an
+  agent on it waits more than five minutes for a tool, such as a slow build, the cache is lost and the next request
+  writes the whole context again. The daemon records such a wait as `LeaseEvent::LongPause`. From the second one in a
+  project, every connection that starts asks for one hour (`ProjectState::long_cache`). One wait can be an accident,
+  such as a server run as an ordinary command, and waits that overlap count once. Connections that are open keep what
+  they started with. Claude Code takes the lifetime from `CLAUDE_CODE_PROMPT_CACHE_TTL`, which its
+  documentation says needs 2.1.242; an older one keeps its default, one hour on a subscription.
 - **Session resume and LRU slot eviction.** Provider session continuity is decoupled from a live OS process.
   When a working agent hits a machine or login concurrency cap (`terminal_connections_per_login`), or a login's slots
   kept for delegators, the daemon evicts the oldest idle warm connection (`RetireReason::SlotNeeded`) to free its
