@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A large video plays to its end in the desktop app on a Mac (2026-12-28).** macOS gives each connection the
+  listener's non-blocking mode, so the app's own video server stopped when the player's buffer was full: 0.5 MB of a
+  16 MB video arrived. A request that came a moment late was dropped too. Checked by the tests in
+  `x100-app/src/viewer/video.rs`.
 - **A recording tells its agent the id a report needs (2026-12-27, issue 202).** `report` names evidence by its
   `evi_` id, and `record_evidence` gave back only the file's id, so an agent in a benchmark build had its report
   refused. It gives back both now. Checked by `x100-orch/tests/evidence.rs`.
