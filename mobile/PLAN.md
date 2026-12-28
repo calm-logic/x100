@@ -1,6 +1,6 @@
 # x100 mobile: plan (phase 1, plan only)
 
-Status: proposal. Nothing is built or installed. Waiting for the builder's go.
+Status: M1 is built. Of M2 the project list is built, refreshed on a timer. Of M3 a project opens its lead chat: read, live updates, send, and answers to questions. Everything else below is still a plan.
 Sources read: `x100/docs/PRODUCT.md`, `x100/docs/ARCHITECTURE.md` (Protocol, "Reaching a machine", relay decision of 2026-11-14), `x100/crates/x100-proto/PROTOCOL.md` (protocol 3, 104 methods).
 
 ## 1. What the app is

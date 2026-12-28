@@ -16,6 +16,7 @@ export const radius = 12;
 export const touchTarget = 48;
 
 export const type = {
+  small: { fontSize: 13, lineHeight: 18 },
   body: { fontSize: 16, lineHeight: 22 },
   title: { fontSize: 20, lineHeight: 26 },
   heading: { fontSize: 25, lineHeight: 31, fontWeight: '600' },

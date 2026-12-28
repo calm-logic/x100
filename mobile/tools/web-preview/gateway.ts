@@ -1,9 +1,11 @@
 import { base64 } from '@scure/base';
 import type { Endpoint, GatewayClient, Status } from '../../src/gateway/client';
 import { GatewayError } from '../../src/gateway/errors';
+import type { Notification } from '../../src/gateway/jsonRpc';
 import { REFUSED_CODE, type Project } from '../../src/gateway/protocol';
 import { signInMessage } from '../../src/gateway/signIn';
 import { FIXTURE_PROJECTS } from '../standin-gateway/fixtures';
+import { PreviewChat } from './chat';
 import { previewParam } from './query';
 
 const STEP_MS = 700;
@@ -21,6 +23,7 @@ function refusal(): GatewayError {
 class PreviewClient implements GatewayClient {
   private state: Status = { state: 'connected' };
   private readonly listeners = new Set<(status: Status) => void>();
+  private readonly subscribers = new Set<(notification: Notification) => void>();
 
   constructor(
     private readonly fingerprint256: string,
@@ -39,8 +42,17 @@ class PreviewClient implements GatewayClient {
     };
   }
 
-  subscribe(): () => void {
-    return () => undefined;
+  subscribe(listener: (notification: Notification) => void): () => void {
+    this.subscribers.add(listener);
+    return () => {
+      this.subscribers.delete(listener);
+    };
+  }
+
+  notify(notification: Notification): void {
+    for (const listener of this.subscribers) {
+      listener(notification);
+    }
   }
 
   call(method: string, params: unknown): Promise<unknown> {
@@ -114,7 +126,8 @@ const FLAP_DROP_MS = 2000;
 let flapConnects = 0;
 
 function simulated(fingerprint256: string, net: string, variant: string): PreviewClient {
-  const client: PreviewClient = new PreviewClient(fingerprint256, async (method) => {
+  const chat = new PreviewChat(previewParam('chat', 'fixture'), (notification) => client.notify(notification));
+  const client: PreviewClient = new PreviewClient(fingerprint256, async (method, params) => {
     await delay(STEP_MS);
     if (method === 'pair.redeem' && net === 'refused') {
       throw refusal();
@@ -140,6 +153,10 @@ function simulated(fingerprint256: string, net: string, variant: string): Previe
         setTimeout(() => client.end('socket closed'), FLAP_DROP_MS);
       }
       return { projects: previewProjects(variant) };
+    }
+    const answer = chat.answer(method, params);
+    if (answer !== null) {
+      return answer;
     }
     throw new GatewayError('rpc', `method not found: ${method}`, METHOD_NOT_FOUND_CODE);
   }, () => undefined);
@@ -172,7 +189,11 @@ function liveConnect(endpoint: Endpoint): Promise<GatewayClient> {
       client.end('connection closed');
     };
     socket.onmessage = (event: MessageEvent<string>) => {
-      const message = JSON.parse(event.data) as { id: number; result?: unknown; error?: { code: number; message: string } };
+      const message = JSON.parse(event.data) as Notification & { id?: number; result?: unknown; error?: { code: number; message: string } };
+      if (message.id === undefined) {
+        client.notify(message);
+        return;
+      }
       const waiter = pending.get(message.id);
       pending.delete(message.id);
       if (message.error !== undefined) {

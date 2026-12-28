@@ -39,7 +39,7 @@ x100 is free and open source.
 |---|---|
 | Desktop app | MVP |
 | Terminal interface (TUI) | MVP |
-| Mobile app | V2. The daemon's side is built; the app is in `mobile/`, reads the project list and is not released |
+| Mobile app | V2. The daemon's side is built; the app is in `mobile/`, lists the projects, opens a project's lead chat to read and send, and is not released |
 
 Every client is a view onto the same daemon, so each shows the same projects, chat and tabs.
 

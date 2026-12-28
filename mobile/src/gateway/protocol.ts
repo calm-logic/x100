@@ -29,6 +29,26 @@ export type Project = {
 };
 export type ProjectList = { projects: Project[] };
 
+export const LEAD_THREAD = 'lead';
+
+export type ThreadItem = {
+  item_id: string;
+  position: number;
+  at: number;
+  streaming?: boolean;
+  body: { type: string } & Record<string, unknown>;
+};
+export type ReadThread = { project: string; thread: string; after?: number; limit: number };
+export type ThreadPage = { slice: { rows: ThreadItem[]; cursor?: number; more: boolean } };
+export type SubscribeThread = { project: string; thread: string; after?: number; refresh?: number[] };
+export type ThreadSubscribed = { subscription: number; refreshed?: ThreadItem[] };
+export type ThreadNotice = { subscription: number; rows: ThreadItem[]; cursor?: number };
+export type Unsubscribe = { subscription: number };
+export type SubscriptionClosed = { subscription: number; because: string };
+
+export type SendChat = { project: string; body: string; attachments: string[]; in_reply_to: string | null };
+export type ChatSent = { message: string; granted: string[] };
+
 export type Empty = Record<string, never>;
 
 export type Methods = {
@@ -38,6 +58,10 @@ export type Methods = {
   'auth.challenge': { params: ChallengeRequest; result: ChallengeIssued };
   'auth.prove': { params: ChallengeProof; result: Empty };
   'projects.list': { params: Empty; result: ProjectList };
+  'threads.read': { params: ReadThread; result: ThreadPage };
+  'threads.subscribe': { params: SubscribeThread; result: ThreadSubscribed };
+  unsubscribe: { params: Unsubscribe; result: Empty };
+  'chat.send': { params: SendChat; result: ChatSent };
 };
 
 export type MethodName = keyof Methods;

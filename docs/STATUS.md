@@ -240,6 +240,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
   launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+- **The phone app opens a project's lead chat (2026-12-27).** A tap on a project shows its lead thread, follows it
+  through `threads.subscribe`, sends with `chat.send`, and answers a question by its options or in words. Text in the
+  chat has headings, lists, bold and code. The daemon did not change. The chat shows every conversation of the project
+  in one list, since a lead thread's rows do not say which one they belong to. A message goes to the first
+  conversation, or to the question it answers. A held action, a merge to review and a stopped agent still need the
+  desktop. Checked by `mobile/tests/unit/chat.test.ts` and `markdown.test.ts`, by the app's own code against a real
+  `x100d` with the fake harness over Tailscale Funnel, and by eye in the web preview. A Pixel 8 Pro paired with that
+  daemon and listed its project with the version before this one. Not checked: this version on a phone, the keyboard
+  over the message field, a real model, and iOS.
 - **A gateway for paired phones (2026-12-23).** The daemon serves JSON-RPC over WebSocket and TLS to phones with a
   paired P-256 key, off until `x100 gateway on` (see ARCHITECTURE, "Gateway"). `x100 gateway`, `x100 pair` and
   `x100 devices` manage it. Checked by `x100d/tests/gateway.rs`, `x100-tui/tests/gateway.rs` and the stored-log
