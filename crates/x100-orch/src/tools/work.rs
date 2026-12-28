@@ -95,6 +95,7 @@ pub(super) fn delegate(
                 }
             }
             let parent = delegated_parent(at, *parent)?;
+            first_version_first(at, parent)?;
             let id = new_id(at.ctx.clock, TaskId::new);
             let task = Task {
                 id,
@@ -221,6 +222,34 @@ pub(super) fn delegate(
         reply: Some(pending_reply(id, assignee, run, reuse, priority)),
         ..Plan::default()
     })
+}
+
+const NO_VERSION_YET: &str = "Every part you handed out is in, and the builder has no version yet, so \
+     x100 held this once.";
+
+fn first_version_first(at: &At, parent: TaskId) -> Result<(), Refusal> {
+    let whole = at.state.ancestry(parent).last().copied();
+    let Some((whole, since)) = whole
+        .filter(|_| at.is_lead())
+        .and_then(|w| Some((w, at.state.every_part_in_since(w)?)))
+    else {
+        return Ok(());
+    };
+    let held_already = at.state.actions().any(|a| {
+        a.action.agent == at.id()
+            && a.proposed >= since
+            && a.error.as_ref().is_some_and(|e| e.contains(NO_VERSION_YET))
+    });
+    if held_already {
+        return Ok(());
+    }
+    Err(format!(
+        "{NO_VERSION_YET} If this builds something they asked for that is not there at all, or the \
+         whole does not start or cannot do its main thing, make the same call again and it goes \
+         through. Otherwise report {whole} now. Fix yourself what is broken and takes a few minutes. \
+         What works and could be better goes into the report as not met: the review after your \
+         report sends it back with what it finds."
+    ))
 }
 
 fn held_instead(at: &At, task: &Delegated) -> Option<Delegated> {

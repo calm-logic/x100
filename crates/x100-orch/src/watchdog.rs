@@ -25,6 +25,8 @@ pub(crate) const OPEN_TOO_LONG: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub(crate) const WAITS_ON_NOBODY: Duration = Duration::from_secs(10 * 60);
 
+pub(crate) const REPORTS_SOON: Duration = Duration::from_secs(4 * 60);
+
 const SETTLE: Duration = Duration::from_secs(10 * 60);
 
 const STALLED_FINAL_REVIEW: &str = "The final review of the finished work has been running past \
@@ -314,6 +316,7 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             });
         }
     }
+    out.extend(state.tasks().filter_map(|t| unreported(state, t)));
     for a in state.agents() {
         let Some(m) = manager(a.id) else {
             continue;
@@ -357,6 +360,24 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
         }
     }
     out
+}
+
+fn unreported(state: &ProjectState, whole: &TaskRecord) -> Option<Candidate> {
+    let since = state.every_part_in_since(whole.task.id)?;
+    let holder = whole.state.assignment()?.assignee;
+    let works = state
+        .agent(holder)
+        .is_some_and(|a| a.state == AgentState::Working);
+    (works && state.stop_holding(holder).is_none()).then(|| Candidate {
+        manager: holder,
+        work: StuckWork::Unreported {
+            task: whole.task.id,
+            since,
+        },
+        due: since + REPORTS_SOON,
+        priority: whole.priority,
+        seq: whole.seq,
+    })
 }
 
 fn waits_on_nobody(state: &ProjectState, a: &AgentRecord) -> Option<Candidate> {

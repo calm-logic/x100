@@ -16,6 +16,7 @@ use x100_core::ledger::ChargeSource;
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessEnd;
 use x100_core::run::{Lease, LeaseGrant, LeaseStart, RoomWait, RunEvent};
+use x100_core::stuck::StuckWork;
 use x100_core::task::Opening;
 use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
@@ -883,6 +884,16 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
             n.agent(*agent),
             n.task(*task),
             leases::failure(failure)
+        ),
+        InboxItem::Stuck { work, .. } if item.is_only_for_the_running_turn() => format!(
+            "word from the watchdog that every part of {} is in and not reported",
+            work.iter()
+                .filter_map(|w| match w {
+                    StuckWork::Unreported { task, .. } => Some(n.task(*task)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
         InboxItem::Stuck { work, .. } => format!(
             "word from the watchdog that {} piece{} of work under it {} stuck",

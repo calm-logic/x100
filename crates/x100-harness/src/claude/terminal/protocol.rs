@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use x100_core::capacity::UsageWindow;
 use x100_core::harness::ProviderFailure;
+use x100_core::id::InboxItemId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
 use x100_core::run::Lease;
@@ -38,6 +39,7 @@ const WAKE_MARGIN: Duration = Duration::from_secs(60);
 const SHORTEST_WAKE: f64 = 60.0;
 const LONGEST_WAKE: f64 = 3600.0;
 const COMMAND_SHOWN: usize = 200;
+const LONGEST_ANSWER: usize = 9_000;
 
 #[derive(Debug, Clone, Copy)]
 struct PendingWake {
@@ -111,6 +113,7 @@ pub(crate) struct ClaudeTerminal {
     sources: Sources,
     screen: Screen,
     slow_checks: SlowChecks,
+    steers: Vec<String>,
 }
 
 impl ClaudeTerminal {
@@ -140,6 +143,7 @@ impl ClaudeTerminal {
             screen,
             setup,
             slow_checks: SlowChecks::default(),
+            steers: Vec::new(),
         }
     }
 
@@ -356,15 +360,31 @@ impl ClaudeTerminal {
         reply.is_some_and(|reply| reply.send(question).is_ok())
     }
 
-    fn tell_of_slow_checks(&mut self, event: &str, reply: Option<oneshot::Sender<Value>>) {
+    fn tell_with_the_result(
+        &mut self,
+        event: &str,
+        reply: Option<oneshot::Sender<Value>>,
+        fx: &mut Effects,
+    ) {
         let Some(reply) = reply else { return };
-        let Some(line) = self.slow_checks.tell() else {
+        let steers = std::mem::take(&mut self.steers);
+        let lines: Vec<String> = steers
+            .iter()
+            .cloned()
+            .chain(self.slow_checks.tell())
+            .collect();
+        if lines.is_empty() {
             return;
-        };
-        let _ = reply.send(json!({ "hookSpecificOutput": {
+        }
+        let answered = reply.send(json!({ "hookSpecificOutput": {
             "hookEventName": event,
-            "additionalContext": line,
+            "additionalContext": lines.join("\n\n"),
         }}));
+        if answered.is_ok() {
+            for steer in steers {
+                fx.emit(ConnectionOutput::InputConfirmed(steer));
+            }
+        }
     }
 
     fn end_unless_in_background(&mut self, fx: &mut Effects) {
@@ -613,7 +633,7 @@ impl Protocol for ClaudeTerminal {
                     self.slow_checks.ran(command, Duration::from_millis(took));
                 }
                 if !call_id.starts_with(CALL_INSIDE_A_SCRIPT) {
-                    self.tell_of_slow_checks(&call.event, call.reply);
+                    self.tell_with_the_result(&call.event, call.reply, fx);
                 }
                 let is_error = call.event == "PostToolUseFailure";
                 let output = if is_error {
@@ -817,6 +837,23 @@ impl Protocol for ClaudeTerminal {
         self.watch_files(fx);
     }
 
+    fn steer(
+        &mut self,
+        _items: Vec<InboxItemId>,
+        text: String,
+        _fx: &mut Effects,
+    ) -> Result<(), InputError> {
+        if self.phase != Some(Phase::Turn) || self.background {
+            return Err(InputError::NotInTurn);
+        }
+        let queued: usize = self.steers.iter().map(|s| s.chars().count()).sum();
+        if queued + text.chars().count() > LONGEST_ANSWER {
+            return Err(InputError::Unsupported("steer with so long a text"));
+        }
+        self.steers.push(text);
+        Ok(())
+    }
+
     fn input(&mut self, input: Input, fx: &mut Effects) -> Result<(), InputError> {
         match input {
             Input::Turn(text) => {
@@ -824,6 +861,7 @@ impl Protocol for ClaudeTerminal {
                 self.turn += 1;
                 self.idle = false;
                 self.slow_checks = SlowChecks::default();
+                self.steers.clear();
                 let text = crate::protocol::turn_text(&mut self.pending_initial, text);
                 let text = text.replace('\x1b', "");
                 let mut paste = b"\x1b[200~".to_vec();
@@ -834,6 +872,7 @@ impl Protocol for ClaudeTerminal {
                     Key::Pause(ENTER_AFTER_PASTE),
                     Key::Bytes(b"\r".to_vec()),
                 ]);
+                fx.emit(ConnectionOutput::SteerReady(self.turn as u32));
             }
             Input::Compact => {
                 self.phase = Some(Phase::Compaction);
@@ -1051,6 +1090,60 @@ mod tests {
         assert_eq!(
             answer_to(&mut claude, "PostToolUse", call("Poll", "toolu_3")),
             None
+        );
+    }
+
+    #[test]
+    fn a_steer_reaches_the_model_with_the_next_result_it_reads_and_is_confirmed_then() {
+        let (mut claude, _dir) = mid_turn("");
+        let steer = |claude: &mut ClaudeTerminal, text: &str| {
+            claude.steer(vec![], text.into(), &mut Effects::default())
+        };
+        steer(&mut claude, "Use blue.").unwrap();
+        steer(&mut claude, "And round corners.").unwrap();
+        assert_eq!(
+            answer_to(&mut claude, "PostToolUse", call("Read", "repl_a")),
+            None,
+            "a script's own calls are not read by the model"
+        );
+        let (tx, mut rx) = oneshot::channel();
+        let mut fx = Effects::default();
+        claude.hook(
+            HookCall {
+                event: "PostToolUse".into(),
+                body: call("Read", "toolu_1"),
+                reply: Some(tx),
+            },
+            &mut fx,
+        );
+        let answer = rx.try_recv().unwrap();
+        assert_eq!(
+            answer["hookSpecificOutput"]["additionalContext"],
+            "Use blue.\n\nAnd round corners."
+        );
+        for text in ["Use blue.", "And round corners."] {
+            let confirmed = ConnectionOutput::InputConfirmed(text.into());
+            assert!(fx.emit.contains(&confirmed), "{:?}", fx.emit);
+        }
+        assert_eq!(
+            answer_to(&mut claude, "PostToolUse", call("Read", "toolu_2")),
+            None,
+            "it is told once"
+        );
+    }
+
+    #[test]
+    fn a_steer_too_long_for_an_answer_or_outside_a_turn_is_refused() {
+        let (mut claude, _dir) = mid_turn("");
+        let mut fx = Effects::default();
+        assert!(matches!(
+            claude.steer(vec![], "x".repeat(LONGEST_ANSWER + 1), &mut fx),
+            Err(InputError::Unsupported(_))
+        ));
+        claude.end_turn(&mut fx);
+        assert_eq!(
+            claude.steer(vec![], "late".into(), &mut fx),
+            Err(InputError::NotInTurn)
         );
     }
 

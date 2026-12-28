@@ -216,7 +216,7 @@ impl Loop {
                     }
                     match &event.event {
                         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what, .. } } => {
-                            if matches!(what, InboxItem::Comment { .. } | InboxItem::Message { .. }) {
+                            if matches!(what, InboxItem::Comment { .. } | InboxItem::Message { .. } | InboxItem::Stuck { .. }) {
                                 self.inbox_changed(Some(*agent));
                             }
                             self.no_room.remove(agent);

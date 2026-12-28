@@ -1068,3 +1068,35 @@ async fn claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeo
     w.handle.stop().await;
     s.assert_nothing_left_the_machine();
 }
+
+#[tokio::test]
+async fn claude_in_a_terminal_reads_a_steer_with_the_result_of_the_call_it_arrived_during() {
+    let Some(s) = setup().await else { return };
+    let before = s.provider.requests().len();
+    s.provider.reply(Reply::Tool {
+        name: "Bash".into(),
+        input: json!({ "command": "sleep 3; echo built", "description": "Build" }),
+    });
+    s.provider.reply(Reply::Text("Blue it is.".into()));
+    let mut w = s.start(s.spec(64)).await;
+    w.handle.turn("Build it.").await.unwrap();
+    w.until(|o| matches!(unplaced(o), ConnectionOutput::ToolCall { .. }))
+        .await;
+    w.handle
+        .control()
+        .steer(1, Vec::new(), "Make it blue.".into())
+        .await
+        .unwrap();
+    let out = w.until_end().await;
+    w.handle.stop().await;
+    let confirmed = ConnectionOutput::InputConfirmed("Make it blue.".into());
+    assert!(out.contains(&confirmed), "{out:#?}");
+    let asked = s.provider.requests();
+    let read: Vec<bool> = asked[before..]
+        .iter()
+        .map(|r| r.body["messages"].to_string())
+        .filter(|m| m.contains("Build it."))
+        .map(|m| m.contains("Make it blue."))
+        .collect();
+    assert_eq!(read, [false, true], "the model reads it with the result");
+}

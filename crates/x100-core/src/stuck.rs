@@ -28,6 +28,10 @@ pub enum StuckWork {
         retired: bool,
         since: Timestamp,
     },
+    Unreported {
+        task: TaskId,
+        since: Timestamp,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -37,6 +41,7 @@ pub enum StuckKey {
     Room(AgentId),
     Open,
     Gone(TaskId),
+    Unreported(TaskId),
 }
 
 impl StuckWork {
@@ -46,6 +51,7 @@ impl StuckWork {
             StuckWork::Room { agent, .. } => StuckKey::Room(*agent),
             StuckWork::Open { .. } => StuckKey::Open,
             StuckWork::Gone { task, .. } => StuckKey::Gone(*task),
+            StuckWork::Unreported { task, .. } => StuckKey::Unreported(*task),
         }
     }
 
@@ -54,7 +60,8 @@ impl StuckWork {
             StuckWork::Review { since, .. }
             | StuckWork::Room { since, .. }
             | StuckWork::Open { since, .. }
-            | StuckWork::Gone { since, .. } => *since,
+            | StuckWork::Gone { since, .. }
+            | StuckWork::Unreported { since, .. } => *since,
         }
     }
 }

@@ -5,6 +5,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A lead delivers a first version before it improves what works (2026-12-28, issue 202).** In ten benchmark builds
+  the time from the last part to the lead's report ran from 3 to 17 minutes, and the longest were mostly spent on
+  something that already worked. Where agents review only finished work, `delegate` is now refused once for a new
+  part when every part is in, and a lead still at work four minutes later is told to report. Whether it saves time
+  is not measured yet. Checked by `x100-orch/tests/lead_lands.rs` and `x100d/tests/handoff_restart.rs`.
+- **A message reaches a busy Claude Code agent with its next tool result (2026-12-28, issue 202).** It used to wait
+  until the agent called one of x100's own tools, which a lead testing its work may not do for many minutes. Only in
+  a terminal. Checked inside the real Claude Code by `x100-harness/tests/claude_terminal.rs`.
 - **An agent that keeps running a slow check is told what it costs (2026-12-28, issue 202).** In half of eight
   benchmark builds one part came in late because its agent ran its own full check again and again, or sat behind a
   web server. The guide already asked for only the case being fixed. Now x100 adds a line to the result when a script

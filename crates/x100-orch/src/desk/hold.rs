@@ -9,6 +9,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
 use x100_core::run::{Lease, LeaseEvent};
+use x100_core::stuck::StuckWork;
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ReadState, ThreadKey, steer_item_id};
 
 use super::{Desk, Ticket, fence};
@@ -502,6 +503,11 @@ fn is_steer(
                 to == agent && from != agent && s.descends_from(agent, from)
             }
             _ => false,
+        });
+    }
+    if let Some(InboxItem::Stuck { work, .. }) = item {
+        return work.iter().any(|w| {
+            matches!(w, StuckWork::Unreported { task, .. } if s.every_part_in_since(*task).is_some())
         });
     }
     let Some(InboxItem::Comment { on, comment }) = item else {

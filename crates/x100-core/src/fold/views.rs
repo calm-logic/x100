@@ -239,6 +239,24 @@ impl ProjectState {
             && !self.tasks.values().any(|t| t.reviews == Some(task))
     }
 
+    pub fn every_part_in_since(&self, whole: TaskId) -> Option<Timestamp> {
+        let TaskState::InProgress(held) = &self.tasks.get(&whole)?.state else {
+            return None;
+        };
+        if !self.wants_review_after(whole) {
+            return None;
+        }
+        let parts: Vec<_> = self
+            .subtasks(whole)
+            .filter(|t| !self.is_a_landing_of(held.assignee, t.task.id))
+            .collect();
+        parts
+            .iter()
+            .all(|t| t.state.is_finished())
+            .then(|| parts.iter().filter_map(|t| t.done_at).max())
+            .flatten()
+    }
+
     fn was_reviewed_as_finished(&self, task: TaskId) -> bool {
         self.tasks.get(&task).is_some_and(|t| {
             t.thread.iter().any(|e| {

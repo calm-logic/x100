@@ -13,6 +13,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::Party;
 use x100_core::run::{Failure, HandoffCause, LeaseStart, LeaseState, TakeoverCause};
+use x100_core::stuck::StuckKey;
 use x100_core::task::{Report, TaskState};
 
 fn reported(p: &ProjectState, task: TaskId) -> Option<Report> {
@@ -269,5 +270,53 @@ async fn a_project_with_long_pauses_keeps_the_long_cache_after_a_restart() {
 
     rig.kill_and_restart_daemon().await;
     assert!(rig.state().long_cache(a));
+    rig.finish().await;
+}
+
+const POLISH: &str = r#"
+[[turn]]
+when = { input_contains = "A task for you: SCENARIO POLISH" }
+steps = [
+  { call = { delegate = { name = "Part A", task = { new = { title = "Part A", ask = "Build part A.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Part A is out.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Part A" }
+steps = [
+  { write = "a.txt", content = "part A" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part A." } } },
+]
+
+[[turn]]
+when = { input_contains = "Landed: " }
+steps = [
+  { run = "until [ -e go ]; do sleep 0.05; done" },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "It is built.", coverage = [{ spec = "specs/request.md#request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }] } } },
+]
+"#;
+
+fn told_to_report(p: &ProjectState, lead: AgentId) -> Option<()> {
+    let told = p.stuck_told(lead)?;
+    let unreported = |k: &StuckKey| matches!(k, StuckKey::Unreported(_));
+    told.keys.iter().any(unreported).then_some(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lead_told_that_every_part_is_in_is_not_told_again_after_a_restart() {
+    let turns = format!("{}{POLISH}", set_up("POLISH"));
+    let mut rig = Rig::start("polish", &turns).await;
+    let whole = rig.brief("POLISH").await;
+    rig.calls(rig.lead, "until [").await;
+    rig.clock_to(START + Duration::from_secs(4 * 60)).await;
+    let lead = rig.lead;
+    rig.until("the lead is told", |p| told_to_report(p, lead))
+        .await;
+    std::fs::write(rig.worktree(lead).join("go"), "").unwrap();
+    rig.until("the whole is reported", |p| reported(p, whole))
+        .await;
+    let before = rig.state().stuck_told(lead).cloned();
+    rig.kill_and_restart_daemon().await;
+    assert_eq!(rig.state().stuck_told(lead).cloned(), before);
     rig.finish().await;
 }
