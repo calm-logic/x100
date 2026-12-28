@@ -26,7 +26,7 @@ pub(crate) const UNDER_WAY: &str = "The recording is under way. Its file, or why
      made, comes to your inbox.";
 
 const AUTHOR_NEXT: &str = "The recording is in the project's files, linked to the task. Report \
-     the task when its work is done.";
+     the task when its work is done, and name `evidence` in the `coverage` it shows.";
 
 const REVIEWER_NEXT: &str = "The recording is in the project's files, linked to the task you \
      review. To show a fault with it, put its `file` in the `attachments` of your `comment`.";
@@ -70,7 +70,9 @@ pub(crate) async fn finish(
                 } else {
                     AUTHOR_NEXT
                 };
+                let evidence = new_id(w.clock(), EvidenceId::new);
                 let reply = json!({
+                    "evidence": evidence,
                     "file": file.id,
                     "name": file.name,
                     "frames": recording.frames,
@@ -79,7 +81,7 @@ pub(crate) async fn finish(
                 .to_string();
                 let file_id = file.id;
                 let item = EvidenceItem {
-                    id: new_id(w.clock(), EvidenceId::new),
+                    id: evidence,
                     task: job.evidence.task,
                     comment: None,
                     captured_on: EnvironmentId::local(),
