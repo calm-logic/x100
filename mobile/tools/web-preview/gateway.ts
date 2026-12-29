@@ -7,6 +7,7 @@ import { signInMessage } from '../../src/gateway/signIn';
 import { FIXTURE_PROJECTS } from '../standin-gateway/fixtures';
 import { PreviewChat } from './chat';
 import { previewParam } from './query';
+import { PreviewWaiting } from './waiting';
 
 const STEP_MS = 700;
 const METHOD_NOT_FOUND_CODE = -32601;
@@ -127,6 +128,7 @@ let flapConnects = 0;
 
 function simulated(fingerprint256: string, net: string, variant: string): PreviewClient {
   const chat = new PreviewChat(previewParam('chat', 'fixture'), (notification) => client.notify(notification));
+  const waiting = new PreviewWaiting(previewParam('waiting', 'fixture'));
   const client: PreviewClient = new PreviewClient(fingerprint256, async (method, params) => {
     await delay(STEP_MS);
     if (method === 'pair.redeem' && net === 'refused') {
@@ -152,9 +154,9 @@ function simulated(fingerprint256: string, net: string, variant: string): Previe
       if (net === 'flap') {
         setTimeout(() => client.end('socket closed'), FLAP_DROP_MS);
       }
-      return { projects: previewProjects(variant) };
+      return { projects: waiting.counted(previewProjects(variant)) };
     }
-    const answer = chat.answer(method, params);
+    const answer = chat.answer(method, params) ?? waiting.answer(method, params);
     if (answer !== null) {
       return answer;
     }

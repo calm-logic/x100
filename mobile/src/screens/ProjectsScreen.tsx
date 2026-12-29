@@ -4,11 +4,33 @@ import type { Project } from '../gateway/protocol';
 import { color, radius, space, touchTarget, type } from '../theme/tokens';
 import { ConnectionStatus, type ConnectionProps } from './ConnectionStatus';
 
+function stateOf(project: Project): string {
+  if (project.paused === true) {
+    return 'Paused';
+  }
+  return project.live ? 'Live' : 'Idle';
+}
+
+function WaitingRow({ count, onOpen }: { count: number; onOpen: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Waiting on you, ${count}`}
+      onPress={onOpen}
+      style={({ pressed }) => [styles.waiting, pressed && styles.pressed]}
+    >
+      <Text style={[type.strong, styles.ink, styles.rowText]}>Waiting on you</Text>
+      <Text style={[type.strong, styles.ink]}>{count}</Text>
+      <Text style={styles.chevron}>›</Text>
+    </Pressable>
+  );
+}
+
 function ProjectRow({ project, onOpen }: { project: Project; onOpen: () => void }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${project.name}, ${project.live ? 'live' : 'idle'}`}
+      accessibilityLabel={`${project.name}, ${stateOf(project).toLowerCase()}`}
       onPress={onOpen}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
@@ -17,16 +39,17 @@ function ProjectRow({ project, onOpen }: { project: Project; onOpen: () => void 
         <Text style={[type.strong, styles.ink]} numberOfLines={2}>
           {project.name}
         </Text>
-        <Text style={styles.muted}>{project.live ? 'Live' : 'Idle'}</Text>
+        <Text style={styles.muted}>{stateOf(project)}</Text>
       </View>
       <Text style={styles.chevron}>›</Text>
     </Pressable>
   );
 }
 
-type Props = ConnectionProps & { daemonName: string; onOpen: (project: Project) => void };
+type Props = ConnectionProps & { daemonName: string; onOpen: (project: Project) => void; onOpenWaiting: () => void };
 
-export function ProjectsScreen({ snapshot, now, onRetry, daemonName, onOpen }: Props) {
+export function ProjectsScreen({ snapshot, now, onRetry, daemonName, onOpen, onOpenWaiting }: Props) {
+  const waiting = (snapshot.projects ?? []).filter((project) => !project.archived).reduce((sum, project) => sum + (project.waiting ?? 0), 0);
   const lastKnownAt = snapshot.current ? null : snapshot.listedAt;
   return (
     <View style={styles.body}>
@@ -40,6 +63,7 @@ export function ProjectsScreen({ snapshot, now, onRetry, daemonName, onOpen }: P
           <Text style={styles.muted}>Last known list from {clock(lastKnownAt)}.</Text>
         </View>
       )}
+      {waiting === 0 ? null : <WaitingRow count={waiting} onOpen={onOpenWaiting} />}
       {snapshot.projects === null ? null : (
         <FlatList
           style={styles.list}
@@ -63,6 +87,15 @@ const styles = StyleSheet.create({
     padding: space.md,
     borderRadius: radius,
     backgroundColor: color.field,
+  },
+  waiting: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: touchTarget,
+    padding: space.md,
+    borderRadius: radius,
+    backgroundColor: color.surface,
   },
   list: { flex: 1 },
   row: {

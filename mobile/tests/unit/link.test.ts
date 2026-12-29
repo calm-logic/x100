@@ -156,18 +156,23 @@ describe('link session: connecting and the list', () => {
     session.stop();
   });
 
-  it('hands out its client only while connected, and lists more often while a project is open', async () => {
+  it('hands out its client only while connected, and lists at once and more often when a screen opens', async () => {
     const client = connected();
     const { session, clock } = harness([client]);
     assert.equal(session.state.client, null);
     session.start();
     await settle();
     assert.equal(session.state.client, client);
+    const lists = () => client.log.filter((method) => method === 'projects.list').length;
     session.watchClosely(true);
+    await settle();
+    assert.equal(lists(), 2);
     assert.deepEqual(clock.delays(), [CLOSE_REFRESH_MS]);
     await clock.advance(CLOSE_REFRESH_MS);
-    assert.equal(client.log.filter((method) => method === 'projects.list').length, 2);
+    assert.equal(lists(), 3);
     session.watchClosely(false);
+    await settle();
+    assert.equal(lists(), 4);
     assert.deepEqual(clock.delays(), [REFRESH_MS]);
     client.emit({ state: 'closed', reason: 'gone' });
     assert.equal(session.state.client, null);

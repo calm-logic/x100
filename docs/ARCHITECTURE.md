@@ -156,7 +156,8 @@ and shown to sandboxes, not run by the builder.
   except `x100-sandbox` using `x100-skills` to mount read-only skill assets.
 - `x100-seatbelt` depends on no other crate of the workspace. Only `x100-sandbox` depends on it, and only on macOS.
 - `x100-remote` depends on `x100-core` only.
-- `x100-orch` sits on all of those, and `x100d` on everything. Reflection is carried out inside `x100-orch`.
+- `x100-orch` sits on all of those, and `x100d` on everything, `x100-client` included for the words of
+  `waiting.list`. Reflection is carried out inside `x100-orch`.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
   `x100-client`.
 - `x100-preview` depends on no other crate of the workspace. `x100-app` depends on it.
@@ -6259,6 +6260,11 @@ protocol's side of it is in the [Gateway section of PROTOCOL.md](../crates/x100-
 - **A phone gives the agents no path.** A chat message from a phone that names a path with `@` is refused, since that
   would share the folder with the project's agents. So is approving an agent's request for a path. A phone may deny
   one.
+- **What waits, in words.** `waiting.list` gives a phone everything that waits for the builder, in every project, in
+  the words `x100-client` gives the other clients, so the phone needs neither a project's whole state nor a second
+  copy of the wording. A wait on a harness names the harness and its login folder there. A text over 4,000 characters
+  is cut and marked, and the app offers no approval of an action it cannot show whole. The changed lines of a merge
+  (`merges.diff`) stay on the desktop: the phone shows how much changed and what the agent reported.
 - **What a phone is worth.** Whoever holds a paired phone can ask a project's agents for anything they are able to do,
   and approve the other actions they are held for. With `run_without_sandbox` on that is anything the builder can do on
   the machine, and `x100 pair` says so.

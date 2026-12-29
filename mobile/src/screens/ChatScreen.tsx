@@ -8,6 +8,7 @@ import type { Project } from '../gateway/protocol';
 import { color, radius, space, touchTarget, type } from '../theme/tokens';
 import { ConnectionStatus, type ConnectionProps } from './ConnectionStatus';
 import { MessageText } from './MessageText';
+import { ScreenHeader } from './ScreenHeader';
 
 type Props = ConnectionProps & { project: Project; onBack: () => void };
 type Answer = (row: MessageRow, choice: Choice) => void;
@@ -118,17 +119,12 @@ export function ChatScreen({ project, onBack, ...connection }: Props) {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to projects" onPress={onBack} style={styles.back}>
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-        <View style={styles.title}>
-          <Text style={[type.strong, styles.ink]} numberOfLines={1}>
-            {project.name}
-          </Text>
-          <Text style={styles.small}>{current ? (project.live ? 'Working' : 'Idle') : 'Not current'}</Text>
-        </View>
-      </View>
+      <ScreenHeader
+        title={project.name}
+        line={current ? (project.live ? 'Working' : 'Idle') : 'Not current'}
+        backLabel="Back"
+        onBack={onBack}
+      />
       {connection.snapshot.phase === 'connected' ? null : (
         <View style={styles.banner}>
           <ConnectionStatus {...connection} />
@@ -194,10 +190,6 @@ export function ChatScreen({ project, onBack, ...connection }: Props) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingRight: space.md, paddingVertical: space.xs },
-  back: { width: touchTarget, height: touchTarget, alignItems: 'center', justifyContent: 'center' },
-  backText: { fontSize: 32, lineHeight: 36, color: color.ink },
-  title: { flex: 1 },
   ink: { color: color.ink },
   muted: { ...type.body, color: color.muted },
   small: { ...type.small, color: color.muted },

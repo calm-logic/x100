@@ -10,6 +10,7 @@ fn every_method_is_real_and_listed_here() {
         "threads.list",
         "usage.tools",
         "needs.open",
+        "waiting.list",
         "runs.list",
         "threads.read",
         "threads.search",

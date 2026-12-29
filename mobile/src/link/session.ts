@@ -93,7 +93,8 @@ export class LinkSession {
   watchClosely(on: boolean): void {
     this.refreshMs = on ? CLOSE_REFRESH_MS : REFRESH_MS;
     if (this.snapshot.phase === 'connected') {
-      this.scheduleRefresh(this.generation);
+      this.clearTimer();
+      void this.refresh(this.generation);
     }
   }
 

@@ -256,12 +256,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
   launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+- **The phone app settles what waits for the builder (2026-12-27).** "Waiting on you" lists what waits in every
+  project, from the new `waiting.list`, which words it with `x100-client` as the other clients do. A tap opens one:
+  approve or deny a held action, approve a merge or send it back with a note, run a check again, resume a project, or
+  open the chat for a question. A usage limit, a stopped agent and the like are listed and settled on the desktop. The
+  phone offers no approval of a request for a path, which the gateway refuses anyway, or of an action too long to show
+  whole. It shows how much a merge changes and the agent's report, not the changed lines. Checked by
+  `x100d/tests/gateway.rs` and `review.rs`, by `mobile/tests/unit/waiting.test.ts`, by eye in the web preview, and by
+  the app's own code against a real `x100d` with the fake harness over Tailscale Funnel: it denied and approved a held
+  action, sent a merge back and approved it, and the merge landed. Not checked: this version on a phone, a real model,
+  and iOS.
 - **The phone app opens a project's lead chat (2026-12-27).** A tap on a project shows its lead thread, follows it
   through `threads.subscribe`, sends with `chat.send`, and answers a question by its options or in words. Text in the
   chat has headings, lists, bold and code. The daemon did not change. The chat shows every conversation of the project
   in one list, since a lead thread's rows do not say which one they belong to. A message goes to the first
-  conversation, or to the question it answers. A held action, a merge to review and a stopped agent still need the
-  desktop. Checked by `mobile/tests/unit/chat.test.ts` and `markdown.test.ts`, by the app's own code against a real
+  conversation, or to the question it answers. Checked by `mobile/tests/unit/chat.test.ts` and `markdown.test.ts`, by the app's own code against a real
   `x100d` with the fake harness over Tailscale Funnel, and by eye in the web preview. A Pixel 8 Pro paired with that
   daemon and listed its project with the version before this one. Not checked: this version on a phone, the keyboard
   over the message field, a real model, and iOS.

@@ -10,12 +10,13 @@ use x100_core::action::Decision;
 use x100_core::agent::AgentEvent;
 use x100_core::comment::{LineRef, Said, Target};
 use x100_core::event::ProjectEvent;
-use x100_core::fold::ProjectState;
+use x100_core::fold::{ProjectState, WaitingKind};
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckOutcome, FileBody, LineKind};
 use x100_core::task::TaskState;
+use x100_proto::ListWaiting;
 
 const FIRST: &str = "<html>\n<h1>Welcome</h1>\n<p>Fernleaf</p>\n</html>\n";
 const SECOND: &str = "<html>\n<h1>Welcome</h1>\n<p>Fernleaf Farms</p>\n</html>\n";
@@ -205,7 +206,30 @@ async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree()
         .unwrap();
     let dir = Path::new(&env.project_dir("fernleaf")).to_path_buf();
     let main_before = git(&dir, &["rev-parse", "HEAD"]).trim().to_owned();
-    let (task, _) = shipped(&client, project).await;
+    let (task, action) = shipped(&client, project).await;
+
+    let waits = client.request(ListWaiting {}).await.unwrap().waiting;
+    let [item] = &waits[..] else {
+        panic!("the merge alone waits: {waits:?}");
+    };
+    assert_eq!(
+        (item.project, item.name.as_deref()),
+        (project, Some("fernleaf"))
+    );
+    assert!(
+        matches!(item.waiting.kind, WaitingKind::Merge { action: a, task: t, .. } if (a, t) == (action, task)),
+        "{item:?}"
+    );
+    assert!(
+        item.title
+            .contains("waits for your review to merge into main"),
+        "{item:?}"
+    );
+    assert_eq!(
+        item.detail.as_deref(),
+        Some("2 files, +5 \u{2212}0\nSite written.")
+    );
+    assert!(!item.cut && !item.asks_for_a_path && item.why.is_none());
 
     let diff = client.merge_diff(project, task, 0).await.unwrap();
     assert_eq!(diff.base.0, main_before);

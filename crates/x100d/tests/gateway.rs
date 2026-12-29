@@ -783,6 +783,17 @@ async fn a_phone_can_give_the_agents_no_path() {
         })
         .await
         .expect("the request is held");
+    let waits = link.call("waiting.list", json!({})).await.unwrap();
+    let [item] = &waits["waiting"].as_array().unwrap()[..] else {
+        panic!("one thing waits: {waits}");
+    };
+    assert_eq!(item["name"], "paths");
+    assert_eq!(item["label"], "Held action");
+    assert_eq!(item["waiting"]["kind"]["held"]["action"], json!(action));
+    assert_eq!(item["asks_for_a_path"], true);
+    let title = item["title"].as_str().unwrap();
+    assert!(title.contains(&folder.display().to_string()), "{title}");
+
     let decide =
         |decision: Decision| json!({"project": project, "action": action, "decision": decision});
     assert_eq!(
@@ -807,4 +818,6 @@ async fn a_phone_can_give_the_agents_no_path() {
         .await
         .expect("a phone may deny it");
     assert_eq!(grants(), 0);
+    let waits = link.call("waiting.list", json!({})).await.unwrap();
+    assert_eq!(waits, json!({"waiting": []}));
 }
