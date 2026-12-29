@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent that starts a server as an ordinary command gets its turn back after two minutes (2026-12-28, issue
+  217).** In 2 of 14 benchmark builds an agent sat behind `python3 -m http.server` for more than nine minutes, until
+  the command's own limit. A command that runs on is now moved to the background, and the agent is still told when it
+  ends. Only for Claude Code in a terminal. Checked inside the real Claude Code by
+  `x100-harness/tests/claude_terminal.rs`.
 - **A lead delivers a first version before it improves what works (2026-12-28, issue 202).** In ten benchmark builds
   the time from the last part to the lead's report ran from 3 to 17 minutes, and the longest were mostly spent on
   something that already worked. Where agents review only finished work, `delegate` is now refused once for a new
