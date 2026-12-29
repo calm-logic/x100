@@ -20,14 +20,14 @@ type Props = {
   placeholder: string;
   canSend: boolean;
   problem: string | null;
-  answering?: { header: string; onDrop: () => void } | null;
+  about?: { line: string; onDrop: (() => void) | null; onAnswer: (() => void) | null } | null;
   models?: { overview: ChatOverview; pick: ChatPick; onPick: (pick: ChatPick) => void } | null;
   photos?: Photos | null;
   onDraft: (draft: string) => void;
   onSend: () => void;
 };
 
-export function Composer({ draft, placeholder, canSend, problem, answering = null, models = null, photos = null, onDraft, onSend }: Props) {
+export function Composer({ draft, placeholder, canSend, problem, about = null, models = null, photos = null, onDraft, onSend }: Props) {
   const styles = useStyles();
   const { color } = useTheme();
   const { bottom } = useSafeAreaInsets();
@@ -47,14 +47,21 @@ export function Composer({ draft, placeholder, canSend, problem, answering = nul
         </Text>
       )}
       <View style={styles.box}>
-        {answering === null ? null : (
-          <View style={styles.answering}>
+        {about === null ? null : (
+          <View style={styles.about}>
             <Text kind="small" tone="muted" numberOfLines={1} style={styles.grow}>
-              {`Answering ${answering.header}`}
+              {about.line}
             </Text>
-            <Tap label="Do not answer" hitSlop={10} onPress={answering.onDrop} style={styles.dropAnswer}>
-              <Icon of={X} size={14} tone="dim" />
-            </Tap>
+            {about.onAnswer === null ? null : (
+              <Tap label="Answer it" hitSlop={10} onPress={about.onAnswer}>
+                <Text kind="smallStrong">Answer it</Text>
+              </Tap>
+            )}
+            {about.onDrop === null ? null : (
+              <Tap label="Do not answer" hitSlop={10} onPress={about.onDrop} style={styles.dropAnswer}>
+                <Icon of={X} size={14} tone="dim" />
+              </Tap>
+            )}
           </View>
         )}
         {photos === null ? null : <Tray photos={photos} />}
@@ -106,7 +113,7 @@ const useStyles = themed(({ color, text }) =>
     outside: { paddingHorizontal: space.md, paddingTop: space.xs, gap: space.xs },
     problem: { paddingHorizontal: space.sm },
     box: { borderRadius: 24, backgroundColor: color.raised, padding: space.sm },
-    answering: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, paddingTop: space.xs },
+    about: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 28, paddingHorizontal: space.sm, paddingTop: space.xs },
     dropAnswer: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill },
     grow: { flex: 1 },
     line: { flexDirection: 'row', alignItems: 'flex-end' },

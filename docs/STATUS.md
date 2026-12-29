@@ -261,6 +261,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
   launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+- **A question that arrives while the builder types does not take the answer (2026-12-28).** In the phone app a draft
+  keeps what it was started for. A question that opens meanwhile is shown with "Answer it", and an answer to one that
+  was settled elsewhere goes as a new message and says so. Checked by `mobile/tests/unit/lead.test.ts` and by eye in
+  the web preview. Not checked: a real phone.
 - **A phone sends photos to the lead (2026-12-28).** The composer takes photos from the library or the camera, up to
   eight with a message, draws each again as a JPEG of at most 4 megapixels and sends it in parts with the new
   `files.upload_image_part`. The chat shows them, read back with `files.read`, which gives a phone images only. Checked

@@ -63,19 +63,21 @@ const PLAN = [
   '| Ends without one | 11 rows | 12 rows |',
 ].join('\n');
 
+export const QUESTION = {
+  header: 'Old format',
+  options: [
+    { label: 'Keep it', description: 'Both formats are read', recommended: true },
+    { label: 'Drop it', description: 'Old files stop opening' },
+  ],
+};
+
 export const LEAD_SAID: ThreadItem[] = [
   message(10, ago(48), 'builder_to_lead', 'The parser drops the last line of some files. Can you fix it?'),
   message(20, ago(46), 'lead_to_builder', PLAN),
   { ...item(30, 21, { type: 'lead_report', outcome: 'completed', summary: 'The parser keeps the last line. **12 tests pass** and the old files still open.', seq: 30, task: 'tsk_4' }, { author: 'Parser' }) },
   message(40, ago(20), 'builder_to_lead', 'Good. Now make it fast on large files.'),
   message(50, ago(2), 'lead_to_builder', 'Reading in blocks is 6 times faster, but it needs a new index at the end of each file.\n\nShould the old format keep working?', {
-    question: {
-      header: 'Old format',
-      options: [
-        { label: 'Keep it', description: 'Both formats are read', recommended: true },
-        { label: 'Drop it', description: 'Old files stop opening' },
-      ],
-    },
+    question: QUESTION,
   }),
 ];
 

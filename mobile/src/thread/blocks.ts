@@ -98,6 +98,16 @@ function picturesOf(attachments: unknown): Picture[] {
   return Array.isArray(attachments) ? attachments.map((file) => ({ id: textOf(file), uri: null })) : [];
 }
 
+export const FREE_FORM = 'free-form: ';
+
+export function withoutMark(text: string): string {
+  return text.startsWith(FREE_FORM) ? text.slice(FREE_FORM.length) : text;
+}
+
+export function answerText(text: string, inReplyTo: string | null): string {
+  return inReplyTo === null ? text : withoutMark(text);
+}
+
 function messageOf(placed: Placed, from: Speaker, author: string | null, text: string): MessageBlock {
   return { ...placed, kind: 'message', from, author, text, message: null, inReplyTo: null, question: null, pictures: [], running: false };
 }
@@ -295,7 +305,7 @@ class Builder {
           return;
         }
         this.blocks.push({
-          ...messageOf(placed, from, author, text),
+          ...messageOf(placed, from, author, answerText(text, textOrNull(body.in_reply_to))),
           message: textOrNull(body.message),
           inReplyTo: textOrNull(body.in_reply_to),
           question: readQuestion(body.question),

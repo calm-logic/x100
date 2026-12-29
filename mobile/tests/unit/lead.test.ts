@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { addressed, aimAt, type Aim } from '../../src/chat/aim';
+import { readDraft } from '../../src/chat/kept';
 import { conversationOf, leadBlocks, openQuestions, type LeadChat } from '../../src/chat/lead';
 import { pendingBlocks, type Pending } from '../../src/chat/outbox';
 import { effortsFor, pickLabel, withModel } from '../../src/chat/picks';
@@ -138,10 +140,50 @@ describe('sending', () => {
   });
 
   it('shows a message on its way until the chat has it, in its own conversation', () => {
-    const sent: Pending = { id: 'p1', text: 'hi', pictures: [], at: 1, target: { thread: 'msg_9' }, message: 'msg_9' };
+    const sent: Pending = { id: 'p1', text: 'hi', pictures: [], at: 1, target: { thread: 'msg_9' }, message: 'msg_9', inReplyTo: null };
     assert.equal(pendingBlocks([sent], { thread: 'msg_9' }, new Set()).length, 1);
     assert.equal(pendingBlocks([sent], 'primary', new Set()).length, 0);
     assert.equal(pendingBlocks([sent], { thread: 'msg_9' }, new Set(['msg_9'])).length, 0);
+  });
+});
+
+describe('answering a question', () => {
+  const question = { header: 'Colour', options: [{ label: 'Green', description: '', recommended: true }] };
+  const asked = said(1, 'lead_to_builder', 'Which?', { question });
+  const blocks = (chat: ThreadItem[]) => leadBlocks({ said: chat, worked: [], since: 0, overview: OVERVIEW, target: 'primary', taskConversations: new Map() });
+  const aim: Aim = { question: 'msg_1', header: 'Colour', options: true };
+
+  it('marks typed words as the desktop does, and hides the mark', () => {
+    assert.deepEqual(aimAt(openQuestions(blocks([asked]))[0]), aim);
+    const sent = addressed('Blue, please', aim, new Set());
+    assert.deepEqual(sent, { body: 'free-form: Blue, please', inReplyTo: 'msg_1' });
+    const answer = said(2, 'builder_to_lead', sent.body, { in_reply_to: 'msg_1' });
+    assert.deepEqual(blocks([asked, answer]).map(nameOf), ['Which?', 'Blue, please']);
+    assert.deepEqual(blocks([said(3, 'builder_to_lead', 'free-form: is a word')]).map(nameOf), ['free-form: is a word']);
+  });
+
+  it('leaves the words alone when the question has no options, and photos alone carry none', () => {
+    assert.equal(addressed('Blue', { ...aim, options: false }, new Set()).body, 'Blue');
+    assert.deepEqual(addressed('', aim, new Set()), { body: '', inReplyTo: 'msg_1' });
+  });
+
+  it('never answers another question once its own was answered elsewhere', () => {
+    assert.deepEqual(addressed('Blue', aim, new Set(['msg_1'])), { body: 'Blue', inReplyTo: null });
+    assert.deepEqual(addressed('Blue', 'lead', new Set()), { body: 'Blue', inReplyTo: null });
+  });
+
+  it('counts a question as answered while its answer is on the way', () => {
+    const sent: Pending = { id: 'p1', text: 'free-form: Blue', pictures: [], at: 1, target: 'primary', message: null, inReplyTo: 'msg_1' };
+    const drawn = [...blocks([asked]), ...pendingBlocks([sent], 'primary', new Set())];
+    assert.deepEqual(openQuestions(drawn), []);
+    assert.deepEqual(drawn.map(nameOf), ['Which?', 'Blue']);
+  });
+
+  it('keeps what a draft was written for, and takes an older draft as a message to the lead', () => {
+    assert.deepEqual(readDraft({ text: 'Blue', aim }), { text: 'Blue', aim });
+    assert.deepEqual(readDraft('Blue'), { text: 'Blue', aim: 'lead' });
+    assert.deepEqual(readDraft({ text: 'Blue', aim: { question: 1 } }), { text: 'Blue', aim: 'lead' });
+    assert.equal(readDraft(null), null);
   });
 });
 

@@ -5,6 +5,7 @@ import * as world from './world';
 
 const REPLY_MS = 1500;
 const WORK_MS = 5000;
+const ANSWERED_ELSEWHERE_MS = 6000;
 
 type Followed = { id: number; thread: string };
 
@@ -29,7 +30,7 @@ export class PreviewDaemon {
     const empty = variant === 'empty';
     this.fresh = empty ? this : new PreviewDaemon('empty', notify);
     this.threads = new Map([
-      ['lead', empty ? [] : [...world.LEAD_SAID]],
+      ['lead', empty ? [] : world.LEAD_SAID.filter(({ body }) => variant !== 'asks' || body.question === undefined)],
       [world.LEAD.run, empty ? [] : [...world.LEAD_WORK]],
       [world.WORKER.run, [...world.WORKER_ROWS]],
       ['tsk_4', [...world.TASK_ROWS]],
@@ -162,7 +163,10 @@ export class PreviewDaemon {
     setTimeout(() => this.add(world.LEAD.run, { type: 'tool_result', call: `call_${position}`, output: 'ok' }, position), REPLY_MS);
     setTimeout(() => {
       this.add(world.LEAD.run, { type: 'turn_ended', how: { type: 'completed' } }, position);
-      this.push('lead', world.message(position + 5, Date.now(), 'lead_to_builder', `Done: ${body}`));
+      this.push('lead', world.message(position + 5, Date.now(), 'lead_to_builder', `Done: ${body}`, this.variant === 'asks' ? { question: world.QUESTION } : {}));
+      if (this.variant === 'asks') {
+        setTimeout(() => this.push('lead', world.message(position + 6, Date.now(), 'builder_to_lead', 'free-form: Only until June', { in_reply_to: `msg_${position + 5}` })), ANSWERED_ELSEWHERE_MS);
+      }
     }, WORK_MS);
     return { message: sent, granted: [] };
   }

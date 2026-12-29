@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { recordOf } from '../format/values';
 import type { ThreadItem } from '../gateway/protocol';
+import { readAim, type Aim } from './aim';
 import { drop, keep, recall } from '../platform/kept';
 
 const KEPT_ITEMS = 40;
@@ -9,7 +11,18 @@ const SETTLE_MS = 1_500;
 const leadKey = (project: string) => `known.lead.${project}`;
 const draftKey = (project: string) => `known.draft.${project}`;
 
-export type KeptChat = { items: ThreadItem[] | null; draft: string };
+export type KeptDraft = { text: string; aim: Aim };
+export type KeptChat = { items: ThreadItem[] | null; draft: KeptDraft };
+
+const NO_DRAFT: KeptDraft = { text: '', aim: 'lead' };
+
+export function readDraft(value: unknown): KeptDraft | null {
+  if (typeof value === 'string') {
+    return { text: value, aim: 'lead' };
+  }
+  const { text, aim } = recordOf(value);
+  return typeof text === 'string' ? { text, aim: readAim(aim) } : null;
+}
 
 export function useKeptChat(project: string): KeptChat | null {
   const [kept, setKept] = useState<KeptChat | null>(null);
@@ -17,10 +30,10 @@ export function useKeptChat(project: string): KeptChat | null {
     let live = true;
     void Promise.all([
       recall(leadKey(project), (value) => (Array.isArray(value) ? (value as ThreadItem[]) : null)),
-      recall(draftKey(project), (value) => (typeof value === 'string' ? value : null)),
+      recall(draftKey(project), readDraft),
     ]).then(([items, draft]) => {
       if (live) {
-        setKept({ items, draft: draft ?? '' });
+        setKept({ items, draft: draft ?? NO_DRAFT });
       }
     });
     return () => {
@@ -46,8 +59,8 @@ export function useKeepLead(project: string, items: ThreadItem[] | null, current
   }, items);
 }
 
-export function keepDraft(project: string, draft: string): void {
-  if (draft === '') {
+export function keepDraft(project: string, draft: KeptDraft): void {
+  if (draft.text === '') {
     drop(draftKey(project));
     return;
   }
