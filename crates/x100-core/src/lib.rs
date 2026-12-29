@@ -27,6 +27,7 @@ pub mod machine;
 pub mod message;
 pub mod money;
 pub mod need;
+pub mod outside;
 pub mod party;
 pub mod pipeline;
 pub mod process;

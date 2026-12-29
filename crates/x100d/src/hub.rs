@@ -171,6 +171,7 @@ pub struct Hub {
     connections: AtomicUsize,
     stop: watch::Sender<bool>,
     pub(crate) gateway: crate::gateway::Gateway,
+    pub(crate) computers: crate::computers::Computers,
     exe: Option<ExeIdentity>,
     upgrading: OnceLock<PathBuf>,
 }
@@ -214,6 +215,7 @@ impl Hub {
             connections: AtomicUsize::new(0),
             stop,
             gateway: crate::gateway::Gateway::default(),
+            computers: crate::computers::Computers::default(),
             exe: ExeIdentity::current(),
             upgrading: OnceLock::new(),
         }

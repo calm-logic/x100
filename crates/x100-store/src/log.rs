@@ -364,7 +364,10 @@ impl Folded for ProjectState {
                         project_lead.map_or_else(|| "lead".into(), |c| c.to_string()),
                     ),
                     Route::DaemonToBuilder => (None, "daemon".into()),
-                    Route::BuilderToAgent { .. } | Route::Between { .. } => return,
+                    Route::BuilderToAgent { .. }
+                    | Route::Between { .. }
+                    | Route::ToOutside { .. }
+                    | Route::FromOutside { .. } => return,
                 };
                 out.push(NewThreadItem::for_lead(
                     format!("message:{}", m.id),

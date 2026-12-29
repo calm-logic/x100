@@ -1,3 +1,4 @@
+mod computers;
 mod daemon;
 mod gateway;
 mod integrations;
@@ -9,6 +10,7 @@ mod threads;
 
 use serde::{Deserialize, Serialize};
 
+pub use computers::*;
 pub use daemon::*;
 pub use gateway::*;
 pub use integrations::*;

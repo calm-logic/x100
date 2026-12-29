@@ -241,6 +241,16 @@ fn by(state: &x100_core::fold::ProjectState, e: &Envelope<ProjectEvent>) -> Stri
                 who(state, Party::Agent(from)),
                 who(state, Party::Agent(to))
             ),
+            Route::ToOutside { from, to } => format!(
+                "from {} to {} ({to})",
+                who(state, Party::Agent(from)),
+                m.outsider()
+            ),
+            Route::FromOutside { from, to } => format!(
+                "from {} ({from}) to {}",
+                m.outsider(),
+                who(state, Party::Agent(to))
+            ),
         },
         _ => match e.by {
             x100_core::party::Actor::Builder => "by the builder".into(),

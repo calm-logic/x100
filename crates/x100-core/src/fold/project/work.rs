@@ -519,6 +519,9 @@ impl ProjectState {
             self.agent_mut(from)?;
             self.agent_mut(to)?;
         }
+        if let Route::ToOutside { from: ours, .. } | Route::FromOutside { to: ours, .. } = m.route {
+            self.agent_mut(ours)?;
+        }
         if let Some(to) = m.in_reply_to {
             let original = self
                 .messages
@@ -554,7 +557,10 @@ impl ProjectState {
         }
         if !matches!(
             m.route,
-            Route::Between { .. } | Route::BuilderToAgent { .. }
+            Route::Between { .. }
+                | Route::BuilderToAgent { .. }
+                | Route::ToOutside { .. }
+                | Route::FromOutside { .. }
         ) {
             self.chat.push(ChatEntry {
                 seq: s.seq,

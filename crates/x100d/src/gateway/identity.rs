@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 pub(crate) struct Identity {
     pub(crate) certificate: [u8; 32],
     pub(crate) tls: Arc<ServerConfig>,
+    pub(crate) key: KeyPair,
 }
 
 const FILE: &str = "identity.pem";
@@ -52,6 +53,7 @@ fn parse(pem: &str) -> Result<Identity, String> {
         .map_err(|e| format!("no certificate: {e}"))?;
     let key = PrivateKeyDer::from_pem_slice(pem.as_bytes())
         .map_err(|e| format!("no private key: {e}"))?;
+    let pair = KeyPair::try_from(&key).map_err(|e| format!("no private key: {e}"))?;
     let certificate = Sha256::digest(&cert).into();
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let tls = ServerConfig::builder_with_provider(provider)
@@ -63,6 +65,7 @@ fn parse(pem: &str) -> Result<Identity, String> {
     Ok(Identity {
         certificate,
         tls: Arc::new(tls),
+        key: pair,
     })
 }
 

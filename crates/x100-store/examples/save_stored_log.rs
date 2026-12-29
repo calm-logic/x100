@@ -35,6 +35,11 @@ fn main() {
         .collect();
     rename.extend(clipped);
     rename.extend(own_address().map(|ip| (ip.to_string(), "10.0.0.2".into())));
+    let host = nix::unistd::gethostname().unwrap_or_default();
+    let host = host.to_string_lossy();
+    if !["", "x100"].contains(&&*host) {
+        rename.push((host.into_owned(), "computer".into()));
+    }
     rename.sort_by_key(|(from, _)| std::cmp::Reverse(from.len()));
 
     fixture::dump(kept, to, &rename);

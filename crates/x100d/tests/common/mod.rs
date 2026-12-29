@@ -280,7 +280,13 @@ impl Env {
             .name()
             .unwrap_or("main")
             .replace("::", "-");
-        let to = Path::new(&to).join(test);
+        let to = (1..)
+            .map(|n| match n {
+                1 => Path::new(&to).join(&test),
+                n => Path::new(&to).join(format!("{test}-{n}")),
+            })
+            .find(|to| !to.exists())
+            .expect("a folder that no other daemon of the test took");
         let mut dbs = vec![(self.data.clone(), to.clone())];
         if let Ok(projects) = std::fs::read_dir(self.data.join("projects")) {
             dbs.extend(projects.flatten().map(|p| {

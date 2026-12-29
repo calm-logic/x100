@@ -131,6 +131,7 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             }
         }
         ToolCall::UpdateProjectSettings { .. } => "update operational project settings".into(),
+        ToolCall::OtherAgents {} => "list the agents of other projects".into(),
         ToolCall::ListCodebases {} => "list the project's codebases".into(),
         ToolCall::AddCodebase { name, .. } => format!("add codebase {}", quote(name)),
         ToolCall::Environments {} => "list environments available to this run".into(),

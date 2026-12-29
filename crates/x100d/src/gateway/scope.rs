@@ -8,10 +8,13 @@ pub(crate) enum Scope {
     PreAuth,
     Read,
     Write,
+    Computer,
     Denied(&'static str),
 }
 
 const NOT_FROM_A_PHONE: Scope = Scope::Denied("not allowed from a paired phone");
+
+pub(crate) const NOT_FROM_A_COMPUTER: &str = "not allowed from a linked computer";
 
 const SHARES_A_PATH: Scope = Scope::Denied(
     "a message from a paired phone cannot share a path with @: send it from the desktop app or the terminal interface",
@@ -46,7 +49,10 @@ pub(crate) fn scope(call: &Call) -> Scope {
         Call::Hello(_)
         | Call::RedeemPairing(_)
         | Call::ChallengeRequest(_)
+        | Call::JoinComputer(_)
         | Call::ProveChallenge(_) => Scope::PreAuth,
+
+        Call::ReadComputer(_) | Call::DeliverMessage(_) | Call::LeaveComputer(_) => Scope::Computer,
 
         Call::ReadLog(p) => match p.log {
             LogId::Project(_) => Scope::Read,
@@ -78,6 +84,7 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::ReadCommit(_)
         | Call::ReadFile(_)
         | Call::ReadInbox(_)
+        | Call::ListComputers(_)
         | Call::ReadWaits(_) => Scope::Read,
 
         Call::SendChat(p) if !mentions(&p.body).is_empty() => SHARES_A_PATH,
@@ -165,7 +172,10 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::SetGateway(_)
         | Call::PairGateway(_)
         | Call::ListDevices(_)
-        | Call::RevokeDevice(_) => NOT_FROM_A_PHONE,
+        | Call::RevokeDevice(_)
+        | Call::InviteComputer(_)
+        | Call::LinkComputer(_)
+        | Call::UnlinkComputer(_) => NOT_FROM_A_PHONE,
     }
 }
 
@@ -254,6 +264,8 @@ mod tests {
             ("daemon.get", json!({})),
             ("gateway.pair", json!({})),
             ("devices.list", json!({})),
+            ("computers.invite", json!({})),
+            ("computers.link", json!({"code": "x"})),
             ("integrations.list", json!({})),
             ("machines.list", json!({})),
         ] {

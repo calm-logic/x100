@@ -224,6 +224,7 @@ mod reply_tests {
                     }),
                     thread: None,
                     written: None,
+                    outside: None,
                 }),
             );
         }

@@ -5,7 +5,7 @@ use crate::bytes::Bytes;
 use crate::capacity::{Account, Backoff, UsageWindow};
 use crate::credential::{Credential, CredentialScope};
 use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine, PassedOver};
-use crate::id::{CredentialRef, DeviceId, HarnessId, JobId, MachineId, ProjectId};
+use crate::id::{ComputerId, CredentialRef, DeviceId, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{DaemonJob, Job, JobEvent};
 use crate::machine::{HostKey, MachineHealth};
 use crate::settings::DaemonSetting;
@@ -104,9 +104,25 @@ pub enum DaemonEvent {
         device: DeviceId,
         name: String,
         key: Bytes,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<ComputerId>,
     },
     DeviceRevoked {
         device: DeviceId,
+    },
+    ComputerLinked {
+        computer: ComputerId,
+        name: String,
+        key: Bytes,
+        gateway: String,
+        fingerprint: String,
+    },
+    ComputerMoved {
+        computer: ComputerId,
+        gateway: String,
+    },
+    ComputerUnlinked {
+        computer: ComputerId,
     },
 }
 

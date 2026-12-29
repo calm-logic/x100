@@ -97,6 +97,7 @@ ids! {
     EnvironmentId => "env";
     EvidenceId => "evi";
     DeviceId => "dev";
+    ComputerId => "cmp";
 }
 
 impl CodebaseId {

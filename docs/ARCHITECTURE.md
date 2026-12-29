@@ -50,7 +50,7 @@ Two rules hold throughout:
 | [The project lead reshapes the team](#the-project-lead-reshapes-the-team) | Removed: there is no team to reshape. |
 | [Store](#store), [Protocol](#protocol), [Gateway](#gateway), [API resources](#api-resources) | Persistence, what clients talk to, and the phone's way in. |
 | [Interface](#interface) | The desktop app and the terminal interface. |
-| [Several machines (later)](#several-machines-later) | After v1: linked daemons, each with its own projects. |
+| [Several machines](#several-machines) | Linked daemons, each with its own projects. |
 | [Licence](#licence), [Code from elsewhere](#code-from-elsewhere) | Licensing and provenance. |
 | [Defaults the owner may want to overrule](#defaults-the-owner-may-want-to-overrule) | The proposed defaults most worth a second look. |
 
@@ -1565,7 +1565,9 @@ built this way until the owner decides:
   is untested; the sweep drops a resumable session whose files are gone, so such a reuse starts `Continued`.
 
 Any agent can `message` the agent of its parent run, or any agent whose run is under its own in the run
-lineage, so the project lead can reach every agent; a message hands over no task.
+lineage, so the project lead can reach every agent; a message hands over no task. This is the rule inside one
+project. An agent of another project is reached by its id, see
+[Agents of other projects](#agents-of-other-projects).
 
 **proposed (2026-12-25, issue 140)** An agent answers a message from above. When it goes idle and has neither messaged
 the sender nor reported since the sender's last message, x100 sends the sender the last text the agent wrote, as a
@@ -2097,7 +2099,7 @@ The fake harness and Antigravity's ACP get the text alone. The builder or the pr
 tool, `task`, whose input names one operation: `raise`, `read`, `search`, `update`, `cancel` or `size`
 (`ToolCall::Task(TaskOp)`). Each keeps the authority the tool it replaced had, the gate rules `read` and `search`
 `tool.recall` and the rest `tool.routine`, and a refusal names the operation ("`task` `raise` refused: ...").
-No tool starts or reassigns a task. `task` `update` carries the progress note with the share of the task that is done; a note without that share is a comment on the task. An agent may `message` the agent of its parent run, or any agent whose run is under its own in the run lineage, for steering and questions. The project lead talks to the builder by writing, and asks for a decision with `ask`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Every agent in a Work or Lead run may `delegate`, `task` `raise` and `schedule(Delegate)`, and only a Review run may `review`, and its verdict is final (the owner's Q3 answer, 2026-12-08); only the project lead has `ask`, `update_project_settings`, `add_codebase`, `upsert_environment`, `read_log`, `propose_change`, `list_integrations`, `link_project`, `upsert_homebox` and `deploy`. A driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
+No tool starts or reassigns a task. `task` `update` carries the progress note with the share of the task that is done; a note without that share is a comment on the task. An agent may `message` the agent of its parent run, or any agent whose run is under its own in the run lineage, for steering and questions, and an agent of another project ([Agents of other projects](#agents-of-other-projects)). The project lead talks to the builder by writing, and asks for a decision with `ask`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Every agent in a Work or Lead run may `delegate`, `task` `raise` and `schedule(Delegate)`, and only a Review run may `review`, and its verdict is final (the owner's Q3 answer, 2026-12-08); only the project lead has `ask`, `update_project_settings`, `add_codebase`, `upsert_environment`, `read_log`, `propose_change`, `list_integrations`, `link_project`, `upsert_homebox` and `deploy`. A driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
 ## The task tree and threads
 
@@ -2858,7 +2860,7 @@ daemon and its own project, and they divide the work through that repository.
 This section says how x100 supports it, for any project that turns it on. Nothing in it is built, and everything below
 is **proposed**.
 
-It keeps [Several machines](#several-machines-later) as decided: each daemon owns its projects and their log, and
+It keeps [Several machines](#several-machines) as decided: each daemon owns its projects and their log, and
 nothing is copied between daemons. GitHub is the only thing they share. It is for one builder with several machines.
 Several people on one project stays out of scope.
 
@@ -6292,6 +6294,9 @@ protocol's side of it is in the [Gateway section of PROTOCOL.md](../crates/x100-
   is cut and marked, and the app offers no approval of an action it cannot show whole. A phone
   may read the changed lines of a merge (`merges.diff`), as it may a commit's, so that it approves what it has seen.
   In both a credential file is named and its lines are withheld. The desktop shows them in a merge.
+- **Linked computers.** The gateway also lets in the daemons of [linked computers](#several-machines), with a scope of
+  their own: they read this computer's name, phones and reachable agents, deliver a message and end the link, and
+  nothing else (`Scope::Computer`). A phone may do none of those.
 - **What a phone is worth.** Whoever holds a paired phone can ask a project's agents for anything they are able to do,
   and approve the other actions they are held for. With `run_without_sandbox` on that is anything the builder can do on
   the machine, and `x100 pair` says so.
@@ -6777,7 +6782,7 @@ watches the same project in the app. It is a stdio MCP server named `x100`, on t
 - Tested by `crates/x100-mcp/tests/builder.rs` against a real `x100d` on the fake harness, with an MCP client on
   the server's stdio.
 
-## Several machines (later)
+## Several machines
 
 **decided (owner, 2026-12-15)** Each machine runs its own `x100d`, which owns that machine's projects, their log and
 their agents. Machines are linked once, with a pairing code, and the app shows the projects of all of them, each
@@ -6786,6 +6791,44 @@ can be reached only while its machine is on. There is no home daemon and there a
 
 A command that an agent here runs on another machine is a separate thing and needs no daemon there: see
 [Commands on another machine](#commands-on-another-machine).
+
+**proposed (2026-12-28)** How the link works (`x100d/src/computers`, `x100d/src/gateway`):
+
+- **One code, once.** `x100 computers link` on one computer shows a code that links one other computer within two
+  minutes, and `x100 computers link CODE` on the other uses it. Both need the gateway on. The one that made the code
+  calls the other back at the address it gave before it agrees, so a link always works both ways.
+- **Keys.** A computer's identity is its gateway's certificate and key. Each side keeps the other's public key, address
+  and fingerprint. A connection is pinned to that fingerprint and signed in to as a phone's is.
+- **Looking.** While its gateway is on, a daemon asks each linked one every 10 seconds for its name, phones and
+  reachable agents (`computers.read`), and less often while it does not answer, up to once a minute. It gives its own
+  address each time, so a computer that moved is found again once it reaches the other.
+- **Phones are shared.** A phone paired with one computer may sign in to every computer linked to that one, with the
+  same key. It learns their addresses from `computers.list` and connects to each directly, so no project passes
+  through another daemon. Only the phones paired with a computer itself are passed on. Revoking a phone anywhere
+  revokes it on every linked computer. A revoked id is kept, so that a computer that was off cannot bring it back.
+- **Ending it.** `x100 computers unlink` ends the link on both sides and unpairs the phones that came with it. A
+  computer that was off hears of it when it is refused three times in a row.
+- **What a link is worth.** A linked computer can let its phones in here and write to the agents here. With
+  `run_without_sandbox` on that is anything the builder can do on the machine, and `x100 computers link` says so.
+
+The desktop app and the terminal interface show only their own computer's projects so far.
+
+### Agents of other projects
+
+**decided (owner, 2026-12-28)** Agents can write to agents of other projects, on the same computer and on linked ones.
+
+**proposed (2026-12-28)** (`x100-orch/src/elsewhere.rs`)
+
+- `other_agents` lists every project that can be reached, with its lead and the agents that hold work, what each works
+  on, and which computer it is on. `message` takes an id from that list. Inside a project the lineage rule stands.
+- The message is recorded in both projects, as `Route::ToOutside` and `Route::FromOutside`, with the name of the
+  project, agent and computer at the other end. The receiving daemon names the computer from its link, never from the
+  message. It takes the same message once, however often it is sent.
+- The receiver is told that the writer is an agent of another project and not the builder, that it can approve nothing,
+  and how to answer. The message is in the agents' threads and the log, not in the builder's chat.
+- No files go along, a message is at most 20,000 bytes, and an agent sends at most 60 an hour, so two agents cannot
+  keep each other busy without end. Known credential values are taken out first, as from every tool call.
+- A computer that is off refuses the message to its sender, which can try again. Nothing is queued.
 
 Phones and other computers are clients of those daemons, over the builder's own private network. There is no
 x100-operated server. Not decided, and not needed before V2: whether a relay run by the x100 project is acceptable for
@@ -6840,7 +6883,7 @@ None of these blocks work. Each is built as written unless the owner says otherw
     `CLAUDE.local.md`.
 
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
-[Several machines](#several-machines-later)).
+[Several machines](#several-machines)).
 
 Log selectors share `x100_client::loglines::View`. The projection retains each row's first sequence
 as its reference and its latest represented raw sequence as `through`. Compact excludes only the

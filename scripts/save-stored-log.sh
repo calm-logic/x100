@@ -46,6 +46,8 @@ long_pause     handoff_restart a_project_with_long_pauses_keeps_the_long_cache_a
 unreported     handoff_restart a_lead_told_that_every_part_is_in_is_not_told_again_after_a_restart
 accounts       accounts      accounts_of_every_kind_read_the_same_after_a_restart
 gateway        gateway       revoking_a_phone_ends_its_session_and_its_sign_in
+computers      computers     a_shared_phone_leaves_with_its_computer_unless_it_was_paired_here_too
+outside        computers     agents_on_two_linked_computers_write_to_each_other
 "
 
 mkdir -p "$root/target/tmp"

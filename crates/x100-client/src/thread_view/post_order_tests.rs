@@ -144,6 +144,7 @@ fn written(items: &[&str]) -> (ProjectState, View, Vec<Shown>) {
     let id = x100_core::id::MessageId::from_u128(0xb0);
     let message = x100_core::message::Message {
         id,
+        outside: None,
         route: x100_core::message::Route::LeadToBuilder,
         body: items.join("\n\n"),
         attachments: vec![],

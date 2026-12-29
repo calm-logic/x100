@@ -38,6 +38,18 @@ fn fields(line: &str) -> Vec<&str> {
     line.trim_end().split('\t').collect()
 }
 
+fn gateway_on(run: &Run) -> (String, String) {
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+        .to_string();
+    let on = ["gateway", "on", "--address", "127.0.0.1", "--port", &port];
+    let shown = printed(run, &on);
+    (port, shown)
+}
+
 fn unescape(value: &str) -> String {
     let mut parts = value.split('%');
     let mut out = parts.next().unwrap_or_default().to_owned();
@@ -47,6 +59,14 @@ fn unescape(value: &str) -> String {
         out.push_str(&part[2..]);
     }
     out
+}
+
+fn run_without_sandbox(run: &Run, on: bool) {
+    run.rt
+        .block_on(run.client.request(SetDaemonSetting {
+            setting: DaemonSetting::RunWithoutSandbox(on),
+        }))
+        .unwrap();
 }
 
 fn offer_from(uri: &str) -> PairingOffer {
@@ -76,16 +96,7 @@ fn a_phone_is_paired_listed_and_revoked_from_the_command_line() {
     let refused = x100(&run, &["pair"]);
     assert_eq!(refused.status.code(), Some(1));
 
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-        .to_string();
-    let on = printed(
-        &run,
-        &["gateway", "on", "--address", "127.0.0.1", "--port", &port],
-    );
+    let (port, on) = gateway_on(&run);
     assert_eq!(
         fields(&on)[..4],
         ["gateway", "listening", "127.0.0.1", port.as_str()]
@@ -93,16 +104,9 @@ fn a_phone_is_paired_listed_and_revoked_from_the_command_line() {
     assert_eq!(printed(&run, &["gateway", "status"]), on);
     assert_eq!(printed(&run, &["devices"]), "");
 
-    let set_unsandboxed = |on: bool| {
-        run.rt
-            .block_on(run.client.request(SetDaemonSetting {
-                setting: DaemonSetting::RunWithoutSandbox(on),
-            }))
-            .unwrap();
-    };
-    set_unsandboxed(true);
+    run_without_sandbox(&run, true);
     assert!(printed(&run, &["pair"]).starts_with("warning\tagents run without a sandbox"));
-    set_unsandboxed(false);
+    run_without_sandbox(&run, false);
     let shown = printed(&run, &["pair"]);
     assert!(!shown.contains("warning"), "{shown}");
     assert!(shown.contains('█'), "a QR code: {shown}");
@@ -142,4 +146,41 @@ fn a_phone_is_paired_listed_and_revoked_from_the_command_line() {
     assert_eq!(twice.status.code(), Some(1));
 
     assert_eq!(fields(&printed(&run, &["gateway", "off"]))[1], "off");
+}
+
+#[test]
+fn two_computers_are_linked_listed_and_unlinked_from_the_command_line() {
+    let (pc, mac) = (Run::start(), Run::start());
+    let refused = x100(&pc, &["computers", "link"]);
+    assert_eq!(refused.status.code(), Some(1));
+    let (port, _) = gateway_on(&mac);
+    gateway_on(&pc);
+    assert_eq!(printed(&pc, &["computers"]), "");
+
+    run_without_sandbox(&mac, true);
+    let warned = printed(&mac, &["computers", "link"]);
+    assert!(warned.starts_with("warning\tagents run without a sandbox"));
+    run_without_sandbox(&mac, false);
+    run_without_sandbox(&pc, false);
+    let shown = printed(&mac, &["computers", "link"]);
+    let code = shown.lines().next().unwrap();
+    assert!(code.starts_with("x100://link?"), "{shown}");
+    assert!(shown.lines().last().unwrap().starts_with("expires\t"));
+    let linked = printed(&pc, &["computers", "link", code]);
+    let (id, name) = (fields(&linked)[0], fields(&linked)[1]);
+    assert!(id.starts_with("cmp_"), "{linked}");
+    let listed = printed(&pc, &["computers"]);
+    let row = fields(&listed);
+    assert_eq!(
+        (row[0], row[1], row[3]),
+        (id, name, format!("wss://127.0.0.1:{port}").as_str())
+    );
+
+    let unknown = x100(&pc, &["computers", "unlink", "no-such-computer"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert_eq!(
+        printed(&pc, &["computers", "unlink", name]),
+        format!("{id}\tunlinked\n")
+    );
+    assert_eq!(printed(&pc, &["computers"]), "");
 }

@@ -119,6 +119,8 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
                 Route::LeadToBuilder => "the reply".to_owned(),
                 Route::DaemonToBuilder => "x100's notice".to_owned(),
                 Route::Between { from, .. } => format!("message from {}", p.name_of(from)),
+                Route::ToOutside { .. } => format!("message to {}", m.message.outsider()),
+                Route::FromOutside { .. } => format!("message from {}", m.message.outsider()),
             };
             Some(if place(p, found).is_some() {
                 link(name)
@@ -183,7 +185,8 @@ pub fn place(p: &ProjectState, found: Ref) -> Option<Open> {
         Ref::Comment(id) => Open::from(comment(p, id)?.on.clone()),
         Ref::Message(id) => match p.message(id)?.message.route {
             Route::BuilderToAgent { to } => run_of(p, to)?,
-            Route::Between { from, .. } => run_of(p, from)?,
+            Route::Between { from, .. } | Route::ToOutside { from, .. } => run_of(p, from)?,
+            Route::FromOutside { to, .. } => run_of(p, to)?,
             _ => return None,
         },
         Ref::File(id) => Open::Discussion(id),

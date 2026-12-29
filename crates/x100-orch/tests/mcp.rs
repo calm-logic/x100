@@ -212,7 +212,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     assert!(lead_names.contains(&"start_thread"));
     assert_eq!(
         lead_names.len(),
-        38,
+        39,
         "every tool but a Review run's `review` is offered to the project lead"
     );
     assert!(

@@ -6,10 +6,11 @@ use x100_client::{Client, words};
 use x100_core::id::DeviceId;
 use x100_core::time::Timestamp;
 use x100_proto::{
-    GatewayState, GetDaemon, GetGateway, ListDevices, PairGateway, RevokeDevice, SetGateway,
+    ComputerInfo, GatewayState, GetDaemon, GetGateway, InviteComputer, LinkComputer, ListComputers,
+    ListDevices, PairGateway, RevokeDevice, Secret, SetGateway, UnlinkComputer,
 };
 
-use crate::args::GatewayCmd;
+use crate::args::{ComputersCmd, GatewayCmd};
 use crate::cli::{Stop, field, out};
 
 pub(crate) async fn gateway(client: &Client, what: GatewayCmd) -> Result<(), Stop> {
@@ -67,12 +68,7 @@ fn show(state: &GatewayState) -> Result<(), Stop> {
 }
 
 pub(crate) async fn pair(client: &Client) -> Result<(), Stop> {
-    let daemon = client.request(GetDaemon {}).await?;
-    if daemon.settings().run_without_sandbox {
-        out(
-            "warning\tagents run without a sandbox, so whoever holds a paired phone can have them do anything you can on this machine",
-        )?;
-    }
+    warn_without_sandbox(client, "whoever holds a paired phone").await?;
     let offer = client.request(PairGateway {}).await?;
     let code = QrCode::new(offer.uri.expose()).map_err(|e| Stop::Failed(e.to_string()))?;
     let (before, after) = if std::io::stdout().is_terminal() {
@@ -84,10 +80,82 @@ pub(crate) async fn pair(client: &Client) -> Result<(), Stop> {
         out(&format!("{before}{line}{after}"))?;
     }
     out(offer.uri.expose())?;
+    out(&expires(offer.expires_at))
+}
+
+fn expires(at: u64) -> String {
+    format!("expires\t{}", words::moment(Timestamp::from_millis(at)))
+}
+
+async fn warn_without_sandbox(client: &Client, who: &str) -> Result<(), Stop> {
+    let daemon = client.request(GetDaemon {}).await?;
+    if !daemon.settings().run_without_sandbox {
+        return Ok(());
+    }
     out(&format!(
-        "expires\t{}",
-        words::moment(Timestamp::from_millis(offer.expires_at))
+        "warning\tagents run without a sandbox, so {who} can have them do anything you can on this machine"
     ))
+}
+
+pub(crate) async fn computers(client: &Client, what: ComputersCmd) -> Result<(), Stop> {
+    match what {
+        ComputersCmd::List => {
+            for computer in client.request(ListComputers {}).await?.computers {
+                out(&line(&computer))?;
+            }
+            Ok(())
+        }
+        ComputersCmd::Invite => {
+            warn_without_sandbox(client, "whoever uses the other computer").await?;
+            let offer = client.request(InviteComputer {}).await?;
+            out(offer.uri.expose())?;
+            out(&expires(offer.expires_at))
+        }
+        ComputersCmd::Link(code) => {
+            warn_without_sandbox(client, "whoever uses the other computer").await?;
+            let code = Secret::new(code);
+            let linked = client.request(LinkComputer { code }).await?;
+            out(&format!(
+                "{}\t{}\tlinked",
+                linked.computer,
+                field(&linked.name)
+            ))
+        }
+        ComputersCmd::Unlink(which) => unlink(client, &which).await,
+    }
+}
+
+fn line(computer: &ComputerInfo) -> String {
+    format!(
+        "{}\t{}\t{}\t{}\t{}",
+        computer.computer,
+        field(&computer.name),
+        if computer.reachable {
+            "reachable"
+        } else {
+            "not reachable"
+        },
+        computer.gateway,
+        computer
+            .problem
+            .as_deref()
+            .map_or_else(|| "-".into(), field),
+    )
+}
+
+async fn unlink(client: &Client, which: &str) -> Result<(), Stop> {
+    let mut found = client.request(ListComputers {}).await?.computers;
+    found.retain(|c| c.computer.to_string() == which || c.name == which);
+    let [computer] = found.as_slice() else {
+        return Err(Stop::Failed(if found.is_empty() {
+            format!("no linked computer {which}")
+        } else {
+            format!("more than one linked computer is named {which}: give its id")
+        }));
+    };
+    let computer = computer.computer;
+    client.request(UnlinkComputer { computer }).await?;
+    out(&format!("{computer}\tunlinked"))
 }
 
 pub(crate) async fn devices(client: &Client) -> Result<(), Stop> {

@@ -56,7 +56,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Word | Meaning |
 |---|---|
 | Builder | The person using x100. Say "builder", not "developer". |
-| Project | One body of work with one project lead. Projects are separate from each other. |
+| Project | One body of work with one project lead. Projects share no files, tasks or chat. Their agents can write to each other (owner, 2026-12-28). |
 | Agent | An id and a name. The project lead is one; every other agent is minted fresh by `delegate` for one task, with the name its delegator gives it (owner's plan of record, 2026-12-05, section 15). It keeps its sandbox and work while its runs' connections come and go. Stored logs keep the wire id `agt_` and field name `agent`. |
 | Project lead | The agent a builder talks to in main chat. It owns the outcome, keeps the project's spec files, curates tasks, and delegates work. Not "CEO". |
 | Lineage | Where an agent sits: the run that delegated its task is its parent run, back to the project lead. The terminal interface's Agents tab and the MCP `team` tool show it. **Decided by the owner, 2026-12-05:** the top agent is the project lead; the standing team leads it formed went in K5b1, when any agent became able to delegate (owner's plan of record, 2026-12-05, section 15). |
@@ -153,7 +153,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    repairs took 35 minutes or more, and the builder waited for them. A
    report that the work failed is still reviewed, and so is any task that is not part of the builder's work. Why: in
    the SVG editor benchmark reviews and single repairs took 131 of 171 minutes and the result was no better for it.
-9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). An agent that goes idle without answering a message from above has its last words sent as the answer. The project lead talks to the builder by writing: the words it finishes with are its message in the lead thread, recorded by x100 with no tool call, and shown once (owner, 2026-12-14). What it writes between tool calls is shown as it works and is no message. It asks for a decision with `ask`, one card with 2 to 4 options. Task discussions stay on their threads via `comment`, which may also report an outcome. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
+9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). It may also message an agent of another project, on this computer or a linked one (owner, 2026-12-28). An agent that goes idle without answering a message from above has its last words sent as the answer. The project lead talks to the builder by writing: the words it finishes with are its message in the lead thread, recorded by x100 with no tool call, and shown once (owner, 2026-12-14). What it writes between tool calls is shown as it works and is no message. It asks for a decision with `ask`, one card with 2 to 4 options. Task discussions stay on their threads via `comment`, which may also report an outcome. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
 10. No agent is tied to a connection or a provider. A task runs within the project's effort range, Low to High by
     default (owner, 2026-12-09), which the builder sets in Settings (owner's plan of record, 2026-12-05, section 18.1 point 1). The router can choose a different harness for each task and switch providers after a failure.
 11. There is no team to reshape (owner's plan of record, 2026-12-05, section 15): what a reflection changes is how the project lead
@@ -1365,9 +1365,13 @@ say whether its teams climb better than a lone agent or a team that never change
   daemon about every 15 minutes while the app is closed, and tells of what newly waits and of new messages from a lead.
 - **later** The same project, in step, on more than one device. A message typed on a phone appears on the
   laptop at once.
-- **later (owner, 2026-12-15)** Several machines: each runs its own projects, they are linked once with a pairing code,
-  and the app shows the projects of all of them. Nothing is copied between machines, and a project can be reached only
-  while its machine is on.
+- **proposed (2026-12-28; decided as a later feature by the owner, 2026-12-15)** Several machines: each runs its own
+  projects, and they are linked once with a code from `x100 computers link`. A phone paired with one shows the projects
+  of all of them, and makes a new project on the one the builder picks. Nothing is copied between machines, and a
+  project can be reached only while its machine is on. Revoking a phone on one revokes it on all.
+- **proposed (2026-12-28)** Agents find and write to agents of other projects, on the same computer or a linked one.
+  The other agent sees who wrote and that it was not the builder.
+- **later** The desktop app and the terminal interface show the projects of linked computers too.
 
 ### Stay in the loop, or out of it
 

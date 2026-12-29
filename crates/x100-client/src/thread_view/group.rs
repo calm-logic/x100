@@ -478,6 +478,7 @@ pub fn activity_label(t: &Tool) -> String {
         "deploy" => "Deploying",
         "list_integrations" => "Reading integrations",
         "list_secrets" => "Listing secrets",
+        "other_agents" => "Listing other agents",
         "list_codebases" => "Listing codebases",
         "add_codebase" => "Adding a codebase",
         "list_environments" | "environments" => "Listing environments",

@@ -584,6 +584,7 @@ pub(crate) fn lead_said(
     };
     let message = Message {
         id: new_id(clock, MessageId::new),
+        outside: None,
         route: Route::LeadToBuilder,
         body,
         attachments: Vec::new(),

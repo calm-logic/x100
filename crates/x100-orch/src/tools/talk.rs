@@ -85,6 +85,7 @@ pub(super) fn ask(at: &At, text: &str, header: &str, options: &[Choice]) -> Resu
                 question: Some(question),
                 thread: at.conversation(),
                 written: None,
+                outside: None,
             }),
         )],
         ..Plan::default()
@@ -131,6 +132,7 @@ pub(super) fn message(
                 question: None,
                 thread: at.conversation(),
                 written: None,
+                outside: None,
             }),
         ),
         deliver(at.ctx.clock, to, InboxItem::Message { message: id }),
@@ -148,6 +150,7 @@ impl At<'_> {
             Route::BuilderToLead | Route::LeadToBuilder | Route::DaemonToBuilder => self.is_lead(),
             Route::BuilderToAgent { to } => me == to,
             Route::Between { from, to } => me == from || me == to,
+            Route::ToOutside { from: ours, .. } | Route::FromOutside { to: ours, .. } => me == ours,
         }
     }
 }

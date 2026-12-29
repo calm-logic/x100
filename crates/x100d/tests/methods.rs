@@ -116,6 +116,14 @@ fn every_method_is_real_and_listed_here() {
         "auth.prove",
         "devices.list",
         "devices.revoke",
+        "computers.list",
+        "computers.invite",
+        "computers.link",
+        "computers.unlink",
+        "computers.join",
+        "computers.read",
+        "computers.deliver",
+        "computers.leave",
     ];
     let mut named: Vec<&str> = real.to_vec();
     named.sort_unstable();

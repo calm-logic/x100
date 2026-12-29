@@ -329,6 +329,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (ToolCall::ListEnvironments {}, "tool.recall"),
         (ToolCall::Environments {}, "tool.recall"),
+        (ToolCall::OtherAgents {}, "tool.recall"),
         (
             ToolCall::EnvHttp(Box::new(x100_core::environment::http::HttpInput {
                 environment: x100_core::id::EnvironmentId::local(),
@@ -457,6 +458,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::RemoteStop { .. } => 46,
         ToolCall::StartThread { .. } => 47,
         ToolCall::Land { .. } => 48,
+        ToolCall::OtherAgents {} => 49,
     }
 }
 
@@ -468,7 +470,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..49).collect::<Vec<_>>(),
+        (0..50).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

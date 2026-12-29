@@ -463,6 +463,13 @@ fn daemon_facts(s: &DaemonState) -> Value {
             "key": serde_json::to_value(&d.key).unwrap(),
             "paired": d.paired.as_millis(),
         })))),
+        "computers": keyed(s.computers().map(|(id, c)| (id.to_string(), json!({
+            "name": c.name,
+            "key": serde_json::to_value(&c.key).unwrap(),
+            "gateway": c.gateway,
+            "fingerprint": c.fingerprint,
+            "linked": c.linked.as_millis(),
+        })))),
     })
 }
 
@@ -638,6 +645,7 @@ fn is_record_map(at: &str) -> bool {
             | "messages"
             | "jobs"
             | "devices"
+            | "computers"
             | "actions"
             | "specs"
             | "files"

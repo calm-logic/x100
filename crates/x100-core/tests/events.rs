@@ -1135,6 +1135,27 @@ fn daemon_events() -> Vec<DaemonEvent> {
             device: DeviceId::from_u128(1),
             name: "Pixel".into(),
             key: Bytes(vec![4; 91]),
+            from: None,
+        },
+        D::DevicePaired {
+            device: DeviceId::from_u128(2),
+            name: "Pixel".into(),
+            key: Bytes(vec![5; 91]),
+            from: Some(ComputerId::from_u128(1)),
+        },
+        D::ComputerLinked {
+            computer: ComputerId::from_u128(1),
+            name: "laptop".into(),
+            key: Bytes(vec![6; 91]),
+            gateway: "wss://laptop.example:8443".into(),
+            fingerprint: "AB:CD".into(),
+        },
+        D::ComputerMoved {
+            computer: ComputerId::from_u128(1),
+            gateway: "wss://laptop.example:443".into(),
+        },
+        D::ComputerUnlinked {
+            computer: ComputerId::from_u128(1),
         },
         D::DeviceRevoked {
             device: DeviceId::from_u128(1),
@@ -1273,6 +1294,9 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::Upgrade(_) => "Upgrade",
         D::DevicePaired { .. } => "DevicePaired",
         D::DeviceRevoked { .. } => "DeviceRevoked",
+        D::ComputerLinked { .. } => "ComputerLinked",
+        D::ComputerMoved { .. } => "ComputerMoved",
+        D::ComputerUnlinked { .. } => "ComputerUnlinked",
     }
 }
 
@@ -1378,7 +1402,7 @@ fn only_the_builder_turns_code_mode_on_and_a_project_reads_it_off_until_then() {
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 31);
+    round_trip(&daemon_events(), daemon_variant, 34);
 }
 
 #[test]

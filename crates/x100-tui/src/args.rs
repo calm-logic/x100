@@ -43,7 +43,14 @@ commands:
   gateway off                      stop listening and end every phone's connection
   pair                             show a QR code and address that pair one phone, for 2 minutes
   devices                          list paired phones: id, name, paired at, connected
-  devices revoke ID                unpair a phone and end its connection
+  devices revoke ID                unpair a phone, here and on every linked computer
+  computers                        list the computers linked to this one: id, name, reachable,
+                                   address, and why it cannot be reached
+  computers link [CODE]            without a code, show one that links one computer, for 2
+                                   minutes; run it with that code on the other computer. Both
+                                   need the gateway on. Phones paired with one work with both,
+                                   and their agents can write to each other
+  computers unlink ID|NAME         end a link, on both computers
   approve ID [--project ID]        approve a held action
   deny ID [--project ID]           deny a held action
   release-window login DIR|harness ID WINDOW
@@ -161,6 +168,7 @@ pub enum Command {
     Pair,
     Devices,
     RevokeDevice(DeviceId),
+    Computers(ComputersCmd),
     ReleaseWindow {
         account: x100_core::capacity::Account,
         window: String,
@@ -209,6 +217,14 @@ pub enum Command {
         what: SkillsCmd,
         json: bool,
     },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ComputersCmd {
+    List,
+    Invite,
+    Link(String),
+    Unlink(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -687,6 +703,13 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
             }
             _ => return Err("devices takes nothing, or revoke and one device id".into()),
         },
+        "computers" => Command::Computers(match f.positional.as_slice() {
+            [] => ComputersCmd::List,
+            [verb] if verb == "link" => ComputersCmd::Invite,
+            [verb, code] if verb == "link" => ComputersCmd::Link(code.clone()),
+            [verb, which] if verb == "unlink" => ComputersCmd::Unlink(which.clone()),
+            _ => return Err("computers takes nothing, link [CODE], or unlink ID|NAME".into()),
+        }),
         "release-window" => {
             let [kind, id, window] = f.positional.as_slice() else {
                 return Err("release-window takes login DIR or harness ID, then the window".into());
@@ -1180,6 +1203,22 @@ mod tests {
         );
         assert!(command(&["devices", "revoke"]).is_err());
         assert!(command(&["devices", "revoke", "tsk_1"]).is_err());
+        for (args, expected) in [
+            (&["computers"][..], ComputersCmd::List),
+            (&["computers", "link"], ComputersCmd::Invite),
+            (
+                &["computers", "link", "x100://link?a=b"],
+                ComputersCmd::Link("x100://link?a=b".into()),
+            ),
+            (
+                &["computers", "unlink", "mac"],
+                ComputersCmd::Unlink("mac".into()),
+            ),
+        ] {
+            assert_eq!(command(args), Ok(Command::Computers(expected)));
+        }
+        assert!(command(&["computers", "unlink"]).is_err());
+        assert!(command(&["computers", "mac"]).is_err());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 mod agents;
 mod chat;
+pub(crate) mod computers;
 mod control;
 mod credentials;
 pub(crate) mod daemon;
@@ -61,7 +62,7 @@ pub(crate) fn project(hub: &Hub, id: ProjectId) -> Result<ProjectStore, RpcError
         .ok_or_else(|| RpcError::new(ErrorCode::NotFound, format!("no project {id}")))
 }
 
-fn out<T: Serialize>(result: Result<T, RpcError>) -> Result<Value, RpcError> {
+pub(crate) fn out<T: Serialize>(result: Result<T, RpcError>) -> Result<Value, RpcError> {
     result.map(|v| serde_json::to_value(v).expect("results serialise"))
 }
 
@@ -200,11 +201,19 @@ pub async fn call(hub: &Arc<Hub>, call: Call) -> Result<Value, RpcError> {
         Call::PairGateway(p) => out(gateway::pair(hub, p)),
         Call::ListDevices(p) => out(Ok(gateway::devices(hub, p))),
         Call::RevokeDevice(p) => out(gateway::revoke(hub, p).await),
+        Call::ListComputers(_) => out(Ok(computers::list(hub))),
+        Call::InviteComputer(p) => out(computers::invite(hub, p)),
+        Call::LinkComputer(p) => out(computers::link(hub, p).await),
+        Call::UnlinkComputer(p) => out(computers::unlink(hub, p).await),
         Call::Hello(_)
         | Call::UploadImagePart(_)
         | Call::RedeemPairing(_)
         | Call::ChallengeRequest(_)
         | Call::ProveChallenge(_)
+        | Call::JoinComputer(_)
+        | Call::ReadComputer(_)
+        | Call::DeliverMessage(_)
+        | Call::LeaveComputer(_)
         | Call::Subscribe(_)
         | Call::Unsubscribe(_)
         | Call::SubscribeThread(_)

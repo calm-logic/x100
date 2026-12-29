@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ use crate::credential::Credential;
 use crate::environment::remote::RemoteOperation;
 use crate::event::{DaemonEvent, Envelope, Seq};
 use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine};
-use crate::id::{CredentialRef, DeviceId, HarnessId, JobId, MachineId, ProjectId};
+use crate::id::{ComputerId, CredentialRef, DeviceId, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{self, DaemonJob, JobEvent};
 use crate::machine::{MachineHealth, Reach, is_machine_name};
 use crate::money::Percent;
@@ -29,6 +29,7 @@ pub enum DaemonPart {
     Jobs,
     Usage,
     Devices,
+    Computers,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +93,17 @@ pub struct DeviceRecord {
     pub name: String,
     pub key: Bytes,
     pub paired: Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<ComputerId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComputerRecord {
+    pub name: String,
+    pub key: Bytes,
+    pub gateway: String,
+    pub fingerprint: String,
+    pub linked: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -108,6 +120,10 @@ pub struct DaemonState {
     jobs: BTreeMap<JobId, JobRecord<DaemonJob>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     devices: BTreeMap<DeviceId, DeviceRecord>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    revoked: BTreeSet<DeviceId>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    computers: BTreeMap<ComputerId, ComputerRecord>,
 }
 
 type Ch = Changes<DaemonPart>;
@@ -436,20 +452,35 @@ impl DaemonState {
                 ch.part(DaemonPart::Jobs).record(record);
             }
             D::Upgrade(_) => {}
-            D::DevicePaired { device, name, key } => {
+            D::DevicePaired {
+                device,
+                name,
+                key,
+                from,
+            } => {
                 let record = Record::Device(*device);
                 if e.by != Actor::Builder {
                     return Err((Some(record), Corrupt::BuildersOnly));
                 }
-                if self.device_with_key(key).is_some() {
+                let known = self.device_with_key(key);
+                let paired_again = known == Some(*device) && from.is_none();
+                if known.is_some() && !paired_again {
                     return Err((Some(record), Corrupt::Duplicate));
+                }
+                if let Some(from) = from {
+                    self.computer_mut(*from)?;
                 }
                 let new = DeviceRecord {
                     name: name.clone(),
                     key: key.clone(),
                     paired: at,
+                    from: *from,
                 };
-                insert_new(&mut self.devices, *device, new, record)?;
+                if paired_again {
+                    self.devices.insert(*device, new);
+                } else {
+                    insert_new(&mut self.devices, *device, new, record)?;
+                }
                 ch.part(DaemonPart::Devices).record(record);
             }
             D::DeviceRevoked { device } => {
@@ -458,7 +489,45 @@ impl DaemonState {
                     return Err((Some(record), Corrupt::BuildersOnly));
                 }
                 self.devices.remove(device).ok_or(unknown(record))?;
+                self.revoked.insert(*device);
                 ch.part(DaemonPart::Devices).record(record);
+            }
+            D::ComputerLinked {
+                computer,
+                name,
+                key,
+                gateway,
+                fingerprint,
+            } => {
+                let record = Record::Computer(*computer);
+                if e.by != Actor::Builder {
+                    return Err((Some(record), Corrupt::BuildersOnly));
+                }
+                if self.computer_with_key(key).is_some() {
+                    return Err((Some(record), Corrupt::Duplicate));
+                }
+                let new = ComputerRecord {
+                    name: name.clone(),
+                    key: key.clone(),
+                    gateway: gateway.clone(),
+                    fingerprint: fingerprint.clone(),
+                    linked: at,
+                };
+                insert_new(&mut self.computers, *computer, new, record)?;
+                ch.part(DaemonPart::Computers).record(record);
+            }
+            D::ComputerMoved { computer, gateway } => {
+                self.computer_mut(*computer)?.gateway = gateway.clone();
+                ch.part(DaemonPart::Computers)
+                    .record(Record::Computer(*computer));
+            }
+            D::ComputerUnlinked { computer } => {
+                let record = Record::Computer(*computer);
+                self.computers.remove(computer).ok_or(unknown(record))?;
+                self.devices.retain(|_, d| d.from != Some(*computer));
+                ch.part(DaemonPart::Computers)
+                    .part(DaemonPart::Devices)
+                    .record(record);
             }
         }
         Ok(())
@@ -486,6 +555,12 @@ impl DaemonState {
             }
         }
         Ok(())
+    }
+
+    fn computer_mut(&mut self, id: ComputerId) -> Result<&mut ComputerRecord, Fail> {
+        self.computers
+            .get_mut(&id)
+            .ok_or(unknown(Record::Computer(id)))
     }
 
     fn machine_mut(&mut self, id: MachineId) -> Result<&mut Machine, Fail> {
@@ -655,6 +730,24 @@ impl DaemonState {
     pub fn device_with_key(&self, key: &Bytes) -> Option<DeviceId> {
         self.devices()
             .find(|(_, d)| d.key == *key)
+            .map(|(id, _)| id)
+    }
+
+    pub fn revoked_devices(&self) -> &BTreeSet<DeviceId> {
+        &self.revoked
+    }
+
+    pub fn computers(&self) -> impl Iterator<Item = (ComputerId, &ComputerRecord)> {
+        self.computers.iter().map(|(id, c)| (*id, c))
+    }
+
+    pub fn computer(&self, id: ComputerId) -> Option<&ComputerRecord> {
+        self.computers.get(&id)
+    }
+
+    pub fn computer_with_key(&self, key: &Bytes) -> Option<ComputerId> {
+        self.computers()
+            .find(|(_, c)| c.key == *key)
             .map(|(id, _)| id)
     }
 

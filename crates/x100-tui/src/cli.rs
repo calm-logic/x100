@@ -390,6 +390,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
         Command::Pair => crate::gateway::pair(&client).await,
         Command::Devices => crate::gateway::devices(&client).await,
         Command::RevokeDevice(device) => crate::gateway::revoke(&client, device).await,
+        Command::Computers(what) => crate::gateway::computers(&client, what).await,
         Command::ReleaseWindow { account, window } => {
             let held = client
                 .request(x100_proto::ReleaseWindow {
