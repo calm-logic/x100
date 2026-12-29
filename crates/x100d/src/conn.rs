@@ -26,6 +26,7 @@ use x100_proto::{
 };
 
 use crate::gateway::auth::CHALLENGE_LEN;
+use crate::gateway::image::Arriving;
 use crate::gateway::scope::{APPROVES_A_PATH, Scope, scope};
 use crate::gateway::{self, Socket};
 use crate::hub::{Hub, NewProject, Registered};
@@ -132,13 +133,14 @@ struct Conn {
 
 enum Peer {
     Local,
-    Phone(Phone),
+    Phone(Box<Phone>),
 }
 
 struct Phone {
     session: gateway::Session,
     device: Option<DeviceId>,
     challenge: Option<(Bytes, [u8; CHALLENGE_LEN])>,
+    arriving: Arriving,
 }
 
 enum Reader {
@@ -202,11 +204,12 @@ pub(crate) async fn serve_phone(
     shutdown: watch::Receiver<bool>,
 ) {
     let (write, read) = socket.split();
-    let peer = Peer::Phone(Phone {
+    let peer = Peer::Phone(Box::new(Phone {
         session,
         device: None,
         challenge: None,
-    });
+        arriving: Arriving::default(),
+    }));
     let ping_every = hub.config.phone_ping_every;
     let silent_at_most = ping_every + hub.config.phone_pong_within;
     let reader = Reader::Frames {
@@ -611,9 +614,12 @@ impl Conn {
     }
 
     fn refuse_unsigned(&self, line: &str) -> Option<Response> {
-        let Peer::Phone(Phone { device: None, .. }) = self.peer else {
+        let Peer::Phone(phone) = &self.peer else {
             return None;
         };
+        if phone.device.is_some() {
+            return None;
+        }
         let v: Value = serde_json::from_str(line).ok()?;
         let method = v["method"].as_str()?;
         let open = [
@@ -648,12 +654,13 @@ impl Conn {
                 ErrorCode::InvalidRequest,
                 "hello was said already",
             )),
-            Call::RedeemPairing(_) | Call::ChallengeRequest(_) | Call::ProveChallenge(_) => {
-                Err(RpcError::new(
-                    ErrorCode::InvalidRequest,
-                    "only a paired phone's connection to the gateway answers this",
-                ))
-            }
+            Call::RedeemPairing(_)
+            | Call::ChallengeRequest(_)
+            | Call::ProveChallenge(_)
+            | Call::UploadImagePart(_) => Err(RpcError::new(
+                ErrorCode::InvalidRequest,
+                "only a paired phone's connection to the gateway answers this",
+            )),
             other => self.dispatch(other).await,
         }
     }
@@ -707,8 +714,16 @@ impl Conn {
             let denied = RpcError::new(ErrorCode::Rejected, APPROVES_A_PATH);
             return (Err(denied), After::Go);
         }
-        let outcome = self.dispatch(call).await.map_err(without_not_found);
-        (outcome, After::Go)
+        let outcome = match call {
+            Call::ReadMergeDiff(p) => methods::merge_diff_for_a_phone(hub, p).await,
+            Call::ReadFile(p) => methods::image_for_a_phone(hub, p).await,
+            Call::UploadImagePart(p) => {
+                let taken = phone.arriving.take(p);
+                methods::image_from_a_phone(hub, taken).await
+            }
+            call => self.dispatch(call).await,
+        };
+        (outcome.map_err(without_not_found), After::Go)
     }
 
     async fn dispatch(&mut self, call: Call) -> Result<Value, RpcError> {

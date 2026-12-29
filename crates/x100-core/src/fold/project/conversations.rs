@@ -170,6 +170,10 @@ impl ProjectState {
             .and_then(|(_, id)| *id)
     }
 
+    pub fn lead_threads(&self) -> impl Iterator<Item = (Seq, Option<MessageId>)> + '_ {
+        self.conversations.turns.iter().map(|(at, id)| (*at, *id))
+    }
+
     pub fn action_thread(&self, id: ActionId) -> Option<MessageId> {
         self.conversations.actions.get(&id).copied()
     }

@@ -15,6 +15,7 @@ mod paths;
 mod projects;
 mod shelf;
 mod steer;
+mod waiting;
 
 pub(crate) use daemon::terminal_of;
 pub(crate) use harnesses::without as harness_without;
@@ -26,9 +27,11 @@ use serde::Serialize;
 use serde_json::Value;
 use x100_core::id::ProjectId;
 use x100_orch::Refused;
-use x100_proto::{Call, ErrorCode, RpcError};
+use x100_proto::{Call, ErrorCode, ImagePartTaken, ReadFile, ReadMergeDiff, RpcError};
 use x100_store::ProjectStore;
+use x100_store::git::CredentialFiles;
 
+use crate::gateway::image::Image;
 use crate::hub::Hub;
 
 pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
@@ -62,6 +65,25 @@ fn out<T: Serialize>(result: Result<T, RpcError>) -> Result<Value, RpcError> {
     result.map(|v| serde_json::to_value(v).expect("results serialise"))
 }
 
+pub(crate) async fn merge_diff_for_a_phone(hub: &Hub, p: ReadMergeDiff) -> Result<Value, RpcError> {
+    out(chat::merge_diff(hub, p, CredentialFiles::Withheld).await)
+}
+
+pub(crate) async fn image_for_a_phone(hub: &Hub, p: ReadFile) -> Result<Value, RpcError> {
+    out(files::read_image(hub, p).await)
+}
+
+pub(crate) async fn image_from_a_phone(
+    hub: &Hub,
+    taken: Result<Option<Image>, RpcError>,
+) -> Result<Value, RpcError> {
+    let file = match taken? {
+        Some(image) => Some(files::upload_image(hub, image).await?.file),
+        None => None,
+    };
+    out(Ok(ImagePartTaken { file }))
+}
+
 pub async fn call(hub: &Arc<Hub>, call: Call) -> Result<Value, RpcError> {
     match call {
         Call::ReadLog(p) => out(daemon::read_log(hub, p).await),
@@ -72,6 +94,9 @@ pub async fn call(hub: &Arc<Hub>, call: Call) -> Result<Value, RpcError> {
         Call::SearchThreads(p) => out(daemon::search_threads(hub, p).await),
         Call::ReadThread(p) => out(daemon::read_thread(hub, p).await),
         Call::OpenNeeds(p) => out(daemon::open_needs(hub, p).await),
+        Call::ListWaiting(_) => out(Ok(waiting::list(hub))),
+        Call::ListTasks(p) => out(projects::tasks(hub, p).await),
+        Call::ReadChatOverview(p) => out(projects::chat_overview(hub, p).await),
         Call::ReadTerminal(p) => out(daemon::read_terminal(hub, p).await),
         Call::GetDaemon(_) => out(Ok(hub.log.state())),
         Call::SetDaemonSetting(p) => out(daemon::set_setting(hub, p).await),
@@ -104,7 +129,7 @@ pub async fn call(hub: &Arc<Hub>, call: Call) -> Result<Value, RpcError> {
         Call::StopEverything(p) => out(control::stop_everything(hub, p).await),
         Call::SendChat(p) => out(chat::send(hub, p).await),
         Call::PostComment(p) => out(chat::comment(hub, p).await),
-        Call::ReadMergeDiff(p) => out(chat::merge_diff(hub, p).await),
+        Call::ReadMergeDiff(p) => out(chat::merge_diff(hub, p, CredentialFiles::Shown).await),
         Call::SendBackMerge(p) => out(chat::send_back(hub, p).await),
         Call::CheckAgain(p) => out(chat::check_again(hub, p).await),
         Call::UpdateTasks(p) => out(chat::update_tasks(hub, p).await),
@@ -176,6 +201,7 @@ pub async fn call(hub: &Arc<Hub>, call: Call) -> Result<Value, RpcError> {
         Call::ListDevices(p) => out(Ok(gateway::devices(hub, p))),
         Call::RevokeDevice(p) => out(gateway::revoke(hub, p).await),
         Call::Hello(_)
+        | Call::UploadImagePart(_)
         | Call::RedeemPairing(_)
         | Call::ChallengeRequest(_)
         | Call::ProveChallenge(_)

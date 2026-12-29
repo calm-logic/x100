@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::sync::Notify;
 use x100_core::action::{Action, Request};
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, AgentId};
+use x100_core::id::{ActionId, AgentId, InboxItemId};
 use x100_core::run::{self, Lease};
 use x100_core::tool::ToolCall;
 use x100_harness::ToolEndpoint;
@@ -38,6 +38,7 @@ struct Pass {
     in_flight: u32,
     waits: u32,
     refused_steers: Vec<(u32, hold::Delivery)>,
+    let_through: Vec<InboxItemId>,
     last: Option<(ActionId, Tool)>,
     idle: std::time::Duration,
 }
@@ -180,6 +181,7 @@ impl Desk {
                 in_flight: 0,
                 waits: 0,
                 refused_steers: Vec::new(),
+                let_through: Vec::new(),
                 last: None,
                 idle: std::time::Duration::ZERO,
             },

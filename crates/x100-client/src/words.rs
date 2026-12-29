@@ -687,6 +687,14 @@ fn word_form(verb: &str, word: &str) -> bool {
         || doubled.is_some_and(|d| word == format!("{d}ing") || word == format!("{d}ed"))
 }
 
+pub fn capital(s: &str) -> String {
+    let mut chars = s.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

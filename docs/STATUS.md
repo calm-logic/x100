@@ -13,8 +13,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **A lead delivers a first version before it improves what works (2026-12-28, issue 202).** In ten benchmark builds
   the time from the last part to the lead's report ran from 3 to 17 minutes, and the longest were mostly spent on
   something that already worked. Where agents review only finished work, `delegate` is now refused once for a new
-  part when every part is in, and a lead still at work four minutes later is told to report. Whether it saves time
-  is not measured yet. Checked by `x100-orch/tests/lead_lands.rs` and `x100d/tests/handoff_restart.rs`.
+  part when every part is in, and a lead still at work four minutes later is told to report. Two builds with it
+  took 26.5 minutes to the report on average, against 27.8 for the two before it, too few to show that this is why.
+  Checked by `x100-orch/tests/lead_lands.rs` and `x100d/tests/handoff_restart.rs`.
 - **A message reaches a busy Claude Code agent with its next tool result (2026-12-28, issue 202).** It used to wait
   until the agent called one of x100's own tools, which a lead testing its work may not do for many minutes. Only in
   a terminal. Checked inside the real Claude Code by `x100-harness/tests/claude_terminal.rs`.
@@ -274,6 +275,46 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
   launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+- **A phone sends photos to the lead (2026-12-28).** The composer takes photos from the library or the camera, up to
+  eight with a message, draws each again as a JPEG of at most 4 megapixels and sends it in parts with the new
+  `files.upload_image_part`. The chat shows them, read back with `files.read`, which gives a phone images only. Checked
+  by `x100d/tests/gateway.rs`, where the fake lead reads a photo that a phone sent in parts and a file that only calls
+  itself an image is refused both ways, by the unit tests of `gateway/image.rs`, by `mobile/tests/unit/photos.test.ts`,
+  by eye in the web preview, and by the app's own code against a real `x100d` with the fake harness, which took a 3 MB
+  image whole and gave it back. Not checked: a phone's own camera and photo library, a real model, and iOS.
+- **The phone app covers a whole project, and creates one (2026-12-28).** It was redrawn in the desktop app's colours
+  and type, dark and light. New screens: the project list with search, state and the last message; a new project by
+  name or from a repository; the lead's chat by conversation, with its work folded into it, the model and effort
+  picker and Stop; tasks and one task with its comments, changes and settings; agents and each one's thread, live;
+  commits; the changed lines of a commit or a merge, with a comment on a line; specs; usage; and settings. It shows
+  the last known projects while it connects. Notifications are off until they are turned on, and then Android runs a
+  check about every 15 minutes while the app is closed, over the same connection as the app and through no push
+  service. The daemon gained `tasks.list` and `chat.overview` and a last message in `projects.list`; a phone may now
+  read `merges.diff` and call `projects.create`, though not for a folder on the machine or with settings. Checked by
+  `x100d/tests/gateway.rs` and `methods.rs`, by `x100-client`'s tests of `overview.rs` and `models.rs`, by
+  `mobile/tests/unit`, by eye in the web preview against a stand-in daemon, dark and light and at the large text
+  size, and by the app's own code against a real `x100d` with the fake harness on this machine: it created a project,
+  read the chat, tasks and agents, commented on a line of a merge and approved it, and the merge landed. A phone's
+  `merges.diff` names a credential file and withholds its lines, which `gateway.rs` checks. Not checked: this version
+  on a phone, notifications, the keyboard and haptics, a repository cloned from the phone, a real model, and iOS.
+- **The phone app settles what waits for the builder (2026-12-27).** "Waiting on you" lists what waits in every
+  project, from the new `waiting.list`, which words it with `x100-client` as the other clients do. A tap opens one:
+  approve or deny a held action, approve a merge or send it back with a note, run a check again, resume a project, or
+  open the chat for a question. A usage limit, a stopped agent and the like are listed and settled on the desktop. The
+  phone offers no approval of a request for a path, which the gateway refuses anyway, or of an action too long to show
+  whole. It showed how much a merge changes and the agent's report, and not yet the changed lines. Checked by
+  `x100d/tests/gateway.rs` and `review.rs`, by `mobile/tests/unit/waiting.test.ts`, by eye in the web preview, and by
+  the app's own code against a real `x100d` with the fake harness over Tailscale Funnel: it denied and approved a held
+  action, sent a merge back and approved it, and the merge landed. Not checked: this version on a phone, a real model,
+  and iOS.
+- **The phone app opens a project's lead chat (2026-12-27).** A tap on a project shows its lead thread, follows it
+  through `threads.subscribe`, sends with `chat.send`, and answers a question by its options or in words. Text in the
+  chat has headings, lists, bold and code. The daemon did not change. The chat then showed every conversation of the project
+  in one list, since a lead thread's rows do not say which one they belong to. A message went to the first
+  conversation, or to the question it answers. Checked by the app's unit tests, by the app's own code against a real
+  `x100d` with the fake harness over Tailscale Funnel, and by eye in the web preview. A Pixel 8 Pro paired with that
+  daemon and listed its project with the version before this one. Not checked: this version on a phone, the keyboard
+  over the message field, a real model, and iOS.
 - **A gateway for paired phones (2026-12-23).** The daemon serves JSON-RPC over WebSocket and TLS to phones with a
   paired P-256 key, off until `x100 gateway on` (see ARCHITECTURE, "Gateway"). `x100 gateway`, `x100 pair` and
   `x100 devices` manage it. Checked by `x100d/tests/gateway.rs`, `x100-tui/tests/gateway.rs` and the stored-log

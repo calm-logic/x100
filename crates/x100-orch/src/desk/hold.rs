@@ -27,6 +27,9 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 pub(crate) const CARRY_ON: &str = "This is what reached your inbox while you waited. Deal \
      with it now, then `report` or `wait` again.";
 
+pub(crate) const COMES_WITH_THIS: &str = "A message for you comes with this result. Deal with it \
+     now, then `report` or `wait` again.";
+
 pub(crate) const NOTHING_YET: &str = "Nothing has reached your inbox yet. Write nothing, and \
      call `wait` again to keep waiting: it resumes the wait you have.";
 
@@ -44,6 +47,7 @@ pub(crate) struct Delivery {
 
 enum Held {
     Arrived(String),
+    ComesWithThis,
     NothingYet,
     EndTurn,
     OverShare,
@@ -93,6 +97,7 @@ impl Desk {
         let share = shared.map(|s| (s.settings)().retire_at_context);
         let until = ctx.clock.now() + hold;
         let mut look = tokio::time::interval(LOOK_EVERY);
+        let mut looks = 0;
         let held = loop {
             let past = share.is_some_and(|share| {
                 ctx.store.log.with_state(|s| {
@@ -123,6 +128,9 @@ impl Desk {
                 Some(Err(())) => break Held::EndTurn,
                 None => {}
             }
+            if looks > 1 && self.lets_a_steer_through(&ctx, agent, lease) {
+                break Held::ComesWithThis;
+            }
             let running = ctx.store.log.with_state(|s| {
                 s.lease(lease).is_some_and(|d| {
                     d.state == x100_core::run::LeaseState::Running && d.turns == turn
@@ -143,13 +151,17 @@ impl Desk {
                 event = follow.recv() => if event.is_none() {
                     break Held::EndTurn;
                 },
-                _ = look.tick() => {}
+                _ = look.tick() => looks += 1,
             }
         };
         let (next, arrived) = match held {
             Held::Arrived(text) => {
                 self.waited(lease, None);
                 (CARRY_ON, Some(text))
+            }
+            Held::ComesWithThis => {
+                self.waited(lease, None);
+                (COMES_WITH_THIS, None)
             }
             Held::NothingYet if self.waited(lease, Some(hold)) >= IDLE_LIMIT => (STOP_HERE, None),
             Held::NothingYet => (NOTHING_YET, None),
@@ -185,6 +197,21 @@ impl Desk {
             reply.push_str(&refused);
         }
         reply
+    }
+
+    fn lets_a_steer_through(&self, ctx: &ProjectCtx, agent: AgentId, lease: Lease) -> bool {
+        let unread: Vec<InboxItemId> = ctx.store.log.with_state(|s| {
+            s.agent(agent)
+                .map(|a| a.inbox.unread_steers(lease).collect())
+                .unwrap_or_default()
+        });
+        let mut passes = self.passes.lock().expect("desk lock");
+        let Some(pass) = passes.get_mut(&lease) else {
+            return false;
+        };
+        let new = unread.iter().any(|i| !pass.let_through.contains(i));
+        pass.let_through = unread;
+        new
     }
 
     fn refused_for_tool(&self, ticket: &Ticket, agent: AgentId, turn: u32) -> String {
@@ -772,5 +799,85 @@ mod tests {
             ctx.store.threads.read_agent(lead, None, 10).unwrap().len(),
             2
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_wait_returns_once_for_a_steer_the_harness_took_and_the_model_has_not_read() {
+        let f = x100_core::testing::fernleaf();
+        let (start, lease) = f
+            .log
+            .iter()
+            .enumerate()
+            .find_map(|(i, e)| match &e.event {
+                ProjectEvent::Lease {
+                    lease,
+                    event: LeaseEvent::TurnStarted { .. },
+                } => Some((i, *lease)),
+                _ => None,
+            })
+            .unwrap();
+        let log = LogBuilder::after(f.log[..=start].to_vec());
+        let turn = log.state().lease(lease).unwrap().turns;
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ProjectCtx::holding(dir.path(), log.finish());
+        let desk = Desk::new(
+            Arc::new(x100_core::settings::DaemonSettings::default),
+            x100_vault::Redactor::for_values(&[]),
+        );
+        let endpoint = desk.issue(lease, Arc::clone(&ctx));
+        let steer = |text: &str| {
+            let (_, _, events) = crate::comments::comment(
+                &ctx.store.log.state(),
+                &*ctx.clock,
+                Party::Builder,
+                Target::Task(f.brief),
+                text,
+                None,
+                None,
+                &[],
+                &[],
+            )
+            .unwrap();
+            ctx.store.log.append_all(events).unwrap();
+            let given = ctx
+                .store
+                .log
+                .with_state(|s| Take::Steers.pick(s, f.lead, lease, turn));
+            assert_eq!(given.len(), 1);
+            let event = LeaseEvent::ItemsGiven {
+                given: given.clone(),
+                via: x100_core::run::Via::Steer,
+            };
+            let event = ProjectEvent::Lease { lease, event };
+            ctx.store
+                .log
+                .append_all(vec![(Actor::Daemon, event)])
+                .unwrap();
+            given
+        };
+        let wait = desk
+            .admit(lease, &endpoint.token, crate::tools::Tool::Wait)
+            .unwrap();
+        let held = async || {
+            let limit = LOOK_EVERY * 4;
+            let held = tokio::time::timeout(limit, desk.hold(&wait, "{}".into())).await;
+            held.ok()
+                .map(|held| serde_json::from_str::<serde_json::Value>(&held).unwrap())
+        };
+        let through = Some(serde_json::json!({ "next": COMES_WITH_THIS }));
+
+        steer("first");
+        assert_eq!(held().await, through);
+        assert_eq!(held().await, None, "the same steer ends one wait only");
+        let items = steer("second");
+        assert_eq!(held().await, through);
+
+        let event = LeaseEvent::SteerRead { items };
+        let read = ProjectEvent::Lease { lease, event };
+        ctx.store
+            .log
+            .append_all(vec![(Actor::Daemon, read)])
+            .unwrap();
+        assert_eq!(held().await, None, "a steer that was read ends no wait");
     }
 }

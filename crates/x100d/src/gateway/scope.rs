@@ -1,7 +1,7 @@
 use x100_core::access::mentions;
 use x100_core::action::{Action, Request};
 use x100_core::tool::ToolCall;
-use x100_proto::{Call, LogId};
+use x100_proto::{Call, LogId, ProjectSource};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scope {
@@ -15,6 +15,10 @@ const NOT_FROM_A_PHONE: Scope = Scope::Denied("not allowed from a paired phone")
 
 const SHARES_A_PATH: Scope = Scope::Denied(
     "a message from a paired phone cannot share a path with @: send it from the desktop app or the terminal interface",
+);
+
+const NAMES_A_FOLDER: Scope = Scope::Denied(
+    "a paired phone cannot make a project of a folder on this machine: do that in the desktop app or the terminal interface",
 );
 
 pub(crate) const APPROVES_A_PATH: &str = "a paired phone cannot approve a request for a path: approve it in the desktop app or the terminal interface";
@@ -57,6 +61,10 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::SearchThreads(_)
         | Call::ReadThread(_)
         | Call::OpenNeeds(_)
+        | Call::ListWaiting(_)
+        | Call::ListTasks(_)
+        | Call::ReadChatOverview(_)
+        | Call::ReadMergeDiff(_)
         | Call::SubscribeThread(_)
         | Call::ListProjects(_)
         | Call::GetProject(_)
@@ -68,14 +76,18 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::ReadHistory(_)
         | Call::FindCommits(_)
         | Call::ReadCommit(_)
+        | Call::ReadFile(_)
         | Call::ReadInbox(_)
         | Call::ReadWaits(_) => Scope::Read,
 
         Call::SendChat(p) if !mentions(&p.body).is_empty() => SHARES_A_PATH,
-        Call::SendChat(p) => write_if(p.attachments.is_empty()),
         Call::PostComment(p) => write_if(p.evidence.is_empty()),
+        Call::CreateProject(p) if matches!(p.source, ProjectSource::Local { .. }) => NAMES_A_FOLDER,
+        Call::CreateProject(p) => write_if(p.settings.is_none()),
 
-        Call::DecideAction(_)
+        Call::SendChat(_)
+        | Call::UploadImagePart(_)
+        | Call::DecideAction(_)
         | Call::SendBackMerge(_)
         | Call::CheckAgain(_)
         | Call::InterruptTurn(_)
@@ -118,7 +130,6 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::ConnectGitHub(_)
         | Call::DisconnectIntegration(_)
         | Call::ListHomeboxProjects(_)
-        | Call::CreateProject(_)
         | Call::RenameProject(_)
         | Call::EditConversation(_)
         | Call::ArchiveProject(_)
@@ -137,13 +148,11 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::Reflect(_)
         | Call::StartWorkAgain(_)
         | Call::RevokeAccess(_)
-        | Call::ReadMergeDiff(_)
         | Call::CreateTasks(_)
         | Call::ChangeTaskSize(_)
         | Call::ReviewReport(_)
         | Call::LookAgain(_)
         | Call::UploadFile(_)
-        | Call::ReadFile(_)
         | Call::ReadPath(_)
         | Call::FindPaths(_)
         | Call::ListFolder(_)
@@ -189,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_sends_text_and_no_files_or_paths() {
+    fn a_phone_sends_text_and_files_and_no_paths() {
         let send = |body: &str, attachments: Vec<FileId>| {
             of(
                 "chat.send",
@@ -202,14 +211,41 @@ mod tests {
             )
         };
         assert_eq!(send("hi", vec![]), Scope::Write);
-        assert_eq!(send("hi", vec![FileId::from_u128(1)]), NOT_FROM_A_PHONE);
+        assert_eq!(send("hi", vec![FileId::from_u128(1)]), Scope::Write);
         for body in ["look at @/srv/data", "@~/notes, please", "(@\"/a b/c\")"] {
             assert_eq!(send(body, vec![]), SHARES_A_PATH, "{body}");
+            assert_eq!(
+                send(body, vec![FileId::from_u128(1)]),
+                SHARES_A_PATH,
+                "{body}"
+            );
         }
         assert_eq!(
             send("mail ann@example.com about /srv/data", vec![]),
             Scope::Write
         );
+    }
+
+    #[test]
+    fn a_phone_creates_a_project_by_name_or_repository_and_not_of_a_folder() {
+        let create = |source: serde_json::Value, settings: serde_json::Value| {
+            of(
+                "projects.create",
+                json!({"source": source, "settings": settings}),
+            )
+        };
+        let named = json!({"kind": "new", "name": "Fernleaf"});
+        let cloned = json!({
+            "kind": "repository", "provider": "github", "owner": "calm-logic", "repo": "x100",
+        });
+        assert_eq!(create(named.clone(), json!(null)), Scope::Write);
+        assert_eq!(create(cloned, json!(null)), Scope::Write);
+        assert_eq!(
+            create(json!({"kind": "local", "path": "/srv/site"}), json!(null)),
+            NAMES_A_FOLDER
+        );
+        let settings = json!(crate::defaults::settings(&Default::default(), false));
+        assert_eq!(create(named, settings), NOT_FROM_A_PHONE);
     }
 
     #[test]

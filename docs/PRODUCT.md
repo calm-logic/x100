@@ -39,7 +39,7 @@ x100 is free and open source.
 |---|---|
 | Desktop app | MVP |
 | Terminal interface (TUI) | MVP |
-| Mobile app | V2. The daemon's side is built; the app is in `mobile/`, reads the project list and is not released |
+| Mobile app | V2. The daemon's side is built; the app is in `mobile/`, lists and creates projects, follows each one's chat, tasks, agents and changes, settles what waits for the builder, and is not released |
 
 Every client is a view onto the same daemon, so each shows the same projects, chat and tabs.
 
@@ -650,8 +650,8 @@ This is in the desktop app. Nothing here changes the repository.
   x100 sends direct builder messages and comments from the builder or supervisor on the running task
   straight into the turn, even during a shell command. A message to the lead in a different conversation
   waits for its own turn. A private reflection stays separate. Both Codex logins and API keys support this.
-  Claude Code gets the steer on its next x100 tool
-  result. If Codex refuses a steer, x100 can give it on the next x100 tool result, including a held wait. Steering
+  Claude Code in a terminal gets the steer with the result of its next tool call, and elsewhere with its next x100
+  tool result. A wait that begins with a steer still unread returns for it. If Codex refuses a steer, x100 can give it on the next x100 tool result, including a held wait. Steering
   leaves the command, its worktree and any permission request alone. A stop ends the running turn.
   **proposed** A wait that has heard nothing for four minutes says so and is called again.
   After half an hour of nothing the turn ends and the next item starts a new one as before. Stopping a running
@@ -1348,6 +1348,21 @@ say whether its teams climb better than a lone agent or a team that never change
   has turned the gateway on with `x100 gateway on`. It then follows projects, chats, decides held actions and
   stops work, over an encrypted connection to an address the builder chose. It cannot change settings, read
   credentials or give the agents a folder. `x100 devices` lists phones and revokes one.
+- **proposed (2026-12-27)** The phone app's "Waiting on you" lists what waits in every project. A tap opens one with
+  its full text: approve or deny a held action, approve a merge or send it back with a note, run a check again, resume
+  a project, or open the chat for a question. What a phone may not settle says so. A merge opens its changed lines,
+  and a tap on a line sends a comment about it to the task.
+- **proposed (2026-12-28)** The phone app creates a project by name or from a GitHub or GitLab repository, and opens
+  its chat. A project of a folder on the machine is made on the machine.
+- **proposed (2026-12-28)** In a project the phone shows the lead's chat by conversation, the tasks, the agents and
+  their threads, the commits, the specs and the token usage. It sends messages with a model and effort, stops a turn,
+  pauses and resumes the project, comments on a task and changes its status or priority. It follows the phone's light
+  or dark setting unless told otherwise.
+- **proposed (2026-12-28)** A phone sends photos to a project's lead, from the camera or the phone's library, up
+  to eight with a message and with or without words. The chat shows them, and a tap opens one whole. Other files are
+  sent from the machine.
+- **proposed (2026-12-28)** Phone notifications are off until the builder turns them on. The phone then asks the
+  daemon about every 15 minutes while the app is closed, and tells of what newly waits and of new messages from a lead.
 - **later** The same project, in step, on more than one device. A message typed on a phone appears on the
   laptop at once.
 - **later (owner, 2026-12-15)** Several machines: each runs its own projects, they are linked once with a pairing code,

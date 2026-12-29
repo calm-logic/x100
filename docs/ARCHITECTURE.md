@@ -156,7 +156,8 @@ and shown to sandboxes, not run by the builder.
   except `x100-sandbox` using `x100-skills` to mount read-only skill assets.
 - `x100-seatbelt` depends on no other crate of the workspace. Only `x100-sandbox` depends on it, and only on macOS.
 - `x100-remote` depends on `x100-core` only.
-- `x100-orch` sits on all of those, and `x100d` on everything. Reflection is carried out inside `x100-orch`.
+- `x100-orch` sits on all of those, and `x100d` on everything, `x100-client` included for the words of
+  `waiting.list`. Reflection is carried out inside `x100-orch`.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
   `x100-client`.
 - `x100-preview` depends on no other crate of the workspace. `x100-app` depends on it.
@@ -1964,6 +1965,9 @@ does not answer a permission request or interrupt a turn.
 follows every tool call, so the model reads it with that call's result. It confirms the steer when the hook has taken
 the answer. A text over 9,000 characters is refused, as Claude Code moves a longer hook answer to a file, and goes
 with the next x100 tool result. Until then a message to a busy lead waited for its next x100 tool call.
+A steer a harness has taken can still be unread when the agent calls `wait`, and both Claude Code and Codex pass it
+on only once that call returns. So a wait that finds an unread steer after a second returns and says that a message
+comes with the result. The same steer ends one wait only.
 
 The native path and the next x100 tool result compete for the same waiting items in `desk::hold`. Under the
 writer the desk checks the acting lease, open run, turn, assignment, sender and public or private turn again.
@@ -6262,14 +6266,32 @@ protocol's side of it is in the [Gateway section of PROTOCOL.md](../crates/x100-
   redeems it with a P-256 public key that it keeps. Each later connection signs a fresh challenge
   together with the certificate's fingerprint, so a sign-in for one gateway is worth nothing at another.
   `x100 devices revoke` removes the key and ends that phone's connections. Pairings are events in the daemon's log.
-- **Less than the local socket.** A phone reads projects, threads and what waits for the builder, sends chat and
-  comments without files, decides held actions, and pauses or stops work. Settings, machines, credentials,
-  integrations, files, terminals and the gateway itself are refused (`x100d/src/gateway/scope.rs`, which names
-  every method, so a new one does not compile until it is classed). `events.subscribe` shows a phone the project
-  list and each project's log, and nothing else of the daemon.
+- **Less than the local socket.** A phone reads projects, threads, tasks, commits and what waits for the builder,
+  creates a project by name or from a repository, sends chat with photos and comments without files, decides held
+  actions, and pauses or stops work. Settings, machines, credentials, integrations, files that are not images,
+  terminals and the gateway itself are refused (`x100d/src/gateway/scope.rs`, which names every method, so a new one
+  does not compile until it is classed). `events.subscribe` shows a phone the project list and each project's log, and
+  nothing else of the daemon.
+- **Photos in parts.** A phone sends an image with `files.upload_image_part`, a part per message, so the 64 KiB a
+  stranger may send before signing in stays the limit and a photo on a slow link holds up no ping or other call. The
+  signed-in connection holds the parts of one image in memory, up to the 5 MiB an agent can read, and drops them when
+  it ends. The daemon records the image once it is whole and its bytes are those of a PNG, JPEG, GIF or WebP image. A
+  phone reads images back with `files.read`, by the same test. The app draws a photo again as a JPEG of at most 4
+  megapixels before it sends it, which leaves out the place and the camera that the original names.
 - **A phone gives the agents no path.** A chat message from a phone that names a path with `@` is refused, since that
   would share the folder with the project's agents. So is approving an agent's request for a path. A phone may deny
-  one.
+  one. Nor can a phone make a project of a folder on the machine. It gives a name, or a repository that the
+  machine's own GitHub or GitLab login can clone, and both land under the projects folder with the default settings.
+- **Small answers for a small client.** `projects.get` holds a whole project and can pass the gateway's 8 MiB. A phone
+  reads `tasks.list` for the task tree and `chat.overview` for what the lead's chat needs: the lead's run, the models
+  its harnesses offer, and which conversation each message is in. Both are worded and ordered by `x100-client`, as the
+  desktop's own views are.
+- **What waits, in words.** `waiting.list` gives a phone everything that waits for the builder, in every project, in
+  the words `x100-client` gives the other clients, so the phone needs neither a project's whole state nor a second
+  copy of the wording. A wait on a harness names the harness and its login folder there. A text over 4,000 characters
+  is cut and marked, and the app offers no approval of an action it cannot show whole. A phone
+  may read the changed lines of a merge (`merges.diff`), as it may a commit's, so that it approves what it has seen.
+  In both a credential file is named and its lines are withheld. The desktop shows them in a merge.
 - **What a phone is worth.** Whoever holds a paired phone can ask a project's agents for anything they are able to do,
   and approve the other actions they are held for. With `run_without_sandbox` on that is anything the builder can do on
   the machine, and `x100 pair` says so.

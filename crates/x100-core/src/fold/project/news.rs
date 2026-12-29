@@ -278,6 +278,10 @@ impl ProjectState {
             .is_none_or(|(_, visible)| *visible)
     }
 
+    pub fn narration_changes(&self) -> impl Iterator<Item = (Seq, bool)> + '_ {
+        self.narration.iter().map(|(at, visible)| (*at, *visible))
+    }
+
     pub(super) fn set_narration(&mut self, at: Seq, visible: bool) {
         if self.shows_narration(at) != visible {
             self.narration.insert(at, visible);

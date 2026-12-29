@@ -2,6 +2,7 @@ use x100_proto::{
     ChangeTaskSize, ChatSent, CheckAgain, CommentPosted, Done, PostComment, ReadMergeDiff,
     RpcError, SendBackMerge, SendChat,
 };
+use x100_store::git::CredentialFiles;
 
 use super::refused;
 use crate::hub::Hub;
@@ -37,9 +38,10 @@ pub async fn comment(hub: &Hub, p: PostComment) -> Result<CommentPosted, RpcErro
 pub async fn merge_diff(
     hub: &Hub,
     p: ReadMergeDiff,
+    credentials: CredentialFiles,
 ) -> Result<x100_core::review::MergeDiff, RpcError> {
     hub.orch
-        .merge_diff(p.project, p.task, p.page)
+        .merge_diff(p.project, p.task, p.page, credentials)
         .await
         .map_err(refused)
 }
