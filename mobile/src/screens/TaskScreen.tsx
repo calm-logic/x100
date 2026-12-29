@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { Composer } from '../chat/Composer';
 import { taskLabel } from '../format/values';
 import type { Priority, TaskEdit, TaskRow } from '../gateway/protocol';
-import { useLink } from '../link/LinkProvider';
+import { useLink } from '../link/context';
 import type { ScreenProps } from '../navigation/routes';
 import { useRuns, useTasks } from '../project/reads';
 import { isOver, isWorking, latestRunOf, phaseLabel, statusDot } from '../project/tasks';

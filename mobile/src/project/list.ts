@@ -4,12 +4,12 @@ function latest(project: Project): number {
   return project.last?.at ?? 0;
 }
 
-function matches(project: Project, words: string[]): boolean {
-  const text = `${project.name} ${project.last?.text ?? ''}`.toLowerCase();
+function matches(project: Project & { computer?: string | null }, words: string[]): boolean {
+  const text = `${project.name} ${project.last?.text ?? ''} ${project.computer ?? ''}`.toLowerCase();
   return words.every((word) => text.includes(word));
 }
 
-export function sortedProjects(projects: Project[], query: string, archived: boolean): Project[] {
+export function sortedProjects<P extends Project>(projects: P[], query: string, archived: boolean): P[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return projects
     .filter((project) => project.archived === archived && matches(project, words))

@@ -23,6 +23,7 @@ function wording({ code, kind, message }: GatewayError): string {
 }
 
 export type LoadState<T> = { value: T | null; problem: string | null };
+export type Loaded<T> = LoadState<T> & { refreshing: boolean; reload: () => void; refresh: () => Promise<void> };
 export type Read<T> = (client: GatewayClient) => Promise<T>;
 
 export class Loader<T> {

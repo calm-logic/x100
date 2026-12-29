@@ -262,12 +262,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
 - **Computers are linked, and their agents write to each other (2026-12-28).** `x100 computers link` links two daemons
-  with a one-time code, and a phone paired with one may sign in to both. An agent finds agents of other projects with
-  `other_agents` and writes to them with `message` (see ARCHITECTURE, "Several machines"). Checked by
-  `x100d/tests/computers.rs`, where two daemons on one machine link over the loopback address: an agent of one asks an
-  agent of the other and is answered, a phone is shared and revoked on both, and a link ends while one is off; and by
-  `x100-tui/tests/gateway.rs`. Not checked: two real computers, a Mac and a real model. Not built: other computers'
-  projects in the desktop app and the terminal interface.
+  with a one-time code. A phone paired with one signs in to both, lists their projects and waiting items together,
+  and makes a project on either. An agent finds agents of other projects with `other_agents` and writes to them with
+  `message` (see ARCHITECTURE, "Several machines"). Checked by `x100d/tests/computers.rs`, where two daemons on one
+  machine link over the loopback address: an agent of one asks an agent of the other and is answered, a phone is
+  shared and revoked on both, and a link ends while one is off; by `x100-tui/tests/gateway.rs`; by
+  `mobile/tests/unit/computers.test.ts`; and by eye in the web preview with a second, invented computer. Not checked:
+  two real computers, a Mac, a real model, this version on a phone, and iOS. Not built: other computers' projects in
+  the desktop app and the terminal interface.
 - **A question that arrives while the builder types does not take the answer (2026-12-28).** In the phone app a draft
   keeps what it was started for. A question that opens meanwhile is shown with "Answer it", and an answer to one that
   was settled elsewhere goes as a new message and says so. Checked by `mobile/tests/unit/lead.test.ts` and by eye in

@@ -2,7 +2,8 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { CircleAlert, MessagesSquare, Settings, type LucideIcon } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLink } from '../link/LinkProvider';
+import { useLinks } from '../link/context';
+import { everyProject } from '../link/merged';
 import { waitingCount } from '../project/list';
 import { themed } from '../theme/ThemeProvider';
 import { radius, space } from '../theme/tokens';
@@ -16,7 +17,7 @@ const ICONS: Record<string, LucideIcon> = { Projects: MessagesSquare, Waiting: C
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const styles = useStyles();
   const { bottom } = useSafeAreaInsets();
-  const waiting = waitingCount(useLink().snapshot.projects);
+  const waiting = waitingCount(everyProject(useLinks().all));
   return (
     <View style={[styles.bar, { paddingBottom: Math.max(bottom, space.sm) }]}>
       {state.routes.map(({ key, name }, index) => {

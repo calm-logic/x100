@@ -6797,7 +6797,8 @@ A command that an agent here runs on another machine is a separate thing and nee
 - **What a link is worth.** A linked computer can let its phones in here and write to the agents here. With
   `run_without_sandbox` on that is anything the builder can do on the machine, and `x100 computers link` says so.
 
-The desktop app and the terminal interface show only their own computer's projects so far.
+The phone app lists the projects and what waits of every computer together, and names the computer when there is more
+than one. The desktop app and the terminal interface show only their own computer's projects so far.
 
 ### Agents of other projects
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { callMethod } from '../gateway/methods';
 import { LEAD_THREAD, type ChatPick, type ChatTarget, type ThreadItem } from '../gateway/protocol';
-import { useLink } from '../link/LinkProvider';
+import { useLink } from '../link/context';
 import type { Photo } from '../photos/pick';
 import { useOverview, useTasks } from '../project/reads';
 import { runningWork, turnOf } from '../thread/blocks';

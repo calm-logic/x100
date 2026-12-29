@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { useLink } from '../link/LinkProvider';
+import { useLinks, type Link } from '../link/context';
 import { useNotify } from '../notify/useNotify';
 import { useSettings } from '../settings/SettingsProvider';
 import type { Appearance, TextSize } from '../settings/settings';
@@ -14,7 +14,7 @@ import { Screen } from '../ui/Screen';
 import { Sheet } from '../ui/Sheet';
 import { Text } from '../ui/Text';
 import { Toggle } from '../ui/Toggle';
-import { ConnectionLine } from './ConnectionLine';
+import { AnyConnectionLine } from './ConnectionLine';
 
 const APPEARANCES: { key: Appearance; label: string }[] = [
   { key: 'system', label: 'System' },
@@ -28,15 +28,23 @@ const SIZES: { key: TextSize; label: string }[] = [
   { key: 'largest', label: 'Largest' },
 ];
 
+function stateOf({ snapshot: { phase } }: Link): string {
+  if (phase === 'connected') {
+    return 'Connected';
+  }
+  return phase === 'connecting' ? 'Connecting' : 'Offline';
+}
+
 export function SettingsScreen() {
   const { settings, change } = useSettings();
-  const { record, unpair } = useLink();
+  const { all, several, unpair } = useLinks();
+  const paired = all.find((link) => link.computer.paired) ?? all[0];
   const notify = useNotify();
   const [asking, setAsking] = useState(false);
   return (
     <Screen>
       <Header title="Settings" />
-      <ConnectionLine />
+      <AnyConnectionLine />
       <ScrollView contentContainerStyle={styles.body}>
         <View>
           <Text kind="row" style={styles.label}>
@@ -60,14 +68,31 @@ export function SettingsScreen() {
             onChange={(on) => void notify.set(on)}
           />
         </View>
+        {several ? (
+          <View>
+            <Text kind="row" style={styles.label}>
+              Computers
+            </Text>
+            {all.map((link) => (
+              <View key={link.computer.id} accessible accessibilityLabel={`${link.computer.name}, ${stateOf(link)}`} style={styles.computer}>
+                <Text kind="body" numberOfLines={1} style={styles.name}>
+                  {link.computer.name}
+                </Text>
+                <Text kind="small" tone="dim">
+                  {stateOf(link)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
         <View style={styles.rows}>
-          <Choice title="Unpair this phone" line={record.daemonName} tone="error" onPress={() => setAsking(true)} />
+          <Choice title="Unpair this phone" line={several ? undefined : paired.computer.name} tone="error" onPress={() => setAsking(true)} />
         </View>
         <Text kind="small" tone="dim" style={styles.version}>
           {`Version ${Constants.expoConfig?.version ?? ''}`}
         </Text>
       </ScrollView>
-      <Sheet open={asking} title={`Unpair from ${record.daemonName}?`} line="You need a new code to pair again." onClose={() => setAsking(false)}>
+      <Sheet open={asking} title={several ? 'Unpair from every computer?' : `Unpair from ${paired.computer.name}?`} line="You need a new code to pair again." onClose={() => setAsking(false)}>
         <View style={styles.confirm}>
           <Button
             label="Unpair this phone"
@@ -88,6 +113,8 @@ const styles = StyleSheet.create({
   body: { gap: space.lg, paddingTop: space.sm, paddingBottom: space.xl },
   label: { paddingHorizontal: space.lg },
   rows: { paddingHorizontal: space.sm },
+  computer: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 40, paddingHorizontal: space.lg },
+  name: { flex: 1 },
   version: { paddingHorizontal: space.lg },
   confirm: { gap: space.sm, paddingHorizontal: space.sm },
 });

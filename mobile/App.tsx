@@ -7,10 +7,10 @@ import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { forgetKnown, recallProjects } from './src/link/lastKnown';
+import { forgetKnown, NOTHING_KNOWN, recallKnown, type Known } from './src/link/lastKnown';
 import { LinkProvider } from './src/link/LinkProvider';
 import { unpairedText } from './src/link/messages';
-import type { KnownProjects, UnpairReason } from './src/link/session';
+import type { UnpairReason } from './src/link/session';
 import { Navigator } from './src/navigation/Navigator';
 import { stopLooking } from './src/notify/background';
 import { forgetPairing } from './src/pairing/forget';
@@ -29,7 +29,7 @@ type Session =
   | { status: 'loading' }
   | { status: 'leaving'; notice: string | null }
   | { status: 'unpaired'; notice: string | null }
-  | { status: 'paired'; record: DeviceRecord; lastKnown: KnownProjects | null };
+  | { status: 'paired'; record: DeviceRecord; known: Known };
 
 const CLEAR_FAILED = 'Could not clear the old pairing. Pair it again.';
 
@@ -37,7 +37,7 @@ void SplashScreen.preventAutoHideAsync();
 
 async function restored(): Promise<Session> {
   const record = await restorePairing(recordStore, deviceKeys);
-  return record === null ? { status: 'unpaired', notice: null } : { status: 'paired', record, lastKnown: await recallProjects() };
+  return record === null ? { status: 'unpaired', notice: null } : { status: 'paired', record, known: await recallKnown(record) };
 }
 
 async function forget(): Promise<void> {
@@ -94,12 +94,12 @@ function Paired() {
     <View style={[styles.fill, { backgroundColor: color.bg }]}>
       <StatusBar style={dark ? 'light' : 'dark'} />
       {session.status === 'paired' ? (
-        <LinkProvider key={session.record.publicKey} record={session.record} lastKnown={session.lastKnown} onUnpaired={unpaired} onUnpair={unpair}>
+        <LinkProvider key={session.record.publicKey} record={session.record} known={session.known} onUnpaired={unpaired} onUnpair={unpair}>
           <Navigator />
         </LinkProvider>
       ) : null}
       {session.status === 'unpaired' ? (
-        <PairScreen notice={session.notice} onPaired={(record) => setSession({ status: 'paired', record, lastKnown: null })} />
+        <PairScreen notice={session.notice} onPaired={(record) => setSession({ status: 'paired', record, known: NOTHING_KNOWN })} />
       ) : null}
     </View>
   );

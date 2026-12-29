@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { callMethod } from '../gateway/methods';
-import { useProject } from '../link/LinkProvider';
+import { useProject } from '../link/context';
 import { Markdown } from '../markdown/Markdown';
 import type { ScreenProps } from '../navigation/routes';
 import { LoadedList } from '../project/LoadedList';

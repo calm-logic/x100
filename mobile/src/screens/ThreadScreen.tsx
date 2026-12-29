@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { modelName } from '../format/provider';
 import { capital } from '../format/values';
-import { useLink } from '../link/LinkProvider';
+import { useLink } from '../link/context';
 import type { ScreenProps } from '../navigation/routes';
 import { useTasks } from '../project/reads';
 import { useDo } from '../project/useDo';

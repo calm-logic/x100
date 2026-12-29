@@ -27,14 +27,16 @@ Expo's own docs say WSL 2 is a supported Node host, but they do not say the Andr
 Phone-first, one column, no sidebar. Built with the design and brand-kit skills in the build phase.
 
 1. **Pair**: scan the QR shown on the desktop (or type the code). Shows the daemon's name and what the phone may do.
-2. **Projects** (home): every project, live or idle (a spinner for active, nothing for idle, what waits first), with its last message and a search. **New project** takes a name, or a GitHub or GitLab repository. Tabs at the bottom lead to Waiting, with its count, and Settings.
-3. **Waiting on you**: across all projects. Cards (question with 2 to 4 options), held actions (approve or deny), merges to review (approve, send back, discard). Each row names its project. Actions settle from here.
+2. **Projects** (home): every project, live or idle (a spinner for active, nothing for idle, what waits first), with its last message and a search. **New project** takes a name, or a GitHub or GitLab repository, and the computer it runs on when there are several. Tabs at the bottom lead to Waiting, with its count, and Settings.
+3. **Waiting on you**: across all projects of every linked computer. Cards (question with 2 to 4 options), held actions (approve or deny), merges to review (approve, send back, discard). Each row names its project. Actions settle from here.
 4. **Project**: opens on the lead's chat. The header holds a conversation switcher, **Tasks**, **Agents**, and a menu with Changes, Specs, Usage and Pause.
 5. **Lead chat**: messages, work groups (folded, as the desktop shows them), decision cards above the composer, composer with model/effort picker and "Fix subagents", send and stop. Task numbers are links.
 6. **Tasks**: the task tree, status per task, search. **Task**: title, status, assignee, the task's thread list, comment box.
 7. **Thread** (a run or subagent): read the thread, follow it live, "waiting on N subagents" in the header. Read-only in phase 1.
 8. **Changes**: the commits, and the changed lines of one commit or of a merge to review, with a comment on a line of a merge.
-9. **Settings**: appearance, text size, code wrap, haptics, notifications, the gateway address, unpair.
+9. **Settings**: appearance, text size, code wrap, haptics, notifications, the computers and whether each can be reached, unpair.
+
+A phone paired with one computer also connects to every computer linked to it, each directly. A project's row names its computer when there is more than one. A computer that is off keeps its last-known projects on screen, marked as such.
 
 Never show stale data as current: when the link drops, a banner says so above the last-known content (PRODUCT's "client never passes off what it held before" rule).
 

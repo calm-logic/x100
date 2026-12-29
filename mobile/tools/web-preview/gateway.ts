@@ -7,7 +7,7 @@ import { signInMessage } from '../../src/gateway/signIn';
 import { PreviewDaemon } from './daemon';
 import { previewParam } from './query';
 import { PreviewWaiting } from './waiting';
-import { PROJECTS } from './world';
+import { MAC, MAC_PROJECTS, PROJECTS } from './world';
 
 const STEP_MS = Number(previewParam('step', '250'));
 const METHOD_NOT_FOUND_CODE = -32601;
@@ -127,8 +127,9 @@ const FLAP_DROP_MS = 2000;
 let flapListed = false;
 
 function simulated(fingerprint256: string, net: string, variant: string): PreviewClient {
+  const onMac = fingerprint256 === MAC.fingerprint;
   const daemon = new PreviewDaemon(previewParam('chat', 'fixture'), (notification) => client.notify(notification));
-  const waiting = new PreviewWaiting(previewParam('waiting', 'fixture'));
+  const waiting = new PreviewWaiting(onMac ? 'mac' : previewParam('waiting', 'fixture'));
   const client: PreviewClient = new PreviewClient(fingerprint256, async (method, params) => {
     if (previewParam('calls', '0') === '1') {
       console.log(`CALL ${method}`);
@@ -158,7 +159,10 @@ function simulated(fingerprint256: string, net: string, variant: string): Previe
         flapListed = true;
         setTimeout(() => client.end('socket closed'), FLAP_DROP_MS);
       }
-      return { projects: waiting.counted([...daemon.created, ...previewProjects(variant)]) };
+      return { projects: waiting.counted([...daemon.created, ...(onMac ? MAC_PROJECTS : previewProjects(variant))]) };
+    }
+    if (method === 'computers.list') {
+      return { name: 'desk', computers: previewParam('mac', '') === '' ? [] : [MAC] };
     }
     const answer = daemon.answer(method, params) ?? waiting.answer(method, params);
     if (answer !== null) {
@@ -216,7 +220,7 @@ export async function connectGateway(endpoint: Endpoint): Promise<GatewayClient>
     return liveConnect(endpoint);
   }
   await delay(STEP_MS);
-  const net = previewParam('net', 'ok');
+  const net = endpoint.fingerprint256 === MAC.fingerprint && previewParam('mac', '') === 'off' ? 'flap' : previewParam('net', 'ok');
   if (net === 'network') {
     throw new GatewayError('transport', 'no route to host');
   }

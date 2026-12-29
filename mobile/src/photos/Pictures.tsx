@@ -2,7 +2,7 @@ import { Paperclip, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Image, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLink } from '../link/LinkProvider';
+import { useLink } from '../link/context';
 import { themed } from '../theme/ThemeProvider';
 import { radius, space, touchTarget } from '../theme/tokens';
 import type { Picture } from '../thread/blocks';

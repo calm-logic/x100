@@ -1,8 +1,9 @@
 import { StyleSheet, View } from 'react-native';
 import { moment } from '../format/clock';
-import { useLink } from '../link/LinkProvider';
+import { useLink, useLinks } from '../link/context';
 import { problemText } from '../link/messages';
 import type { LinkSnapshot } from '../link/session';
+import { useClock } from '../link/useLinkSession';
 import { themed } from '../theme/ThemeProvider';
 import { radius, space } from '../theme/tokens';
 import { Spinner } from '../ui/Spinner';
@@ -21,8 +22,10 @@ function stateLine({ phase, retryAt, attempt }: LinkSnapshot, now: number): stri
 
 export function ConnectionLine() {
   const styles = useStyles();
-  const { snapshot, now, retry } = useLink();
+  const { snapshot, retry, computer } = useLink();
+  const { several } = useLinks();
   const { phase, problem, listedAt } = snapshot;
+  const now = useClock(phase === 'retrying');
   if (phase === 'connected' || phase === 'auth_failed') {
     return null;
   }
@@ -30,7 +33,7 @@ export function ConnectionLine() {
     <View style={styles.band} accessibilityLiveRegion="polite">
       {phase === 'connecting' ? <Spinner size={14} tone="ask" /> : null}
       <View style={styles.words}>
-        <Text kind="smallStrong">{problem === null ? stateLine(snapshot, now) : problemText(problem)}</Text>
+        <Text kind="smallStrong">{problem === null ? stateLine(snapshot, now) : problemText(problem, several ? computer.name : null)}</Text>
         {problem === null && listedAt === null ? null : (
           <Text kind="small" tone="dim">
             {problem === null ? `Last updated ${moment(listedAt ?? now, now)}` : stateLine(snapshot, now)}
@@ -44,6 +47,11 @@ export function ConnectionLine() {
       ) : null}
     </View>
   );
+}
+
+export function AnyConnectionLine() {
+  const { all } = useLinks();
+  return all.some(({ snapshot }) => snapshot.phase === 'connected') ? null : <ConnectionLine />;
 }
 
 const useStyles = themed(({ color }) =>

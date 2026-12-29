@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { toGatewayError } from '../gateway/errors';
 import type { MethodName, Params, Result } from '../gateway/protocol';
-import { useLink } from '../link/LinkProvider';
+import { useLink } from '../link/context';
 import { useToast } from '../ui/Toast';
 
 const DO_TIMEOUT_MS = 60_000;

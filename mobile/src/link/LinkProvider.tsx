@@ -1,48 +1,40 @@
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
-import type { GatewayClient } from '../gateway/client';
-import type { Project } from '../gateway/protocol';
+import { callMethod } from '../gateway/methods';
 import type { DeviceRecord } from '../pairing/store';
-import { keepProjects } from './lastKnown';
-import type { KnownProjects, LinkSession, LinkSnapshot, UnpairReason } from './session';
+import { readWaiting } from '../waiting/items';
+import { useLoadedFrom } from '../project/useLoaded';
+import { computersOf, linkedFrom, sameLinked, type Computer, type Linked } from './computers';
+import { CurrentLink, EveryLink, type Link, type Links } from './context';
+import { keepLinked, keepProjects, type Known } from './lastKnown';
+import type { UnpairReason } from './session';
 import { useLinkSession } from './useLinkSession';
 
-export type Link = {
-  snapshot: LinkSnapshot;
-  client: GatewayClient | null;
-  now: number;
-  record: DeviceRecord;
-  retry: () => void;
-  refresh: () => Promise<void>;
-  watchClosely: (on: boolean) => void;
-  during: LinkSession['during'];
-  unpair: () => void;
-};
+const LOOK_FOR_COMPUTERS_MS = 20_000;
 
-const Current = createContext<Link | null>(null);
-
-type Props = {
-  record: DeviceRecord;
-  lastKnown: KnownProjects | null;
+type ConnectionProps = {
+  computer: Computer;
+  known: Known;
+  onLink: (id: string, link: Link | null) => void;
   onUnpaired: (reason: UnpairReason) => void;
-  onUnpair: () => void;
-  children: ReactNode;
 };
 
-export function LinkProvider({ record, lastKnown, onUnpaired, onUnpair, children }: Props) {
-  const { snapshot, now, session } = useLinkSession(record, lastKnown, onUnpaired);
-  const { projects, listedAt, current } = snapshot;
+function Connection({ computer, known, onLink, onUnpaired }: ConnectionProps) {
+  const { id } = computer;
+  const { snapshot, session } = useLinkSession(computer, known.projects[id] ?? null, onUnpaired);
+  const { projects, listedAt, current, client } = snapshot;
+  const waiting = useLoadedFrom({ client, snapshot }, `waiting/${id}`, async (live) => (await callMethod(live, 'waiting.list', {})).waiting.map(readWaiting), { live: true });
 
   useEffect(() => {
     if (current && projects !== null && listedAt !== null) {
-      keepProjects({ projects, listedAt });
+      keepProjects(id, { projects, listedAt });
     }
-  }, [projects, listedAt, current]);
+  }, [id, projects, listedAt, current]);
 
   useEffect(() => {
     const watching = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        session.wake();
+        void session.wake();
       }
     });
     return () => watching.remove();
@@ -51,25 +43,84 @@ export function LinkProvider({ record, lastKnown, onUnpaired, onUnpair, children
   const actions = useMemo(
     () => ({
       retry: () => session.retryNow(),
+      wake: () => session.wake(),
       refresh: () => session.refreshNow(),
       watchClosely: (on: boolean) => session.watchClosely(on),
       during: <T,>(longCall: Promise<T>) => session.during(longCall),
-      unpair: onUnpair,
     }),
-    [session, onUnpair],
+    [session],
   );
-  const link = useMemo(() => ({ snapshot, client: snapshot.client, now, record, ...actions }), [snapshot, now, record, actions]);
-  return <Current.Provider value={link}>{children}</Current.Provider>;
+  const { value, problem, refreshing, reload, refresh } = waiting;
+  const link = useMemo(
+    () => ({ computer, snapshot, client, waiting: { value, problem, refreshing, reload, refresh }, ...actions }),
+    [computer, snapshot, client, value, problem, refreshing, reload, refresh, actions],
+  );
+  useLayoutEffect(() => onLink(id, link), [id, link, onLink]);
+  useLayoutEffect(() => () => onLink(id, null), [id, onLink]);
+  return null;
 }
 
-export function useLink(): Link {
-  const link = useContext(Current);
-  if (link === null) {
-    throw new Error('useLink outside LinkProvider');
-  }
-  return link;
-}
+type Props = {
+  record: DeviceRecord;
+  known: Known;
+  onUnpaired: (reason: UnpairReason) => void;
+  onUnpair: () => void;
+  children: ReactNode;
+};
 
-export function useProject(id: string): Project | null {
-  return useLink().snapshot.projects?.find((project) => project.project === id) ?? null;
+export function LinkProvider({ record, known, onUnpaired, onUnpair, children }: Props) {
+  const [linked, setLinked] = useState<Linked[]>(known.linked);
+  const [links, setLinks] = useState<Record<string, Link>>({});
+  const owners = useRef(new Map<string, string>());
+  const computers = useMemo(() => computersOf(record, linked), [record, linked]);
+
+  const onLink = useCallback((id: string, link: Link | null) => {
+    setLinks(({ [id]: _, ...others }) => (link === null ? others : { ...others, [id]: link }));
+  }, []);
+
+  const paired = links[record.fingerprint256];
+  const client = paired?.client ?? null;
+  useEffect(() => {
+    if (client === null) {
+      return;
+    }
+    const look = () => {
+      callMethod(client, 'computers.list', {})
+        .then((list) => {
+          const found = linkedFrom(list.computers);
+          keepLinked(found);
+          setLinked((held) => (sameLinked(held, found) ? held : found));
+        })
+        .catch(() => undefined);
+    };
+    look();
+    const timer = setInterval(look, LOOK_FOR_COMPUTERS_MS);
+    return () => clearInterval(timer);
+  }, [client]);
+
+  const created = useCallback((project: string, computer: string) => {
+    owners.current.set(project, computer);
+  }, []);
+  const every = useMemo<Links | null>(() => {
+    const all = computers.flatMap(({ id }) => links[id] ?? []);
+    if (paired === undefined) {
+      return null;
+    }
+    const linkOf = (project: string) =>
+      all.find(({ snapshot }) => snapshot.projects?.some((listed) => listed.project === project)) ?? links[owners.current.get(project) ?? ''] ?? paired;
+    return { all, several: computers.length > 1, created, linkOf, unpair: onUnpair };
+  }, [computers, links, paired, created, onUnpair]);
+
+  return (
+    <>
+      {computers.map((computer) => (
+        <Connection key={`${computer.id} ${computer.record.gateway}`} computer={computer} known={known} onLink={onLink} onUnpaired={onUnpaired} />
+      ))}
+      {every === null || paired === undefined ? null : (
+        <EveryLink.Provider value={every}>
+          <CurrentLink.Provider value={paired}>{children}</CurrentLink.Provider>
+        </EveryLink.Provider>
+      )}
+    </>
+  );
 }
