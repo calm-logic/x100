@@ -9,7 +9,12 @@ use crate::wire::Incoming;
 
 pub(super) const SECRET_HEADER: &str = "X-X100-Hook";
 
-const ANSWERED: &[&str] = &["PermissionRequest", "Stop"];
+const ANSWERED: &[&str] = &[
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PermissionRequest",
+    "Stop",
+];
 
 pub(super) async fn serve(
     secret: String,

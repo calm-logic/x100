@@ -8,6 +8,7 @@ mod order_tests;
 pub(crate) mod protocol;
 #[cfg(test)]
 mod replay_tests;
+mod slow_checks;
 mod transcript;
 
 use std::net::SocketAddr;
