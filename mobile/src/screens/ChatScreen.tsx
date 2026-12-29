@@ -1,9 +1,11 @@
 import { ChartNoAxesColumn, Ellipsis, FileText, GitCommitHorizontal, ListChecks, Pause, Play, Plus, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { addressed, type Aim } from '../chat/aim';
 import { keepDraft, useKeepLead, useKeptChat, type KeptChat } from '../chat/kept';
 import { Composer } from '../chat/Composer';
 import { conversationOf, sameTarget } from '../chat/lead';
 import { QuestionCard } from '../chat/QuestionCard';
+import { useAim } from '../chat/useAim';
 import { useLeadChat } from '../chat/useLeadChat';
 import type { ChatPick, ChatTarget, Conversation } from '../gateway/protocol';
 import { useLink, useProject } from '../link/LinkProvider';
@@ -94,16 +96,19 @@ function Chat({ project, target, onTarget, kept, message }: ChatProps) {
   const go = useGo();
   const { client } = useLink();
   const chat = useLeadChat(project, target, kept.items, onTarget);
-  const [draft, setDraft] = useState(kept.draft);
+  const [draft, setDraft] = useState(kept.draft.text);
   const [chosen, setChosen] = useState<ChatPick | null>(null);
-  const typed = useRef(kept.draft);
+  const typed = useRef(kept.draft.text);
   const photos = usePhotos(project);
-  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [asked, setAsked] = useState<string | null>(message ?? null);
+  const drafting = draft !== '' || photos.list.length > 0;
+  const { aim, next, pin, toLead, toQuestion } = useAim(chat.questions, asked, drafting, kept.draft.aim);
   useKeepLead(project, chat.said.items, chat.said.current);
 
   const { tasks, overview } = chat;
   useEffect(() => {
     if (message !== undefined && overview !== null) {
+      setAsked(message);
       onTarget(conversationOf(overview, message));
     }
   }, [message, overview, onTarget]);
@@ -127,12 +132,33 @@ function Chat({ project, target, onTarget, kept, message }: ChatProps) {
   );
 
   const open = new Set(chat.questions.map((question) => question.id));
-  const answering = chat.questions.find((question) => !dismissed.includes(question.id)) ?? null;
+  const answered = aim !== 'lead' && chat.answered.has(aim.question);
+  const about =
+    aim !== 'lead' && answered
+      ? { line: 'Already answered. Sends as a new message.', onDrop: null, onAnswer: null }
+      : aim !== 'lead'
+        ? { line: `Answering ${aim.header}`, onDrop: toLead, onAnswer: null }
+        : next !== undefined
+          ? { line: `${next.question.header} is open`, onDrop: null, onAnswer: toQuestion }
+          : null;
 
-  function change(next: string) {
-    typed.current = next;
-    setDraft(next);
-    keepDraft(project, next);
+  useEffect(() => {
+    if (draft !== '') {
+      keepDraft(project, { text: draft, aim });
+    }
+  }, [project, draft, aim]);
+
+  function turnTo(where: ChatTarget) {
+    if (drafting) {
+      pin('lead');
+    }
+    onTarget(where);
+  }
+
+  function change(text: string, at: Aim = aim) {
+    typed.current = text;
+    setDraft(text);
+    keepDraft(project, { text, aim: at });
   }
 
   async function submit(body: string, attached: Photo[], inReplyTo: string | null): Promise<boolean> {
@@ -147,8 +173,10 @@ function Chat({ project, target, onTarget, kept, message }: ChatProps) {
     const body = draft.trim();
     const attached = photos.take();
     change('');
-    if (!(await submit(body, attached, answering?.message ?? null))) {
-      change([body, typed.current].filter((text) => text !== '').join('\n'));
+    const { body: words, inReplyTo } = addressed(body, aim, chat.answered);
+    if (!(await submit(words, attached, inReplyTo))) {
+      change([body, typed.current].filter((text) => text !== '').join('\n'), aim);
+      pin(aim);
       photos.giveBack(attached);
     }
   }
@@ -163,7 +191,7 @@ function Chat({ project, target, onTarget, kept, message }: ChatProps) {
 
   return (
     <Screen>
-      <ChatHead project={project} target={target} onTarget={onTarget} conversations={overview?.conversations ?? []} />
+      <ChatHead project={project} target={target} onTarget={turnTo} conversations={overview?.conversations ?? []} />
       <ConnectionLine />
       <Typing>
         {chat.failed ? (
@@ -188,13 +216,13 @@ function Chat({ project, target, onTarget, kept, message }: ChatProps) {
         <WaitingBar project={project} />
         <Composer
           draft={draft}
-          placeholder={answering === null ? 'Message the lead' : 'Your answer'}
+          placeholder={aim === 'lead' || answered ? 'Message the lead' : 'Your answer'}
           canSend={client !== null}
           problem={chat.problem}
-          answering={answering === null ? null : { header: answering.question.header, onDrop: () => setDismissed((all) => [...all, answering.id]) }}
+          about={about}
           models={overview === null || overview.models.length === 0 ? null : { overview, pick: chosen ?? overview.pick ?? {}, onPick: setChosen }}
           photos={photos}
-          onDraft={change}
+          onDraft={(text) => change(text)}
           onSend={() => void submitDraft()}
         />
       </Typing>

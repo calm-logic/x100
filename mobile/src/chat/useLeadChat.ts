@@ -48,6 +48,8 @@ export function useLeadChat(project: string, target: ChatTarget, seed: ThreadIte
     return [...drawn, ...pendingBlocks(pending, target, arrived)];
   }, [said.items, worked.items, worked.earlier, placed, target, taskConversations, pending]);
 
+  const answered = useMemo(() => new Set((said.items ?? []).map((item) => item.body.in_reply_to).filter((id) => typeof id === 'string')), [said.items]);
+
   const working = (turn?.working ?? held?.phase === 'working') && target !== 'new';
   useEffect(() => {
     if (!working) {
@@ -74,7 +76,7 @@ export function useLeadChat(project: string, target: ChatTarget, seed: ThreadIte
     }
     const id = `pending:${++count.current}`;
     setProblem(null);
-    setPending((all) => [...all, { id, text: body, pictures: photos.map(({ id: picture, uri }) => ({ id: picture, uri })), at: Date.now(), target, message: null }]);
+    setPending((all) => [...all, { id, text: body, pictures: photos.map(({ id: picture, uri }) => ({ id: picture, uri })), at: Date.now(), target, message: null, inReplyTo }]);
     const { message, problem: unsent } = await during(sendMessage(client, project, { body, photos, inReplyTo, target, pick }));
     if (unsent !== null) {
       setPending((all) => all.filter((sent) => sent.id !== id));
@@ -107,6 +109,7 @@ export function useLeadChat(project: string, target: ChatTarget, seed: ThreadIte
   return {
     blocks,
     questions: openQuestions(blocks),
+    answered,
     ready,
     failed: said.items === null && said.problem !== null,
     reload: said.reload,

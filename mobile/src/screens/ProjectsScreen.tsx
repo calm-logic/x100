@@ -9,6 +9,7 @@ import { useGo } from '../navigation/routes';
 import { sortedProjects } from '../project/list';
 import { LoadedList } from '../project/LoadedList';
 import { useDo } from '../project/useDo';
+import { withoutMark } from '../thread/blocks';
 import { themed } from '../theme/ThemeProvider';
 import { radius, space } from '../theme/tokens';
 import { Choice } from '../ui/Choice';
@@ -29,7 +30,7 @@ function preview({ last }: Project): string {
   if (last === undefined) {
     return 'No messages yet';
   }
-  const text = last.text === '' ? 'Attachment' : plain(last.text);
+  const text = last.text === '' ? 'Attachment' : plain(last.by_builder ? withoutMark(last.text) : last.text);
   return last.by_builder ? `You: ${text}` : text;
 }
 
