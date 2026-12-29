@@ -109,6 +109,11 @@ impl InboxItem {
     pub fn is_failure_notice(&self) -> bool {
         matches!(self, InboxItem::TurnFailed { .. })
     }
+
+    pub fn is_only_for_the_running_turn(&self) -> bool {
+        matches!(self, InboxItem::Stuck { work, .. }
+            if work.iter().all(|w| matches!(w, StuckWork::Unreported { .. })))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

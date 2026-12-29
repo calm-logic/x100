@@ -329,7 +329,11 @@ impl ProjectState {
         let rec = self.agents.get_mut(&id).ok_or(unknown(record))?;
         match event {
             AgentEvent::Delivered { item, what } => {
-                rec.inbox.deliver(*item, seq).map_err(on(record))?;
+                match what.is_only_for_the_running_turn() {
+                    true => rec.inbox.notify(*item, seq),
+                    false => rec.inbox.deliver(*item, seq),
+                }
+                .map_err(on(record))?;
                 rec.items.insert(*item, what.clone());
             }
             AgentEvent::WaitOpened(wait) => {

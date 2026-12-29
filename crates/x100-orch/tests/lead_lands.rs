@@ -15,7 +15,9 @@ use x100_core::party::{Actor, Party};
 use x100_core::project::SettingChange;
 use x100_core::review::{AgentsReview, CheckCommand};
 use x100_core::run::RunPurpose;
+use x100_core::stuck::StuckWork;
 use x100_core::task::TaskState;
+use x100_core::thread::{InputKind, ItemBody};
 use x100_core::time::Clock;
 
 const HEAD: &str = r#"
@@ -85,6 +87,10 @@ fn is_done(s: &ProjectState, title: &str) -> bool {
 }
 
 fn landings(w: &World) -> Vec<Option<String>> {
+    refusals_of(w, "Land {")
+}
+
+fn refusals_of(w: &World, request: &str) -> Vec<Option<String>> {
     let s = w.state();
     w.log()
         .into_iter()
@@ -92,7 +98,7 @@ fn landings(w: &World) -> Vec<Option<String>> {
             ProjectEvent::ActionProposed(a) if a.agent == w.lead => Some(a),
             _ => None,
         })
-        .filter(|a| format!("{:?}", a.request).contains("Land {"))
+        .filter(|a| format!("{:?}", a.request).contains(request))
         .map(|a| s.action(a.id).unwrap().error.clone())
         .collect()
 }
@@ -530,5 +536,204 @@ steps = [
     let w = the_review_ends_before_the_late_fix_is_checked(check, again).await;
     assert_eq!(landings(&w), [None, None, None]);
     assert_eq!(read(&w.project_dir().join("core.txt")).unwrap(), "good\n");
+    w.finish().await;
+}
+
+const POLISH: &str = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build it" }
+steps = [
+  { write = "core.txt", content = "one\n" },
+  { call = { land = { title = "The core", summary = "What every part reads.", paths = ["core.txt"] } } },
+  { call = { delegate = { name = "Page", task = { new = { title = "The page", ask = "A page.", attachments = [] } }, effort = "low" } } },
+  OTHER
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Page\n" }
+steps = [
+  { write = "page.txt", content = "a page" },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is there." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Smooth\n" }
+steps = [
+  { write = "smooth.txt", content = "smooth" },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "It is smooth." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Slow\n" }
+steps = [{ call = { wait = { task = "{{input:Current task}}", progress = { note = "Still at it.", done = 10 } } } }]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The page" }
+steps = [
+  { call = { delegate = { name = "Smooth", task = { new = { title = "Smoother", ask = "Smooth it.", attachments = [] } }, effort = "low" } } },
+  AGAIN
+]
+"#;
+
+const SLOW: &str = r#"{ call = { delegate = { name = "Slow", task = { new = { title = "The list", ask = "A list.", attachments = [] } }, effort = "low" } } },"#;
+const AGAIN: &str = r#"{ call = { delegate = { name = "Smooth", task = { new = { title = "Smoother", ask = "Smooth it.", attachments = [] } }, effort = "low" } } },"#;
+
+async fn hand_outs_until_smooth(
+    other: &str,
+    again: &str,
+    agents: AgentsReview,
+) -> Vec<Option<String>> {
+    let turns = POLISH.replace("OTHER", other).replace("AGAIN", again);
+    let w = world(&turns, agents).await;
+    w.send("Build it").await;
+    w.until("the late part is in", |s| is_done(s, "Smoother"))
+        .await;
+    let said = refusals_of(&w, "Delegate {");
+    w.finish().await;
+    said
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_part_after_every_part_is_in_is_held_once_before_the_first_version() {
+    let said = hand_outs_until_smooth("", AGAIN, AgentsReview::FinishedWork).await;
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert_eq!(
+        (&said[0], &said[2]),
+        (&None, &None),
+        "a part after the lead's own landing alone, and the repeated call, go through"
+    );
+    let held = said[1].as_ref().expect("the first late call is held");
+    assert!(
+        held.contains("the builder has no version yet")
+            && held.contains("make the same call again"),
+        "{held}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_part_while_another_is_being_made_is_not_held() {
+    let said = hand_outs_until_smooth(SLOW, "", AgentsReview::FinishedWork).await;
+    assert_eq!(said, [None, None, None]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn where_every_part_is_reviewed_a_new_part_is_never_held() {
+    let said = hand_outs_until_smooth("", "", AgentsReview::EveryPart).await;
+    assert_eq!(said, [None, None]);
+}
+
+async fn four_minutes_after_the_page(agents: AgentsReview) -> (World, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let go = dir.path().join("go");
+    let polishing = format!(
+        r#"{{ call = {{ read_log = {{ from = 1, limit = 5 }} }} }},
+  {{ run = "until [ -e '{}' ]; do sleep 0.05; done" }},
+  {{ call = {{ read_log = {{ from = 1, limit = 5 }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "It is built." }} }} }},"#,
+        go.display()
+    );
+    let start = POLISH
+        .find("  { call = { delegate = { name = \"Smooth\"")
+        .unwrap();
+    let turns = format!("{}{polishing}\n]\n", &POLISH[..start]).replace("OTHER", "");
+    let head = HEAD.replacen(
+        "name = \"fake-lead-lands\"\n",
+        "name = \"fake-lead-lands\"\nsupports = { holds_calls = true }\n",
+        1,
+    );
+    let script = format!("{head}{turns}{REST}");
+    let mut setup = Setup::new(&script);
+    setup.serial = false;
+    let w = World::new(setup).await;
+    set(&w, SettingChange::AgentsReview(agents));
+    w.send("Build it").await;
+    w.until("the page is in", |s| is_done(s, "The page")).await;
+    let works = |b: &ItemBody| {
+        matches!(b, ItemBody::ToolCall { .. }) && format!("{b:?}").contains("until [")
+    };
+    while !lead_items(&w).iter().any(works) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let done = w
+        .state()
+        .task(titled(&w.state(), "The page").unwrap())
+        .unwrap()
+        .done_at
+        .unwrap();
+    w.clock_to(done + Duration::from_secs(239)).await;
+    assert_eq!(unreported(&w), 0, "nothing is said before four minutes");
+    w.clock_to(done + Duration::from_secs(240)).await;
+    std::fs::write(&go, "").unwrap();
+    (w, dir)
+}
+
+fn lead_items(w: &World) -> Vec<ItemBody> {
+    let items = w.store.threads.read_agent(w.lead, None, 1_000).unwrap();
+    items.into_iter().map(|(_, i)| i.body).collect()
+}
+
+fn unreported(w: &World) -> usize {
+    told(w)
+        .iter()
+        .filter(|i| {
+            matches!(i, InboxItem::Stuck { work, .. }
+                if matches!(work[..], [StuckWork::Unreported { .. }]))
+        })
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lead_still_at_work_four_minutes_after_the_last_part_is_told_once_in_its_turn() {
+    let (w, _dir) = four_minutes_after_the_page(AgentsReview::FinishedWork).await;
+    w.until("the whole is reported", |s| {
+        s.tasks().any(|t| t.reviews.is_some())
+    })
+    .await;
+    assert_eq!(unreported(&w), 1);
+    let said: Vec<_> = lead_items(&w)
+        .into_iter()
+        .filter_map(|b| match b {
+            ItemBody::Input {
+                kind: InputKind::Steer,
+                text,
+                ..
+            } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("has been in for 4m,") && said[0].contains("report it now"),
+        "{said:?}"
+    );
+    assert!(!said[0].contains("stuck"), "{said:?}");
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn where_every_part_is_reviewed_a_lead_at_work_is_told_nothing() {
+    let (w, _dir) = four_minutes_after_the_page(AgentsReview::EveryPart).await;
+    w.until("the whole is reported", |s| {
+        s.tasks()
+            .any(|t| t.task.parent.is_none() && matches!(t.state, TaskState::InReview(..)))
+    })
+    .await;
+    assert_eq!(unreported(&w), 0);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_word_from_the_builder_after_the_last_part_ends_the_ask_for_a_first_version() {
+    let turns = POLISH.replace("OTHER", "").replace("AGAIN", "").replace(
+        "input_contains = \"The page\"",
+        "input_contains = \"never\"",
+    );
+    let w = world(&turns, AgentsReview::FinishedWork).await;
+    let whole = w.send("Build it").await;
+    w.until("the page is in", |s| is_done(s, "The page")).await;
+    w.settle().await;
+    assert!(w.state().every_part_in_since(whole).is_some());
+    w.send("Smoother please").await;
+    assert_eq!(w.state().every_part_in_since(whole), None);
     w.finish().await;
 }

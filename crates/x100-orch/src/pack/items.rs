@@ -783,6 +783,25 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
             },
         )
     };
+    let unreported = |task: TaskId, since: Timestamp| {
+        if state.every_part_in_since(task).is_none() {
+            return format!(
+                "x100 was about to ask for your report on {}. That is settled: go on.",
+                task_line(task)
+            );
+        }
+        format!(
+            "Every part of {} has been in for {}, and the builder has no version yet. Once the \
+             whole starts and does its main thing, land what you have and report it now. What \
+             works and could be better, or needs more than a few minutes, goes into the report \
+             as not met: the review after your report sends it back with what it finds.",
+            task_line(task),
+            span(at.since(since))
+        )
+    };
+    if let [StuckWork::Unreported { task, since }] = work {
+        return unreported(*task, *since);
+    }
     let mut text = String::from(
         "Work under you is stuck. The daemon's watchdog found it, and tells you again only if \
          it stays stuck for a while or something new joins it:",
@@ -835,6 +854,7 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                 },
                 task_line(*task)
             ),
+            StuckWork::Unreported { task, since } => unreported(*task, *since),
             StuckWork::Room { agent, .. } => format!(
                 "{} has waited {waited} for a connection, longer than it was expected to: {}. Its \
                  work stays with it and starts by itself once a connection can be found; the builder \

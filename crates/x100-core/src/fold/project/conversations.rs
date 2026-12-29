@@ -7,6 +7,7 @@ use crate::id::{ActionId, AgentId, InboxItemId, MessageId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::ProjectJob;
 use crate::message::{ChatTarget, Conversation, ConversationEdit, ForkPoint, Message, Route};
+use crate::stuck::StuckWork;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,6 +243,10 @@ impl ProjectState {
             | InboxItem::CouldNotStart { task, .. } => {
                 self.task(*task).and_then(|t| t.task.conversation)
             }
+            InboxItem::Stuck { work, .. } => work.iter().find_map(|w| match w {
+                StuckWork::Unreported { task, .. } => self.task(*task)?.task.conversation,
+                _ => None,
+            }),
             _ => None,
         };
         if let Some(thread) = thread {

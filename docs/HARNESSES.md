@@ -302,7 +302,8 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   that already took that long in the same turn, the line gives the runs and their total time and asks for only the
   cases that show the fix. The time is the hook's `duration_ms`, which leaves out waiting for a permission. In Code
   Mode the commands run inside a script, so the line goes with the next result the model itself asked for. That part
-  is checked on made-up hooks only, because Code Mode is not offered through the fake provider.
+  is checked on made-up hooks only, because Code Mode is not offered through the fake provider. A steer takes the
+  same way: x100 gives it with the next result and counts it as read once the hook has taken the answer.
 - **Usage.** On `Stop`, the rows added to the session file named in the hook carry each request's tokens. The
   status line command receives cumulative cost and context fill, but runs only now and then.
 - **Tools.** HTTP MCP with a bearer header. In bypass mode the daemon's tools never prompt.

@@ -592,6 +592,11 @@ piece of stuck work under it, urgent before normal before later, then the oldest
   past when it was expected to start (a usage window's reset, so a known weekly wait is not stuck while it runs),
   or held that long after its connections kept failing. Told to the agent of its parent run, and an agent named as waiting is listed for the builder as "waited too
   long" until its wait ends.
+- `StuckWork::Unreported { task, since }` (**proposed, 2026-12-28**, issue 202): where agents review only finished
+  work, the lead is still at work `REPORTS_SOON` (4 minutes) after the last part it handed out came in, and the
+  builder has no version yet. Told to the lead in its running turn, as a steer. It wakes nobody: if the turn ends
+  first, it waits for the next one. The lead's own landings are not parts (`ProjectState::every_part_in_since`).
+  From the same moment `delegate` is refused once for a new part, and the same call made again goes through.
 
 The builder is told none of these: the project lead's own waits, and reports the builder has not reviewed, are on
 the builder's list instead. A task the builder stopped, or an agent a stop holds, is not stuck.
@@ -1910,7 +1915,7 @@ its start pack.
 **decided (the builder, 2026-11-28, PRD-78)** `wait` blocks inside the turn and returns what reaches the
 agent's inbox, so the agent carries on in the same session. A comment from the agent's supervisor or the
 builder on the task it is working on reaches it as a steer to act on now. Codex can take the steer during a
-shell command. Other harnesses that hold calls give it on the next x100 tool result. A stop ends the turn.
+shell command, and Claude Code in a terminal with the result of any tool call. Other harnesses that hold calls give it on the next x100 tool result. A stop ends the turn.
 
 **proposed (2026-11-28)** How: on a harness that keeps one of the daemon's tool calls open
 (`Support::holds_calls`: Claude Code and Codex, headless and in a terminal), the agent keeps its session across
@@ -1945,7 +1950,8 @@ such turn (`turns::unfinished`); counting it as waiting left a lead idle for eve
 and its task open (tsk_01M8JJVSTY92NFNZE6SKAFR9BD, `x100d/tests/done_on_main.rs`).
 
 **As built (2026-12-16)** A steer is a builder or supervisor comment on the running task, a direct builder
-message to the agent or a message from above it in the run lineage. Builder messages to the lead can steer
+message to the agent, a message from above it in the run lineage, or the watchdog's word that every part is in
+(`StuckWork::Unreported`). Builder messages to the lead can steer
 its current conversation. Other conversations and private turns stay separate. The project loop tells the busy connection
 when a comment or message arrives and when the project resumes. Both Codex adapters announce `SteerReady`
 once `turn/start` gives the turn id. A user item that completed first confirms input only if the id matches.
@@ -1954,6 +1960,14 @@ startup. A held `wait` answers the inbox itself. Releasing the last wait checks 
 something arrived while the answer was on its way. During normal work the connection sends
 `turn/steer` with the thread id and `expectedTurnId`. The harness checks the local turn number first. Steering
 does not answer a permission request or interrupt a turn.
+
+**As built (2026-12-28)** Claude Code in a terminal takes a steer natively too, in x100's answer to the hook that
+follows every tool call, so the model reads it with that call's result. It confirms the steer when the hook has taken
+the answer. A text over 9,000 characters is refused, as Claude Code moves a longer hook answer to a file, and goes
+with the next x100 tool result. Until then a message to a busy lead waited for its next x100 tool call.
+A steer a harness has taken can still be unread when the agent calls `wait`, and both Claude Code and Codex pass it
+on only once that call returns. So a wait that finds an unread steer after a second returns and says that a message
+comes with the result. The same steer ends one wait only.
 
 The native path and the next x100 tool result compete for the same waiting items in `desk::hold`. Under the
 writer the desk checks the acting lease, open run, turn, assignment, sender and public or private turn again.
