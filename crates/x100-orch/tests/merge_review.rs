@@ -21,6 +21,7 @@ use x100_core::review::{Approval, Carries, CheckCommand, CheckOutcome, FileBody,
 use x100_core::sandbox::SandboxSetup;
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{TaskEvent, TaskState};
+use x100_store::git::CredentialFiles;
 
 const FIRST: &str = "<html>\n<h1>Welcome</h1>\n<p>Fernleaf</p>\n</html>\n";
 const SECOND: &str = "<html>\n<h1>Welcome</h1>\n<p>Fernleaf Farms</p>\n</html>\n";
@@ -326,7 +327,11 @@ async fn a_held_merge_shows_its_diff_and_lands_on_approve_and_not_before() {
     );
     assert!(read(&w.project_dir().join("site.html")).is_none());
 
-    let diff = w.orch.merge_diff(w.project, task, 0).await.unwrap();
+    let diff = w
+        .orch
+        .merge_diff(w.project, task, 0, CredentialFiles::Shown)
+        .await
+        .unwrap();
     assert_eq!(diff.base.0, before, "the diff is against main as it is");
     assert_eq!(diff.commit.0, candidate(&s, task));
     let git_files = git(
@@ -534,7 +539,11 @@ async fn a_line_comment_reaches_the_worker_and_its_next_report_carries_the_chang
         })
         .collect();
     assert_eq!(reports, ["Site written.", "Site renamed."]);
-    let diff = w.orch.merge_diff(w.project, task, 0).await.unwrap();
+    let diff = w
+        .orch
+        .merge_diff(w.project, task, 0, CredentialFiles::Shown)
+        .await
+        .unwrap();
     let FileBody::Hunks(hunks) = &diff.files[0].body else {
         panic!("its lines are shown");
     };
@@ -1626,7 +1635,11 @@ async fn a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it() {
     w.settle().await;
     let s = w.state();
     let (worker, written) = (agent(&s, "Site"), self::task(&s, "Write the site"));
-    let diff = w.orch.merge_diff(w.project, task, 0).await.unwrap();
+    let diff = w
+        .orch
+        .merge_diff(w.project, task, 0, CredentialFiles::Shown)
+        .await
+        .unwrap();
     let readme = diff.files.iter().find(|f| f.path == "README.md").unwrap();
     let FileBody::Hunks(hunks) = &readme.body else {
         panic!("its lines are shown");
@@ -1857,7 +1870,11 @@ async fn an_approved_merge_made_again_with_another_change_is_held_again_and_land
             .any(|i| matches!(i.kind, WaitingKind::Merge { action, .. } if action == second)),
         "the merge held again is in the list"
     );
-    let diff = w.orch.merge_diff(w.project, task, 0).await.unwrap();
+    let diff = w
+        .orch
+        .merge_diff(w.project, task, 0, CredentialFiles::Shown)
+        .await
+        .unwrap();
     assert_eq!(
         (diff.base.0.as_str(), diff.commit.0.as_str()),
         (moved.as_str(), again.as_str())

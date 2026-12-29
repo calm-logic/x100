@@ -4,12 +4,12 @@ import { GatewayError } from '../../src/gateway/errors';
 import type { Notification } from '../../src/gateway/jsonRpc';
 import { REFUSED_CODE, type Project } from '../../src/gateway/protocol';
 import { signInMessage } from '../../src/gateway/signIn';
-import { FIXTURE_PROJECTS } from '../standin-gateway/fixtures';
-import { PreviewChat } from './chat';
+import { PreviewDaemon } from './daemon';
 import { previewParam } from './query';
 import { PreviewWaiting } from './waiting';
+import { PROJECTS } from './world';
 
-const STEP_MS = 700;
+const STEP_MS = Number(previewParam('step', '250'));
 const METHOD_NOT_FOUND_CODE = -32601;
 
 type Exchange = (method: string, params: unknown) => Promise<unknown>;
@@ -109,7 +109,7 @@ function previewProjects(variant: string): Project[] {
     return [];
   }
   if (variant === 'one') {
-    return [FIXTURE_PROJECTS[0]];
+    return [PROJECTS[0]];
   }
   if (variant === 'many') {
     return Array.from({ length: 200 }, (_, index) => previewProject(index, `[fixture] Project ${index + 1}`));
@@ -120,16 +120,19 @@ function previewProjects(variant: string): Project[] {
   if (variant === 'unicode') {
     return UNICODE_NAMES.map((name, index) => previewProject(index, name));
   }
-  return FIXTURE_PROJECTS;
+  return PROJECTS;
 }
 
 const FLAP_DROP_MS = 2000;
-let flapConnects = 0;
+let flapListed = false;
 
 function simulated(fingerprint256: string, net: string, variant: string): PreviewClient {
-  const chat = new PreviewChat(previewParam('chat', 'fixture'), (notification) => client.notify(notification));
+  const daemon = new PreviewDaemon(previewParam('chat', 'fixture'), (notification) => client.notify(notification));
   const waiting = new PreviewWaiting(previewParam('waiting', 'fixture'));
   const client: PreviewClient = new PreviewClient(fingerprint256, async (method, params) => {
+    if (previewParam('calls', '0') === '1') {
+      console.log(`CALL ${method}`);
+    }
     await delay(STEP_MS);
     if (method === 'pair.redeem' && net === 'refused') {
       throw refusal();
@@ -152,11 +155,12 @@ function simulated(fingerprint256: string, net: string, variant: string): Previe
         throw new GatewayError('closed', 'connection closed');
       }
       if (net === 'flap') {
+        flapListed = true;
         setTimeout(() => client.end('socket closed'), FLAP_DROP_MS);
       }
-      return { projects: waiting.counted(previewProjects(variant)) };
+      return { projects: waiting.counted([...daemon.created, ...previewProjects(variant)]) };
     }
-    const answer = chat.answer(method, params) ?? waiting.answer(method, params);
+    const answer = daemon.answer(method, params) ?? waiting.answer(method, params);
     if (answer !== null) {
       return answer;
     }
@@ -219,11 +223,8 @@ export async function connectGateway(endpoint: Endpoint): Promise<GatewayClient>
   if (net === 'fingerprint') {
     throw new GatewayError('certificate', 'gateway certificate does not match the pinned fingerprint');
   }
-  if (net === 'flap') {
-    if (flapConnects > 0) {
-      throw new GatewayError('transport', 'no route to host');
-    }
-    flapConnects++;
+  if (net === 'flap' && flapListed) {
+    throw new GatewayError('transport', 'no route to host');
   }
   return simulated(endpoint.fingerprint256, net, previewParam('list', 'fixture'));
 }

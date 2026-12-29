@@ -451,9 +451,10 @@ impl Orchestrator {
         project: ProjectId,
         task: TaskId,
         page: usize,
+        credentials: x100_store::git::CredentialFiles,
     ) -> Result<x100_core::review::MergeDiff, Refused> {
         let ctx = self.ctx(project)?;
-        blocking(move || builder::merge_diff(&ctx, task, page)).await
+        blocking(move || builder::merge_diff(&ctx, task, page, credentials)).await
     }
 
     pub async fn list_specs(

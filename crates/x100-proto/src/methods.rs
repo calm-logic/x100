@@ -160,6 +160,24 @@ methods! {
     /// early. `asks_for_a_path` marks a request that a paired phone may deny and not approve.
     ListWaiting, "waiting.list", ListWaiting => WaitingList, [];
 
+    /// Lists a project's tasks without the rest of the project, in the order of the task tree:
+    /// each task after the task it is part of. `state` is its status in the words the clients
+    /// show, such as `Check failed` for one in review. `live` says that its agent is at work on
+    /// it now. `note` is the last progress its agent told. `needs_you` counts what waits for the
+    /// builder on it. A title or a note over 300 characters is cut. What was said on a task is
+    /// its own thread, read with `threads.read`.
+    ListTasks, "tasks.list", ListTasks => TaskList, [NotFound];
+
+    /// What a client needs to show and write the project lead's chat without the rest of the
+    /// project. `run` is the lead's latest run, whose thread holds its work, and `phase` what it
+    /// is doing. `pick` is the model and effort picked for the lead, and `models` those that the
+    /// project's harnesses offer. `conversations` are the chat's, and `messages` pairs each message
+    /// outside the first conversation with the conversation it is in. From each position in
+    /// `turns` on, the lead's work belongs to the conversation named there, or to the first one if
+    /// none is. From each position in `narration` on, the lead's own text is shown or hidden.
+    /// `held_back` are the reports that are not shown before their review ends.
+    ReadChatOverview, "chat.overview", ReadChatOverview => ChatOverview, [NotFound];
+
     /// Follows a thread: the rows after `after` are notified first, then new or updated rows as
     /// `thread_items` gains them. The result returns current rows at the requested `refresh`
     /// positions at or before `after`, from the same snapshot as the backlog.
@@ -310,6 +328,7 @@ methods! {
     ListHomeboxProjects, "integrations.homebox_projects", ListHomeboxProjects => HomeboxProjects, [WrongState, Unavailable];
 
     /// Lists projects with the sidebar's line for each, and how many things wait for the builder.
+    /// `last` is the latest message or report in the project's chat, cut at 300 characters.
     ListProjects, "projects.list", ListProjects => ProjectList, [];
 
     /// One project's state as a one-off read.

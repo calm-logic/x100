@@ -11,6 +11,8 @@ fn every_method_is_real_and_listed_here() {
         "usage.tools",
         "needs.open",
         "waiting.list",
+        "tasks.list",
+        "chat.overview",
         "runs.list",
         "threads.read",
         "threads.search",

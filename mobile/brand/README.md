@@ -1,16 +1,15 @@
 # Brand kit: x100 mobile
 
-Status: stand-in
+The app uses the desktop app's look: its colours, its typefaces and its mark.
 
-Logo: none yet. The app shows the name "x100 mobile" as text.
+Mark: `mark.svg`, redrawn from `crates/x100-app/assets/x100.ico`. The icon, the splash picture, the notification icon and
+the favicon in `assets/` are pictures of it.
 
-Color (light only; app.json sets userInterfaceStyle light):
-- bg #F6F8F7, surface #FFFFFF, field #EDF1EF
-- ink #141A17, muted #56605B
-- accent #26302B, an ink-tone neutral (primary action, selection, focus); accent-ink #FFFFFF. No hue in the palette.
-- danger #B42318
+Colour: black, white and greys, dark and light, following the phone unless Settings says otherwise. Blue is only for
+links, yellow for what needs the builder, red for a failure, green for live work and added lines. The values are in
+`src/theme/palette.ts` and nowhere else.
 
-Type: system sans, weights 400 and 600. Scale 16, 20, 25, 32 (1.25 steps). Body 16.
-Space: 4, 8, 16, 24, 32. Radius: 12. Touch target: 48.
+Type: the fonts in `assets/fonts`, with the monospace one only for code and commands. Sizes, spacing, radii and the
+48-point touch target are in `src/theme/tokens.ts`. Settings has a larger text size.
 
-Tokens: src/theme/tokens.ts (the only place these values live).
+Provider marks in `assets/providers` keep their own colours.

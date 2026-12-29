@@ -1,0 +1,104 @@
+import { ArrowUp, ChevronDown, X } from 'lucide-react-native';
+import { useState } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { ChatOverview, ChatPick } from '../gateway/protocol';
+import { themed, useTheme } from '../theme/ThemeProvider';
+import { radius, space } from '../theme/tokens';
+import { Icon } from '../ui/Icon';
+import { ProviderLogo } from '../ui/ProviderLogo';
+import { Tap } from '../ui/Tap';
+import { Text } from '../ui/Text';
+import { ModelSheet } from './ModelSheet';
+import { pickLabel } from './picks';
+import { MAX_MESSAGE_CHARS } from './send';
+
+type Props = {
+  draft: string;
+  placeholder: string;
+  canSend: boolean;
+  problem: string | null;
+  answering?: { header: string; onDrop: () => void } | null;
+  models?: { overview: ChatOverview; pick: ChatPick; onPick: (pick: ChatPick) => void } | null;
+  onDraft: (draft: string) => void;
+  onSend: () => void;
+};
+
+export function Composer({ draft, placeholder, canSend, problem, answering = null, models = null, onDraft, onSend }: Props) {
+  const styles = useStyles();
+  const { color } = useTheme();
+  const { bottom } = useSafeAreaInsets();
+  const [picking, setPicking] = useState(false);
+  const ready = canSend && draft.trim() !== '';
+  const send = (
+    <Tap label="Send" disabled={!ready} hitSlop={6} onPress={onSend} style={[styles.send, ready && styles.sendReady]}>
+      <Icon of={ArrowUp} size={20} tone={ready ? 'onPrimary' : 'dim'} />
+    </Tap>
+  );
+  return (
+    <View style={[styles.outside, { paddingBottom: Math.max(bottom, space.sm) }]}>
+      {problem === null ? null : (
+        <Text kind="small" tone="error" accessibilityLiveRegion="polite" style={styles.problem}>
+          {problem}
+        </Text>
+      )}
+      <View style={styles.box}>
+        {answering === null ? null : (
+          <View style={styles.answering}>
+            <Text kind="small" tone="muted" numberOfLines={1} style={styles.grow}>
+              {`Answering ${answering.header}`}
+            </Text>
+            <Tap label="Do not answer" hitSlop={10} onPress={answering.onDrop} style={styles.dropAnswer}>
+              <Icon of={X} size={14} tone="dim" />
+            </Tap>
+          </View>
+        )}
+        <View style={styles.line}>
+          <TextInput
+            style={styles.input}
+            value={draft}
+            onChangeText={onDraft}
+            multiline
+            maxLength={MAX_MESSAGE_CHARS}
+            placeholder={placeholder}
+            placeholderTextColor={color.dim}
+            accessibilityLabel={placeholder}
+          />
+          {models === null ? send : null}
+        </View>
+        {models === null ? null : (
+          <View style={styles.controls}>
+            <Tap label="Change the model" onPress={() => setPicking(true)} style={styles.model}>
+              <ProviderLogo model={models.pick.model ?? null} size={15} />
+              <Text kind="smallStrong" tone="muted" numberOfLines={1}>
+                {pickLabel(models.overview, models.pick)}
+              </Text>
+              <Icon of={ChevronDown} size={14} tone="dim" />
+            </Tap>
+            {send}
+          </View>
+        )}
+      </View>
+      {models === null ? null : (
+        <ModelSheet open={picking} overview={models.overview} pick={models.pick} onPick={models.onPick} onClose={() => setPicking(false)} />
+      )}
+    </View>
+  );
+}
+
+const useStyles = themed(({ color, text }) =>
+  StyleSheet.create({
+    outside: { paddingHorizontal: space.md, paddingTop: space.xs, gap: space.xs },
+    problem: { paddingHorizontal: space.sm },
+    box: { borderRadius: 24, backgroundColor: color.raised, padding: space.sm },
+    answering: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, paddingTop: space.xs },
+    dropAnswer: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill },
+    grow: { flex: 1 },
+    line: { flexDirection: 'row', alignItems: 'flex-end' },
+    input: { ...text.body, flex: 1, minHeight: 40, maxHeight: 160, paddingHorizontal: space.sm, paddingVertical: space.sm, color: color.text, textAlignVertical: 'top' },
+    controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+    model: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, height: 36, paddingHorizontal: space.sm, borderRadius: radius.pill },
+    send: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, backgroundColor: color.selected },
+    sendReady: { backgroundColor: color.primary },
+  }),
+);

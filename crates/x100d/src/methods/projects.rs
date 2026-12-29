@@ -3,6 +3,7 @@ mod naming;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use x100_client::overview;
 use x100_core::credential::Projects;
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::ProjectState;
@@ -11,9 +12,9 @@ use x100_core::party::Actor;
 use x100_core::project::{Opened, SettingChange};
 use x100_orch::new_id;
 use x100_proto::{
-    ArchiveProject, ChangeProjectSetting, CreateProject, DeleteProject, Done, ErrorCode,
-    GetProject, PreviewStarted, ProjectCreated, ProjectList, ProjectSummary, RenameProject,
-    RpcError, StartPreview, StopPreview,
+    ArchiveProject, ChangeProjectSetting, ChatOverview, CreateProject, DeleteProject, Done,
+    ErrorCode, GetProject, ListTasks, PreviewStarted, ProjectCreated, ProjectList, ProjectSummary,
+    ReadChatOverview, RenameProject, RpcError, StartPreview, StopPreview, TaskList,
 };
 use x100_store::{Git, ProjectStore, project_dir};
 
@@ -40,6 +41,7 @@ pub fn list(hub: &Hub) -> ProjectList {
                     archived: held.archived,
                     paused: p.is_paused(),
                     waiting: (p.waiting().len() + daemon.waiting([p]).len()) as u32,
+                    last: overview::last_said(p),
                 }
             }))
         })
@@ -49,6 +51,19 @@ pub fn list(hub: &Hub) -> ProjectList {
 
 pub fn get(hub: &Hub, p: GetProject) -> Result<ProjectState, RpcError> {
     Ok(project(hub, p.project)?.log.state())
+}
+
+pub async fn tasks(hub: &Hub, p: ListTasks) -> Result<TaskList, RpcError> {
+    let store = project(hub, p.project)?;
+    Ok(blocking(move || store.log.with_state(overview::tasks)).await)
+}
+
+pub async fn chat_overview(hub: &Hub, p: ReadChatOverview) -> Result<ChatOverview, RpcError> {
+    let store = project(hub, p.project)?;
+    let daemon = hub.log.state();
+    blocking(move || store.log.with_state(|s| overview::chat(s, &daemon)))
+        .await
+        .ok_or_else(|| RpcError::new(ErrorCode::NotFound, format!("no project {}", p.project)))
 }
 
 pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcError> {

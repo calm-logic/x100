@@ -289,6 +289,26 @@ describe('link session: drops, stale list and backoff', () => {
     session.stop();
   });
 
+  it('does not list while a long call runs, so a slow clone does not end the connection', async () => {
+    const client = connected();
+    const { session, clock } = harness([client]);
+    session.start();
+    await settle();
+    let done: (value: string) => void = () => undefined;
+    const clone = session.during(new Promise<string>((resolve) => (done = resolve)));
+    session.wake();
+    await clock.advance(REFRESH_MS * 5);
+    const lists = () => client.log.filter((method) => method === 'projects.list').length;
+    assert.equal(lists(), 1);
+    done('made');
+    assert.equal(await clone, 'made');
+    await settle();
+    assert.equal(lists(), 2);
+    await clock.advance(REFRESH_MS);
+    assert.equal(lists(), 3);
+    session.stop();
+  });
+
   it('marks a drop during the list refresh as a drop, and keeps the last whole list', async () => {
     let calls = 0;
     const client = new FakeClient({
