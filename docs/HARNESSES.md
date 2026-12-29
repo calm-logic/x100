@@ -296,6 +296,14 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   Seen on 2.1.354: 10 to 80 ms after a `Stop` that lists running work it reports `state=working` with the
   message "1 monitor still running" or "1 shell still running". When it resumes, it reports `state=working` with
   no message.
+- **A command that never returns.** `CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS` moves a foreground command to the
+  background after that time, whatever longer limit the model gave it. x100 sets two minutes in a terminal
+  (`foreground_limit`), so an agent that starts a web server as an ordinary command gets its turn back. When the
+  command ends the model is told, and a turn that would end while it runs is asked about it as above. Seen on
+  2.1.354 for an ordinary command. In Code Mode a command inside a script gets a ten minute limit by default, and
+  one of the two servers seen in benchmark builds ran there. The program describes the setting as shortening any
+  command of the main agent, but that was not checked in Code Mode, which is not offered through the fake provider.
+  Not set for the headless adapter, where it was not tried.
 - **A line beside a result.** A `PostToolUse` or `PostToolUseFailure` hook answered with
   `hookSpecificOutput.additionalContext` puts that text next to the result the model reads, as 2.1.354 showed on the
   fake provider. x100 uses it for slow checks (`slow_checks.rs`): when a command of 30 seconds or more runs a script

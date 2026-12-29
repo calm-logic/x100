@@ -80,9 +80,12 @@ pub struct ClaudeTerminalConfig {
     pub token: bool,
     pub inherit_env: Vec<String>,
     pub max_retries: u32,
+    pub foreground_limit: Duration,
     pub models: Vec<ModelOffer>,
     pub size: Size,
 }
+
+const FOREGROUND_LIMIT: Duration = Duration::from_secs(120);
 
 impl Default for ClaudeTerminalConfig {
     fn default() -> Self {
@@ -101,6 +104,7 @@ impl ClaudeTerminalConfig {
                 .map(|s| (*s).to_owned())
                 .collect(),
             max_retries: 1,
+            foreground_limit: FOREGROUND_LIMIT,
             models: models(),
             size: Size::default(),
         }
@@ -217,6 +221,10 @@ impl ClaudeTerminal {
             (
                 "CLAUDE_CODE_MAX_RETRIES",
                 self.config.max_retries.to_string(),
+            ),
+            (
+                "CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS",
+                self.config.foreground_limit.as_millis().to_string(),
             ),
         ];
         env.extend(set.into_iter().map(|(k, v)| (k.to_owned(), v)));

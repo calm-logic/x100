@@ -37,6 +37,10 @@ async fn setup() -> Option<Setup> {
 }
 
 async fn setup_on(token: bool) -> Option<Setup> {
+    setup_with(|config| config.token = token).await
+}
+
+async fn setup_with(change: impl FnOnce(&mut ClaudeTerminalConfig)) -> Option<Setup> {
     let program = installed("claude")?;
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("work");
@@ -60,8 +64,8 @@ async fn setup_on(token: bool) -> Option<Setup> {
     let mut config = ClaudeTerminalConfig::new();
     config.program = program;
     config.base_url = Some(provider.url());
-    config.token = token;
     config.inherit_env = vec!["PATH".into()];
+    change(&mut config);
     let clock = FakeClock::new(Timestamp::from_millis(1));
     Some(Setup {
         _dir: dir,
@@ -1099,4 +1103,45 @@ async fn claude_in_a_terminal_reads_a_steer_with_the_result_of_the_call_it_arriv
         .map(|m| m.contains("Make it blue."))
         .collect();
     assert_eq!(read, [false, true], "the model reads it with the result");
+}
+
+#[tokio::test]
+async fn a_long_command_in_a_terminal_is_answered_at_the_limit_and_its_end_still_told() {
+    let limit = std::time::Duration::from_secs(3);
+    let Some(s) = setup_with(|config| config.foreground_limit = limit).await else {
+        return;
+    };
+    s.provider.reply(Reply::Tool {
+        name: "Bash".into(),
+        input: json!({
+            "command": "sleep 8; echo built",
+            "description": "Build",
+            "timeout": 600_000,
+        }),
+    });
+    for text in ["It still runs.", "I wait for it.", "It is built."] {
+        s.provider.reply(Reply::Text(text.into()));
+    }
+    let mut w = s.start(s.spec(65)).await;
+    w.handle.turn("Build it.").await.unwrap();
+    let seen = w.until_end().await;
+    w.handle.stop().await;
+    let texts: Vec<_> = seen
+        .iter()
+        .filter_map(|o| match unplaced(o) {
+            ConnectionOutput::Text(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["It still runs.", "I wait for it.", "It is built."]);
+    let asked = s.provider.requests();
+    let last = asked.last().unwrap().body.to_string();
+    assert!(last.contains("task-notification"), "{last}");
+    let answered = asked
+        .iter()
+        .map(|r| r.body["messages"].to_string())
+        .find(|m| m.contains("tool_result"))
+        .unwrap();
+    assert!(answered.contains("background"), "{answered}");
+    s.assert_nothing_left_the_machine();
 }
