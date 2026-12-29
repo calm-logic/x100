@@ -11,8 +11,10 @@ use crate::comment::{Said, ThreadEntry};
 use crate::event::Seq;
 use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, RunId, TaskId};
 use crate::job::{JobState, ProjectJob};
+use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
 
+use crate::party::Party;
 use crate::review::AgentsReview;
 use crate::run::{Lease, LeaseGrant, LeaseStart, LeaseState, Run, RunPurpose};
 use crate::task::{Assignment, TaskState};
@@ -250,11 +252,29 @@ impl ProjectState {
             .subtasks(whole)
             .filter(|t| !self.is_a_landing_of(held.assignee, t.task.id))
             .collect();
-        parts
+        if !parts.iter().all(|t| t.state.is_finished()) {
+            return None;
+        }
+        let since = parts.iter().filter_map(|t| t.done_at).max()?;
+        let settled = parts
             .iter()
-            .all(|t| t.state.is_finished())
-            .then(|| parts.iter().filter_map(|t| t.done_at).max())
-            .flatten()
+            .filter_map(|t| t.transitions.last())
+            .map(|(seq, ..)| *seq)
+            .max()?;
+        (!self.builder_wrote_after(whole, settled)).then_some(since)
+    }
+
+    fn builder_wrote_after(&self, whole: TaskId, seq: Seq) -> bool {
+        let said = self
+            .messages
+            .values()
+            .any(|m| m.seq > seq && m.message.route == Route::BuilderToLead);
+        let commented = self.tasks.get(&whole).is_some_and(|t| {
+            t.thread
+                .iter()
+                .any(|e| e.seq > seq && e.comment().is_some_and(|c| c.by == Party::Builder))
+        });
+        said || commented
     }
 
     fn was_reviewed_as_finished(&self, task: TaskId) -> bool {

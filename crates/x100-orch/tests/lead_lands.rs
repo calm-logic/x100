@@ -721,3 +721,19 @@ async fn where_every_part_is_reviewed_a_lead_at_work_is_told_nothing() {
     assert_eq!(unreported(&w), 0);
     w.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_word_from_the_builder_after_the_last_part_ends_the_ask_for_a_first_version() {
+    let turns = POLISH.replace("OTHER", "").replace("AGAIN", "").replace(
+        "input_contains = \"The page\"",
+        "input_contains = \"never\"",
+    );
+    let w = world(&turns, AgentsReview::FinishedWork).await;
+    let whole = w.send("Build it").await;
+    w.until("the page is in", |s| is_done(s, "The page")).await;
+    w.settle().await;
+    assert!(w.state().every_part_in_since(whole).is_some());
+    w.send("Smoother please").await;
+    assert_eq!(w.state().every_part_in_since(whole), None);
+    w.finish().await;
+}
