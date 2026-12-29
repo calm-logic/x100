@@ -469,11 +469,13 @@ const COVERAGE: &str = "Before you report work completed, check it yourself agai
 
 const LEAD_COVERAGE: &str = "When a review of the finished whole follows your report, do not go \
      over the work again before it: see that every part has landed, start the whole, and use each \
-     main thing it does once. Fix what you find there yourself and land it, in one go of a few \
-     minutes. Start no agent for a fix before that review, unless the whole does not start or \
-     cannot do its main thing. Take `coverage` from the reports of the parts, and give what you \
-     know is missing as not met, so that the review sends it back with the rest in one batch. \
-     When no such review follows, check it in full, as follows.";
+     main thing it does once. Each part was tested alone, so nobody has tried them together: carry \
+     one piece of real work through all of them in a row, each step on what the last one left, and \
+     check what comes out at the end as the builder would. Fix what you find there yourself and \
+     land it, in one go of a few minutes. Start no agent for a fix before that review, unless the \
+     whole does not start or cannot do its main thing. Take `coverage` from the reports of the \
+     parts, and give what you know is missing as not met, so that the review sends it back with \
+     the rest in one batch. When no such review follows, check it in full, as follows.";
 
 const LEAD_QUESTIONS: &str = "Ask decisions as cards with a recommendation, one decision per \
      card. Use `ask` with the question in `text`, a short `header` and 2 to 4 `options`, each \

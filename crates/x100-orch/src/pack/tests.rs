@@ -1258,7 +1258,10 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
 fn a_lead_whose_whole_gets_a_review_reports_before_it_checks_or_fixes_more() {
     let first = "When a review of the finished whole follows your report, do not go over the work \
                  again before it: see that every part has landed, start the whole, and use each \
-                 main thing it does once. Fix what you find there yourself and land it";
+                 main thing it does once. Each part was tested alone, so nobody has tried them \
+                 together: carry one piece of real work through all of them in a row, each step on \
+                 what the last one left, and check what comes out at the end as the builder would. \
+                 Fix what you find there yourself and land it";
     let fixes = "Start no agent for a fix before that review, unless the whole does not start or \
                  cannot do its main thing.";
     let otherwise = "When no such review follows, check it in full, as follows. Before you report \
