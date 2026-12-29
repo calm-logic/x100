@@ -460,6 +460,7 @@ fn the_leads_first_input_delivers_the_message_once_and_keeps_private_items_back(
         question: None,
         thread: None,
         written: None,
+        outside: None,
     };
     let what = InboxItem::Message {
         message: message.id,

@@ -1,3 +1,4 @@
+mod computers;
 mod config;
 mod conn;
 mod contain;
@@ -344,6 +345,8 @@ impl Daemon {
     }
 
     pub async fn run(self) -> Ended {
+        let reaching = computers::Reaching(Arc::downgrade(&self.hub));
+        self.hub.desk.attach_computers(Arc::new(reaching));
         gateway::apply(&self.hub).await;
         let mut conns = JoinSet::new();
         let mut stop = self.stop.subscribe();

@@ -103,6 +103,7 @@ fn steer_events(
         thread: None,
         question: None,
         written: None,
+        outside: None,
         in_reply_to: None,
     };
     events.push((Actor::Builder, ProjectEvent::MessageSent(message)));

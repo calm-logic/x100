@@ -221,6 +221,7 @@ pub(crate) fn send_chat(
             question: None,
             thread,
             written: None,
+            outside: None,
         };
         let mut events = Vec::new();
         if let Some(pick) = pick.map(|p| p.normalized())
@@ -776,6 +777,7 @@ mod tests {
                 question: None,
                 thread: None,
                 written: None,
+                outside: None,
             };
             (by, ProjectEvent::MessageSent(reply))
         }

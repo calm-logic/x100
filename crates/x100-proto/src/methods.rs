@@ -710,6 +710,40 @@ methods! {
 
     /// Unpairs a phone and closes its connections.
     RevokeDevice, "devices.revoke", RevokeDevice => Done, [NotFound];
+
+    /// This computer's name and the computers linked to it, with the gateway address and
+    /// certificate fingerprint of each. A paired phone may read it: its key is known on every
+    /// linked computer, so it can connect to each of them directly.
+    ListComputers, "computers.list", ListComputers => ComputerList, [];
+
+    /// Makes a code that links one other computer, once, for 2 minutes. `wrong_state` while the
+    /// gateway is not listening.
+    InviteComputer, "computers.invite", InviteComputer => PairingOffer, [WrongState];
+
+    /// Links this computer to the one that made the code. Both must have their gateway on and
+    /// reach each other. `rejected` says which side could not be reached.
+    LinkComputer, "computers.link", LinkComputer => ComputerInfo, [WrongState, InvalidRequest, Rejected];
+
+    /// Ends a link on both computers. The other one hears of it when it is next reached. Phones
+    /// that came from it are unpaired here.
+    UnlinkComputer, "computers.unlink", UnlinkComputer => Done, [NotFound];
+
+    /// Another computer redeems a link code. It gives its own address, which this computer calls
+    /// back before it agrees. Only on the gateway, before signing in. A secret that is wrong, used
+    /// or expired is `not_found`.
+    JoinComputer, "computers.join", JoinComputer => ComputerJoined, [NotFound, InvalidRequest, Rejected];
+
+    /// What a linked computer may know: this one's name, its paired and revoked phones, and the
+    /// agents of its projects that can be written to. Only for a linked computer.
+    ReadComputer, "computers.read", ReadComputer => ComputerView, [Rejected];
+
+    /// Gives a message from an agent of the linked computer to an agent here. The same message sent
+    /// again is taken once. `rejected` when the agent is not here or has finished. Only for a linked
+    /// computer.
+    DeliverMessage, "computers.deliver", OutsideMessage => Done, [Rejected];
+
+    /// Ends the link from the other side. Only for a linked computer.
+    LeaveComputer, "computers.leave", LeaveComputer => Done, [Rejected];
 }
 
 macro_rules! notices {

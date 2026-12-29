@@ -133,7 +133,7 @@ fn message_state(at: &At, message: MessageId) -> Result<Observed, Refusal> {
         .ok_or_else(|| {
             format!("message {message} is not one you sent or received: you wait on your own")
         })?;
-    let sent = matches!(rec.message.route, Route::Between { from, .. } if from == me)
+    let sent = matches!(rec.message.route, Route::Between { from, .. } | Route::ToOutside { from, .. } if from == me)
         || (at.is_lead() && matches!(rec.message.route, Route::LeadToBuilder));
     let reply = at
         .state

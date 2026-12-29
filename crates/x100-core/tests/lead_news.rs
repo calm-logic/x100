@@ -377,6 +377,7 @@ fn words_stored_late_answer_only_what_was_read_before_the_wait_they_came_before(
         assert!(written < stored);
         let message = Message {
             id: MessageId::from_u128(0xa1),
+            outside: None,
             route: Route::LeadToBuilder,
             body: "The header is blue.".into(),
             attachments: vec![],

@@ -202,6 +202,7 @@ pub enum ToolCall {
     },
     ListEnvironments {},
     Environments {},
+    OtherAgents {},
     EnvHttp(Box<crate::environment::http::HttpInput>),
     RemoteRun(Box<crate::environment::remote::RemoteInput>),
     RemoteStatus {

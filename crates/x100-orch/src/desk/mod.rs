@@ -1,4 +1,5 @@
 mod carry;
+mod elsewhere;
 pub(crate) mod environment;
 pub(crate) mod hold;
 pub(crate) mod remote;
@@ -14,7 +15,7 @@ use x100_core::action::{Action, Request};
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId};
 use x100_core::run::{self, Lease};
-use x100_core::tool::ToolCall;
+use x100_core::tool::{Recipient, ToolCall};
 use x100_harness::ToolEndpoint;
 use x100_harness::fake::{DaemonTools, Pending};
 use x100_integrations::Integrations;
@@ -22,6 +23,7 @@ use x100_vault::Redactor;
 
 use crate::connection;
 use crate::ctx::{Events, ProjectCtx, Writer};
+use crate::elsewhere::Computers;
 use crate::sandbox::Sandboxes;
 use crate::store::blocking;
 use crate::tools::Tool;
@@ -61,6 +63,7 @@ pub struct Desk {
     integrations: OnceLock<Arc<Integrations>>,
     shared: OnceLock<Weak<Shared>>,
     recorder: OnceLock<Arc<dyn x100_recorder::Record>>,
+    computers: OnceLock<Arc<dyn Computers>>,
     environment_calls: Mutex<environment::PendingCalls>,
 }
 
@@ -108,6 +111,7 @@ impl Desk {
             integrations: OnceLock::new(),
             shared: OnceLock::new(),
             recorder: OnceLock::new(),
+            computers: OnceLock::new(),
             environment_calls: Mutex::new(HashMap::new()),
         })
     }
@@ -122,6 +126,10 @@ impl Desk {
 
     pub fn attach_recorder(&self, recorder: Arc<dyn x100_recorder::Record>) {
         let _ = self.recorder.set(recorder);
+    }
+
+    pub fn attach_computers(&self, computers: Arc<dyn Computers>) {
+        let _ = self.computers.set(computers);
     }
 
     async fn using(&self, call: &ToolCall) -> Using {
@@ -246,6 +254,7 @@ impl Desk {
         let call = match call {
             ToolCall::EnvHttp(input) => return self.environment_http(ticket, *input).await,
             ToolCall::Environments {} => return self.environments(ticket).await,
+            ToolCall::OtherAgents {} => return self.other_agents(ticket).await,
             ToolCall::RemoteRun(input) => return self.remote_run(ticket, *input).await,
             ToolCall::RemoteStatus { operation } => {
                 return self.remote_status(ticket, operation).await;
@@ -258,6 +267,14 @@ impl Desk {
         let (lease, tool) = (ticket.lease, Tool::of(&call));
         let call = crate::redact::value(&self.redactor, &call)
             .ok_or("the call could not be cleared of credential values, so it is refused")?;
+        if let ToolCall::Message {
+            to: Recipient::Agent(to),
+            ..
+        } = &call
+            && ticket.ctx.store.log.with_state(|s| s.agent(*to).is_none())
+        {
+            return self.message_outside(ticket, call).await;
+        }
         let mut using = self.using(&call).await;
         if let ToolCall::Comment {
             on, text, mentions, ..

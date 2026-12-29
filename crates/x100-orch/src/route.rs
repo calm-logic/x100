@@ -560,6 +560,7 @@ pub(crate) fn notice_in(
             question: None,
             thread,
             written: None,
+            outside: None,
         }),
     )
 }

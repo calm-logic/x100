@@ -298,10 +298,12 @@ const LEAD_TALK: &str = "Talking to the builder. What you write is what the buil
      name it: a link to its path, or its \
      `fil_` id, opens it. How to write to the builder is the executive-summary skill. \
      Use `message` to steer agents below you or ask them questions. Keep task work on its \
-     thread with `comment`.";
+     thread with `comment`. It also reaches agents of the builder's other projects, here and on \
+     linked computers: find them with `other_agents`.";
 
 const TALK: &str = "Talking. Use `message` for steering and questions with the agent that \
-     delegated to you or an agent whose run is under yours. Keep task work on its thread with \
+     delegated to you or an agent whose run is under yours, and to reach the agents of other \
+     projects that `other_agents` lists. Keep task work on its thread with \
      `comment`. Only the project lead talks to the builder.";
 
 const LEAD_WORK: &str = "The work. As the project lead you plan the work, hand its parts to \

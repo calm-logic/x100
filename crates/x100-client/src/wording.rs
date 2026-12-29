@@ -507,6 +507,12 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             | x100_core::message::Route::BuilderToAgent { to } => {
                 format!("Wrote to {}: {}", n.agent(to), snippet(&m.body))
             }
+            x100_core::message::Route::ToOutside { .. } => {
+                format!("Wrote to {}: {}", m.outsider(), snippet(&m.body))
+            }
+            x100_core::message::Route::FromOutside { .. } => {
+                format!("{} wrote: {}", m.outsider(), snippet(&m.body))
+            }
         },
         P::JobScheduled(j) => format!(
             "Scheduled {} {}",

@@ -14,6 +14,7 @@ mod ctx;
 mod decide;
 mod desk;
 mod egress;
+mod elsewhere;
 mod environment_http;
 mod evidence;
 mod fleet;
@@ -56,7 +57,7 @@ mod workdir;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use tokio::sync::{mpsc, oneshot};
 use x100_core::action::Decision;
@@ -81,6 +82,7 @@ pub use builder::{BuilderVerdict, Refused, Sent};
 pub use desk::hold::HOLD as WAIT_HOLD;
 pub use desk::{Desk, Refusal};
 pub use egress::EgressEnd;
+pub use elsewhere::{Answered, Computers};
 pub use ids::new_id;
 pub use machines::Machines;
 pub use mcp::ToolServer;
@@ -170,6 +172,7 @@ pub struct Config {
 }
 
 pub(crate) struct Shared {
+    pub projects: Weak<Projects>,
     pub clock: Arc<dyn Clock>,
     pub harnesses: RwLock<HashMap<HarnessId, Arc<dyn Harness>>>,
     pub machine: MachineId,
@@ -238,7 +241,9 @@ pub enum PreviewError {
 #[error("the connection has already ended")]
 pub struct NotLive;
 
-struct ProjectHandle {
+type Projects = Mutex<HashMap<ProjectId, ProjectHandle>>;
+
+pub(crate) struct ProjectHandle {
     ctx: Arc<ProjectCtx>,
     ctl: mpsc::UnboundedSender<project::Ctl>,
     task: tokio::task::JoinHandle<()>,
@@ -247,7 +252,7 @@ struct ProjectHandle {
 #[derive(Clone)]
 pub struct Orchestrator {
     shared: Arc<Shared>,
-    projects: Arc<Mutex<HashMap<ProjectId, ProjectHandle>>>,
+    projects: Arc<Projects>,
 }
 
 impl Orchestrator {
@@ -264,8 +269,10 @@ impl Orchestrator {
         ));
         config.desk.attach(Arc::clone(&sandboxes));
         let desk = Arc::clone(&config.desk);
+        let projects: Arc<Projects> = Arc::default();
         let made = Self {
             shared: Arc::new(Shared {
+                projects: Arc::downgrade(&projects),
                 fleet: fleet::Fleet::new(Arc::clone(&config.clock)),
                 clock: config.clock,
                 harnesses: RwLock::new(config.harnesses),
@@ -292,7 +299,7 @@ impl Orchestrator {
                 #[cfg(feature = "testing")]
                 testing: testing::Hooks::default(),
             }),
-            projects: Arc::new(Mutex::new(HashMap::new())),
+            projects,
         };
         desk.attach_shared(Arc::downgrade(&made.shared));
         made
@@ -338,6 +345,16 @@ impl Orchestrator {
             .expect("projects lock")
             .get(&project)
             .map(|p| p.ctl.clone())
+    }
+
+    pub async fn agents(&self) -> Vec<x100_core::outside::ProjectAgents> {
+        let shared = Arc::clone(&self.shared);
+        blocking(move || shared.agents_here(None)).await
+    }
+
+    pub async fn take_in(&self, message: x100_core::outside::OutsideMessage) -> Result<(), String> {
+        let shared = Arc::clone(&self.shared);
+        blocking(move || shared.take_in(&message)).await
     }
 
     pub async fn send_chat(

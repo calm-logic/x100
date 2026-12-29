@@ -84,6 +84,13 @@ table! {
         Low,
         "Changes the project's own records and nothing outside it.",
     );
+    MESSAGE_OUTSIDE = row(
+        "tool.message_outside",
+        "message, to an agent of another project here or on a linked computer",
+        Other,
+        Low,
+        "Sends words to an agent of another project of yours. It carries no approval.",
+    );
     START_THREAD = row(
         "tool.start_thread",
         "start_thread, a new conversation in the project chat",

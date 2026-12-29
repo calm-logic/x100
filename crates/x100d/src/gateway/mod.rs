@@ -1,5 +1,5 @@
 pub(crate) mod auth;
-mod identity;
+pub(crate) mod identity;
 pub(crate) mod image;
 pub(crate) mod pairing;
 pub(crate) mod scope;
@@ -20,12 +20,12 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
-use x100_core::id::DeviceId;
+use x100_core::id::{ComputerId, DeviceId};
 use x100_core::settings::GatewaySettings;
 use x100_core::time::Timestamp;
 
-use crate::conn;
 use crate::hub::Hub;
+use crate::{computers, conn};
 use identity::Identity;
 use pairing::Pairing;
 use throttle::Throttle;
@@ -47,6 +47,7 @@ pub(crate) struct Gateway {
     status: Mutex<Status>,
     sessions: Mutex<Sessions>,
     pairing: Mutex<Pairing>,
+    identity: Mutex<Option<Arc<Identity>>>,
     throttle: Mutex<Throttle>,
     connections: Mutex<JoinSet<()>>,
 }
@@ -69,8 +70,14 @@ struct Sessions {
     open: HashMap<u64, Entry>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Guest {
+    Phone(DeviceId),
+    Computer(ComputerId),
+}
+
 struct Entry {
-    device: Option<DeviceId>,
+    guest: Option<Guest>,
     kill: watch::Sender<bool>,
 }
 
@@ -82,9 +89,9 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn sign_in(&self, device: DeviceId) {
+    pub(crate) fn sign_in(&self, guest: Guest) {
         if let Some(entry) = self.hub.gateway.sessions().open.get_mut(&self.id) {
-            entry.device = Some(device);
+            entry.guest = Some(guest);
         }
     }
 
@@ -129,17 +136,28 @@ impl Gateway {
         self.sessions()
             .open
             .values()
-            .filter_map(|e| e.device)
+            .filter_map(|e| match e.guest {
+                Some(Guest::Phone(device)) => Some(device),
+                _ => None,
+            })
             .collect()
     }
 
-    pub(crate) fn close_device(&self, device: DeviceId) {
-        self.close(|entry| entry.device == Some(device));
+    pub(crate) fn end_sessions(&self, guest: Guest) {
+        self.close(|entry| entry.guest == Some(guest));
+    }
+
+    pub(crate) fn identity(&self) -> Option<Arc<Identity>> {
+        self.identity.lock().expect("identity lock").clone()
+    }
+
+    fn set_identity(&self, identity: Option<Arc<Identity>>) {
+        *self.identity.lock().expect("identity lock") = identity;
     }
 
     fn expire(&self, id: u64) {
         if let Some(entry) = self.sessions().open.get(&id)
-            && entry.device.is_none()
+            && entry.guest.is_none()
         {
             let _ = entry.kill.send(true);
         }
@@ -156,18 +174,14 @@ impl Gateway {
             return None;
         }
         let mut sessions = self.sessions();
-        let unsigned = sessions
-            .open
-            .values()
-            .filter(|e| e.device.is_none())
-            .count();
+        let unsigned = sessions.open.values().filter(|e| e.guest.is_none()).count();
         if unsigned >= MOST_UNSIGNED || sessions.open.len() >= MOST_SESSIONS {
             return None;
         }
         sessions.next += 1;
         let id = sessions.next;
         let (kill, killed) = watch::channel(false);
-        sessions.open.insert(id, Entry { device: None, kill });
+        sessions.open.insert(id, Entry { guest: None, kill });
         Some((id, killed))
     }
 }
@@ -188,6 +202,18 @@ pub(crate) fn settings(hub: &Hub) -> GatewaySettings {
     hub.log
         .with_state(|s| s.settings().gateway.clone())
         .unwrap_or_default()
+}
+
+pub(crate) fn reached_at(hub: &Hub) -> Option<(String, String)> {
+    let status = hub.gateway.status();
+    let bound = status.bound?;
+    let host = settings(hub)
+        .advertise
+        .unwrap_or_else(|| bound.ip().to_string());
+    Some((
+        format!("wss://{host}:{}", bound.port()),
+        status.fingerprint?,
+    ))
 }
 
 pub(crate) async fn apply(hub: &Arc<Hub>) {
@@ -221,10 +247,13 @@ async fn close_listener(hub: &Hub) {
     }
     hub.gateway.close(|_| true);
     hub.gateway.pairing().clear();
+    hub.gateway.set_identity(None);
+    hub.computers.stop();
     hub.gateway.set_status(Status::default());
 }
 
 pub(crate) async fn stop(hub: &Hub) {
+    hub.computers.stop();
     let listener = hub.gateway.listener.lock().expect("listener lock").take();
     if let Some(listener) = listener {
         listener.task.abort();
@@ -238,7 +267,7 @@ pub(crate) async fn stop(hub: &Hub) {
     connections.shutdown().await;
 }
 
-fn open(hub: &Hub, wanted: &GatewaySettings) -> Result<(TcpListener, Identity), String> {
+fn open(hub: &Hub, wanted: &GatewaySettings) -> Result<(TcpListener, Arc<Identity>), String> {
     let text = wanted
         .address
         .as_deref()
@@ -249,7 +278,7 @@ fn open(hub: &Hub, wanted: &GatewaySettings) -> Result<(TcpListener, Identity), 
     let socket = TcpSocket::new_v4().map_err(failed)?;
     socket.set_reuseaddr(true).map_err(failed)?;
     socket.bind(at).map_err(failed)?;
-    Ok((socket.listen(128).map_err(failed)?, identity))
+    Ok((socket.listen(128).map_err(failed)?, Arc::new(identity)))
 }
 
 async fn listen(hub: Arc<Hub>, wanted: GatewaySettings, tried: oneshot::Sender<()>) {
@@ -273,6 +302,10 @@ async fn listen(hub: Arc<Hub>, wanted: GatewaySettings, tried: oneshot::Sender<(
             }
         };
         hub.gateway.set_status(status);
+        if let Ok((_, identity)) = &opened {
+            hub.gateway.set_identity(Some(Arc::clone(identity)));
+            computers::apply(&hub);
+        }
         if let Some(tried) = tried.take() {
             let _ = tried.send(());
         }
@@ -281,7 +314,7 @@ async fn listen(hub: Arc<Hub>, wanted: GatewaySettings, tried: oneshot::Sender<(
             Err(_) => tokio::time::sleep(BIND_AGAIN).await,
         }
     };
-    let tls = TlsAcceptor::from(identity.tls);
+    let tls = TlsAcceptor::from(Arc::clone(&identity.tls));
     loop {
         match listener.accept().await {
             Ok((stream, peer)) => {

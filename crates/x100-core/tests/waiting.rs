@@ -61,6 +61,7 @@ fn a_spent_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder
             question: None,
             thread: None,
             written: None,
+            outside: None,
         }),
     );
     assert!(!has(b.state(), question));
@@ -114,6 +115,7 @@ fn only_the_builders_reply_answers_a_question_of_the_leads() {
                 question: None,
                 thread: None,
                 written: None,
+                outside: None,
             }),
         );
         assert_eq!(is_open(b.state()), open, "after {route:?}");
@@ -1348,6 +1350,7 @@ fn opened_at(opens: &[(Opens, u64)]) -> (Vec<x100_core::event::Envelope<ProjectE
                         question: Some(x100_core::testing::a_question(["Yes", "No"])),
                         thread: None,
                         written: None,
+                        outside: None,
                     }),
                 );
                 Key::Question(id)

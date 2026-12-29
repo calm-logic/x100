@@ -1,4 +1,5 @@
-use x100_core::id::DeviceId;
+use x100_core::id::{AgentId, ComputerId, DeviceId, MessageId, ProjectId};
+use x100_core::outside::{Outside, ProjectAgents, ReachableAgent};
 use x100_proto::*;
 
 use super::{Sample, at, id, s};
@@ -21,6 +22,18 @@ fn state(enabled: bool) -> GatewayState {
 pub fn samples() -> Vec<Sample> {
     let device = id(DeviceId::new, 1);
     let key = Bytes(vec![4, 1, 2, 3]);
+    let computer = id(ComputerId::new, 1);
+    let project = id(ProjectId::new, 1);
+    let to = id(AgentId::new, 1);
+    let mac = ComputerInfo {
+        computer,
+        name: "mac".into(),
+        gateway: "wss://192.168.1.21:8443".into(),
+        fingerprint: FINGERPRINT.into(),
+        linked_at: at(1),
+        reachable: true,
+        problem: None,
+    };
     let secret = "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA=";
     vec![
         s(GetGateway {}, state(true)),
@@ -60,7 +73,7 @@ pub fn samples() -> Vec<Sample> {
         ),
         s(
             ProveChallenge {
-                key,
+                key: key.clone(),
                 signature: Bytes(vec![48, 6, 2, 1, 1, 2, 1, 1]),
             },
             Done {},
@@ -77,5 +90,86 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(RevokeDevice { device }, Done {}),
+        s(
+            ListComputers {},
+            ComputerList {
+                name: "laptop".into(),
+                computers: vec![mac.clone()],
+            },
+        ),
+        s(
+            InviteComputer {},
+            PairingOffer {
+                secret: Secret::new(secret),
+                expires_at: 1_794_387_720_000,
+                gateway: "wss://192.168.1.20:8443".into(),
+                fingerprint: FINGERPRINT.into(),
+                name: "laptop".into(),
+                uri: Secret::new("x100://link?gateway=wss%3A%2F%2F192.168.1.20%3A8443"),
+            },
+        ),
+        s(
+            LinkComputer {
+                code: Secret::new("x100://link?gateway=wss%3A%2F%2F192.168.1.21%3A8443"),
+            },
+            mac,
+        ),
+        s(UnlinkComputer { computer }, Done {}),
+        s(
+            JoinComputer {
+                secret: Secret::new(secret),
+                name: "laptop".into(),
+                key: key.clone(),
+                gateway: "wss://192.168.1.20:8443".into(),
+                fingerprint: FINGERPRINT.into(),
+            },
+            ComputerJoined {
+                name: "mac".into(),
+                key: key.clone(),
+            },
+        ),
+        s(
+            ReadComputer {
+                gateway: "wss://192.168.1.20:8443".into(),
+            },
+            ComputerView {
+                name: "mac".into(),
+                phones: vec![SharedPhone {
+                    device,
+                    name: "Pixel 9".into(),
+                    key,
+                }],
+                revoked: vec![id(DeviceId::new, 2)],
+                projects: vec![ProjectAgents {
+                    project,
+                    name: "Fernleaf".into(),
+                    paused: false,
+                    agents: vec![ReachableAgent {
+                        agent: to,
+                        name: "Lead".into(),
+                        lead: true,
+                        working: false,
+                        on: Some("Opening hours".into()),
+                    }],
+                }],
+            },
+        ),
+        s(
+            OutsideMessage {
+                id: id(MessageId::new, 1),
+                from: id(AgentId::new, 2),
+                sender: Outside {
+                    computer: None,
+                    project,
+                    project_name: "Harbour".into(),
+                    agent_name: "Lead".into(),
+                },
+                to,
+                body: "Which port does the API listen on?".into(),
+                in_reply_to: None,
+            },
+            Done {},
+        ),
+        s(LeaveComputer {}, Done {}),
     ]
 }

@@ -105,6 +105,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             question: None,
             thread: None,
             written: None,
+            outside: None,
         }),
     );
     b.deliver(

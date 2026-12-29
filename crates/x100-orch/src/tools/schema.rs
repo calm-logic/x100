@@ -517,7 +517,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
             ],
         ),
-        Tool::ListCodebases => object(&[], &[]),
+        Tool::ListCodebases | Tool::OtherAgents => object(&[], &[]),
         Tool::AddCodebase => object(
             &[
                 (
@@ -1246,7 +1246,7 @@ fn recipient() -> Value {
             "agent",
             id(
                 AgentId::PREFIX,
-                "The agent whose run delegated to you, or one your runs delegated to.",
+                "The agent whose run delegated to you, one your runs delegated to, or one from `other_agents`.",
             ),
         )],
         "Who receives the direct message.",

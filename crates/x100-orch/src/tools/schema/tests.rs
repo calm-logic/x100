@@ -446,6 +446,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             },
         ],
         Tool::ListCodebases => vec![ToolCall::ListCodebases {}],
+        Tool::OtherAgents => vec![ToolCall::OtherAgents {}],
         Tool::AddCodebase => vec![
             ToolCall::AddCodebase {
                 name: "backend".into(),

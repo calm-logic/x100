@@ -360,6 +360,7 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             shorten(path, 160)
         ),
         T::ListEnvironments {} => "List the project's environments".to_owned(),
+        T::OtherAgents {} => "List the agents of other projects".into(),
         T::Environments {} => "List environments authorized for this run".into(),
         T::EnvHttp(_) => "Send an environment HTTP request".into(),
         T::RemoteRun(input) => format!("Run a command on {}", shorten(&input.environment, 60)),

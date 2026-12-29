@@ -3783,6 +3783,213 @@ Errors: not_found
 {}
 ```
 
+### `computers.list`
+
+This computer's name and the computers linked to it, with the gateway address and certificate fingerprint of each. A paired phone may read it: its key is known on every linked computer, so it can connect to each of them directly.
+
+Params type `ListComputers`, result type `ComputerList`.
+
+Errors: none
+
+```json params
+{}
+```
+
+```json result
+{
+  "computers": [
+    {
+      "computer": "cmp_01M74XBRM00000000000000001",
+      "fingerprint": "9F:86:D0:81:88:4C:7D:65:9A:2F:EA:A0:C5:5A:D0:15:A3:BF:4F:1B:2B:0B:82:2C:D1:5D:6C:15:B0:F0:0A:08",
+      "gateway": "wss://192.168.1.21:8443",
+      "linked_at": 1794387601000,
+      "name": "mac",
+      "reachable": true
+    }
+  ],
+  "name": "laptop"
+}
+```
+
+### `computers.invite`
+
+Makes a code that links one other computer, once, for 2 minutes. `wrong_state` while the gateway is not listening.
+
+Params type `InviteComputer`, result type `PairingOffer`.
+
+Errors: wrong_state
+
+```json params
+{}
+```
+
+```json result
+{
+  "expires_at": 1794387720000,
+  "fingerprint": "9F:86:D0:81:88:4C:7D:65:9A:2F:EA:A0:C5:5A:D0:15:A3:BF:4F:1B:2B:0B:82:2C:D1:5D:6C:15:B0:F0:0A:08",
+  "gateway": "wss://192.168.1.20:8443",
+  "name": "laptop",
+  "secret": "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA=",
+  "uri": "x100://link?gateway=wss%3A%2F%2F192.168.1.20%3A8443"
+}
+```
+
+### `computers.link`
+
+Links this computer to the one that made the code. Both must have their gateway on and reach each other. `rejected` says which side could not be reached.
+
+Params type `LinkComputer`, result type `ComputerInfo`.
+
+Errors: wrong_state, invalid_request, rejected
+
+```json params
+{
+  "code": "x100://link?gateway=wss%3A%2F%2F192.168.1.21%3A8443"
+}
+```
+
+```json result
+{
+  "computer": "cmp_01M74XBRM00000000000000001",
+  "fingerprint": "9F:86:D0:81:88:4C:7D:65:9A:2F:EA:A0:C5:5A:D0:15:A3:BF:4F:1B:2B:0B:82:2C:D1:5D:6C:15:B0:F0:0A:08",
+  "gateway": "wss://192.168.1.21:8443",
+  "linked_at": 1794387601000,
+  "name": "mac",
+  "reachable": true
+}
+```
+
+### `computers.unlink`
+
+Ends a link on both computers. The other one hears of it when it is next reached. Phones that came from it are unpaired here.
+
+Params type `UnlinkComputer`, result type `Done`.
+
+Errors: not_found
+
+```json params
+{
+  "computer": "cmp_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
+### `computers.join`
+
+Another computer redeems a link code. It gives its own address, which this computer calls back before it agrees. Only on the gateway, before signing in. A secret that is wrong, used or expired is `not_found`.
+
+Params type `JoinComputer`, result type `ComputerJoined`.
+
+Errors: not_found, invalid_request, rejected
+
+```json params
+{
+  "fingerprint": "9F:86:D0:81:88:4C:7D:65:9A:2F:EA:A0:C5:5A:D0:15:A3:BF:4F:1B:2B:0B:82:2C:D1:5D:6C:15:B0:F0:0A:08",
+  "gateway": "wss://192.168.1.20:8443",
+  "key": "BAECAw==",
+  "name": "laptop",
+  "secret": "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA="
+}
+```
+
+```json result
+{
+  "key": "BAECAw==",
+  "name": "mac"
+}
+```
+
+### `computers.read`
+
+What a linked computer may know: this one's name, its paired and revoked phones, and the agents of its projects that can be written to. Only for a linked computer.
+
+Params type `ReadComputer`, result type `ComputerView`.
+
+Errors: rejected
+
+```json params
+{
+  "gateway": "wss://192.168.1.20:8443"
+}
+```
+
+```json result
+{
+  "name": "mac",
+  "phones": [
+    {
+      "device": "dev_01M74XBRM00000000000000001",
+      "key": "BAECAw==",
+      "name": "Pixel 9"
+    }
+  ],
+  "projects": [
+    {
+      "agents": [
+        {
+          "agent": "agt_01M74XBRM00000000000000001",
+          "lead": true,
+          "name": "Lead",
+          "on": "Opening hours",
+          "working": false
+        }
+      ],
+      "name": "Fernleaf",
+      "paused": false,
+      "project": "prj_01M74XBRM00000000000000001"
+    }
+  ],
+  "revoked": [
+    "dev_01M74XBRM00000000000000002"
+  ]
+}
+```
+
+### `computers.deliver`
+
+Gives a message from an agent of the linked computer to an agent here. The same message sent again is taken once. `rejected` when the agent is not here or has finished. Only for a linked computer.
+
+Params type `OutsideMessage`, result type `Done`.
+
+Errors: rejected
+
+```json params
+{
+  "body": "Which port does the API listen on?",
+  "from": "agt_01M74XBRM00000000000000002",
+  "id": "msg_01M74XBRM00000000000000001",
+  "sender": {
+    "agent_name": "Lead",
+    "project": "prj_01M74XBRM00000000000000001",
+    "project_name": "Harbour"
+  },
+  "to": "agt_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
+### `computers.leave`
+
+Ends the link from the other side. Only for a linked computer.
+
+Params type `LeaveComputer`, result type `Done`.
+
+Errors: rejected
+
+```json params
+{}
+```
+
+```json result
+{}
+```
+
 ## Notifications
 
 ### `events.event`
@@ -3963,6 +4170,10 @@ A phone pairs on one connection with `pair.redeem` as its first request. It sign
 A phone reads `not_found` as being unpaired and forgets its key. So the gateway answers `not_found` only when it refuses the phone, and then closes the connection: a method other than `hello`, `pair.redeem`, `auth.challenge` and `auth.prove` before signing in, a bad pairing secret, an unknown or revoked key, or a bad signature. A signed-in request for something that does not exist is answered `wrong_state`. A method that a phone may not call is answered `rejected`. So is a `chat.send` with a path after an `@`, an `actions.decide` that approves a request for a path, and a `projects.create` from a folder on the daemon's machine or with settings. A phone's `merges.diff` gives a credential file's body as `credentials`, never its lines. A phone's `files.read` gives a PNG, JPEG, GIF or WebP image, judged by its bytes, and is `rejected` for any other file.
 
 A phone's `events.subscribe` shows it the projects and nothing else of the daemon. The snapshot's daemon state holds only its `seq` and the project list: machines, harnesses, credentials, settings, jobs and paired devices are empty or default. Of the daemon's log, a phone is sent only `project_added`, `project_archived`, `project_unarchived` and `project_deleted`, so the daemon `seq` a phone sees skips numbers.
+
+A linked computer signs in as a phone does, with its gateway's own key, and may then call `computers.read`, `computers.deliver` and `computers.leave` and nothing else. Everything else is `rejected`, and so are those three for a phone. Computers are linked with `computers.join` as the first request of a connection. It takes the secret of `computers.invite`, which only links computers, as the secret of `gateway.pair` only pairs phones.
+
+A phone may call `computers.list`. Each linked computer learns the phone's key within seconds, so the phone signs in to each at the `gateway` listed and pins the `fingerprint` listed. Until a computer has learned the key it answers `not_found`, and the phone tries again later rather than forgetting anything.
 
 The daemon pings a phone every 30 seconds and closes a connection it has heard nothing from for 45.
 

@@ -16,19 +16,19 @@ use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use x100_core::bytes::Bytes;
-use x100_core::id::DeviceId;
+use x100_core::id::ComputerId;
 use x100_proto::{
     BUILD, BadLine, Call, ChallengeRequest, ClosedBecause, ErrorCode, EventNotice, Hello, Id,
-    Message, Method, Notice, PROTOCOL_VERSION, ProveChallenge, RedeemPairing, Request, Response,
-    RpcError, Subscribe, SubscribeTerminal, SubscribeThread, Subscribed, SubscriptionClosed,
-    SubscriptionId, TerminalNotice, TerminalSubscribed, ThreadNotice, ThreadSubscribed,
-    Unsubscribe, Welcome, handshake,
+    JoinComputer, Message, Method, Notice, PROTOCOL_VERSION, ProveChallenge, RedeemPairing,
+    Request, Response, RpcError, Subscribe, SubscribeTerminal, SubscribeThread, Subscribed,
+    SubscriptionClosed, SubscriptionId, TerminalNotice, TerminalSubscribed, ThreadNotice,
+    ThreadSubscribed, Unsubscribe, Welcome, handshake,
 };
 
 use crate::gateway::auth::CHALLENGE_LEN;
 use crate::gateway::image::Arriving;
-use crate::gateway::scope::{APPROVES_A_PATH, Scope, scope};
-use crate::gateway::{self, Socket};
+use crate::gateway::scope::{APPROVES_A_PATH, NOT_FROM_A_COMPUTER, Scope, scope};
+use crate::gateway::{self, Guest, Socket};
 use crate::hub::{Hub, NewProject, Registered};
 use crate::methods::gateway::{Denial, approves_a_path, prove, redeem};
 use crate::methods::{self, blocking, store_error};
@@ -138,7 +138,7 @@ enum Peer {
 
 struct Phone {
     session: gateway::Session,
-    device: Option<DeviceId>,
+    guest: Option<Guest>,
     challenge: Option<(Bytes, [u8; CHALLENGE_LEN])>,
     arriving: Arriving,
 }
@@ -206,7 +206,7 @@ pub(crate) async fn serve_phone(
     let (write, read) = socket.split();
     let peer = Peer::Phone(Box::new(Phone {
         session,
-        device: None,
+        guest: None,
         challenge: None,
         arriving: Arriving::default(),
     }));
@@ -617,7 +617,7 @@ impl Conn {
         let Peer::Phone(phone) = &self.peer else {
             return None;
         };
-        if phone.device.is_some() {
+        if phone.guest.is_some() {
             return None;
         }
         let v: Value = serde_json::from_str(line).ok()?;
@@ -625,6 +625,7 @@ impl Conn {
         let open = [
             Hello::NAME,
             RedeemPairing::NAME,
+            JoinComputer::NAME,
             ChallengeRequest::NAME,
             ProveChallenge::NAME,
         ];
@@ -657,9 +658,13 @@ impl Conn {
             Call::RedeemPairing(_)
             | Call::ChallengeRequest(_)
             | Call::ProveChallenge(_)
+            | Call::JoinComputer(_)
+            | Call::ReadComputer(_)
+            | Call::DeliverMessage(_)
+            | Call::LeaveComputer(_)
             | Call::UploadImagePart(_) => Err(RpcError::new(
                 ErrorCode::InvalidRequest,
-                "only a paired phone's connection to the gateway answers this",
+                "only a connection to the gateway answers this",
             )),
             other => self.dispatch(other).await,
         }
@@ -679,30 +684,49 @@ impl Conn {
         let signed_in = match call {
             Call::Hello(h) => {
                 *said_hello = h.protocol == PROTOCOL_VERSION;
-                return (phone_hello(&h, phone.device.is_some()), After::Go);
+                return (phone_hello(&h, phone.guest.is_some()), After::Go);
             }
             Call::RedeemPairing(p) => {
                 let redeemed = redeem(hub, p).await;
                 return phone.settle(redeemed);
+            }
+            Call::JoinComputer(p) => {
+                let joined = methods::computers::join(hub, p).await;
+                return phone.settle(joined);
             }
             Call::ChallengeRequest(p) => {
                 return (phone.challenge(p), After::Go);
             }
             Call::ProveChallenge(p) => {
                 let proven = prove(hub, &phone.session, phone.challenge.take(), p);
-                let proven = proven.map(|device| {
-                    phone.device = Some(device);
+                let proven = proven.map(|guest| {
+                    phone.guest = Some(guest);
                     x100_proto::Done {}
                 });
                 return phone.settle(proven);
             }
-            call => phone.device.map(|device| (device, call)),
+            call => phone.guest.map(|guest| (guest, call)),
         };
-        let Some((device, call)) = signed_in else {
+        let Some((guest, call)) = signed_in else {
             return (Err(refused()), After::Close);
         };
-        if !hub.log.with_state(|s| s.device(device).is_some()) {
+        let known = hub.log.with_state(|s| match guest {
+            Guest::Phone(device) => s.device(device).is_some(),
+            Guest::Computer(computer) => s.computer(computer).is_some(),
+        });
+        if !known {
             return (Err(refused()), After::Close);
+        }
+        if let Guest::Computer(computer) = guest {
+            if !*said_hello {
+                return (Err(before_hello()), After::Go);
+            }
+            let answered = linked(hub, computer, call).await;
+            return (answered.map_err(without_not_found), After::Go);
+        }
+        if allowed == Scope::Computer {
+            let denied = RpcError::new(ErrorCode::Rejected, "only a linked computer asks this");
+            return (Err(denied), After::Go);
         }
         if let Scope::Denied(why) = allowed {
             return (Err(RpcError::new(ErrorCode::Rejected, why)), After::Go);
@@ -943,7 +967,7 @@ impl Drop for Conn {
 impl Phone {
     fn settle(
         &mut self,
-        outcome: Result<x100_proto::Done, Denial>,
+        outcome: Result<impl serde::Serialize, Denial>,
     ) -> (Result<Value, RpcError>, After) {
         match outcome {
             Ok(done) => {
@@ -968,6 +992,16 @@ impl Phone {
             challenge: Bytes(challenge.to_vec()),
         };
         Ok(serde_json::to_value(issued).expect("results serialise"))
+    }
+}
+
+async fn linked(hub: &Arc<Hub>, computer: ComputerId, call: Call) -> Result<Value, RpcError> {
+    use methods::computers::{deliver, leave, read};
+    match call {
+        Call::ReadComputer(p) => methods::out(read(hub, computer, p).await),
+        Call::DeliverMessage(p) => methods::out(deliver(hub, computer, p).await),
+        Call::LeaveComputer(_) => methods::out(leave(hub, computer).await),
+        _ => Err(RpcError::new(ErrorCode::Rejected, NOT_FROM_A_COMPUTER)),
     }
 }
 

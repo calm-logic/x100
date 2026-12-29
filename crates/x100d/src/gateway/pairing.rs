@@ -75,7 +75,50 @@ pub(crate) fn daemon_name(host: &str) -> String {
     }
 }
 
+pub(crate) fn this_computer() -> String {
+    let machine = nix::unistd::gethostname().unwrap_or_default();
+    daemon_name(&machine.to_string_lossy())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct LinkCode {
+    pub(crate) gateway: String,
+    pub(crate) fingerprint: String,
+    pub(crate) secret: String,
+}
+
+pub(crate) fn read_link(code: &str) -> Option<LinkCode> {
+    let query = code.trim().strip_prefix(LINK)?.strip_prefix('?')?;
+    let field = |name: &str| {
+        query
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(field, _)| *field == name)
+            .and_then(|(_, value)| plain(value))
+    };
+    Some(LinkCode {
+        gateway: field("gateway")?,
+        fingerprint: field("fingerprint")?,
+        secret: field("secret")?,
+    })
+}
+
+fn plain(component: &str) -> Option<String> {
+    let mut parts = component.split('%');
+    let mut out = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        out.push(u8::from_str_radix(part.get(..2)?, 16).ok()?);
+        out.extend(part[2..].bytes());
+    }
+    String::from_utf8(out).ok()
+}
+
+pub(crate) const PAIR: &str = "x100://pair";
+
+pub(crate) const LINK: &str = "x100://link";
+
 pub(crate) fn uri(
+    kind: &str,
     gateway: &str,
     fingerprint: &str,
     secret: &str,
@@ -92,7 +135,7 @@ pub(crate) fn uri(
     let query = fields
         .map(|(field, value)| format!("{field}={}", component(value)))
         .join("&");
-    format!("x100://pair?{query}")
+    format!("{kind}?{query}")
 }
 
 fn component(value: &str) -> String {
@@ -140,6 +183,7 @@ mod tests {
     fn the_address_encodes_values_as_encode_uri_component_does() {
         assert_eq!(
             uri(
+                PAIR,
                 "wss://10.0.0.2:8443",
                 "AB:CD",
                 "a+b/c=",
@@ -149,6 +193,29 @@ mod tests {
             "x100://pair?gateway=wss%3A%2F%2F10.0.0.2%3A8443&fingerprint=AB%3ACD\
              &secret=a%2Bb%2Fc%3D&expires=1000&name=Ann's%20%C3%A9%20x100!"
         );
+    }
+
+    #[test]
+    fn a_link_code_is_read_back_and_anything_else_is_not_one() {
+        let code = uri(LINK, "wss://pc.example:8443", "AB:CD", "a+b/c=", at(1), "é");
+        assert_eq!(
+            read_link(&format!("  {code}\n")),
+            Some(LinkCode {
+                gateway: "wss://pc.example:8443".into(),
+                fingerprint: "AB:CD".into(),
+                secret: "a+b/c=".into(),
+            })
+        );
+        for bad in [
+            "",
+            "x100://link",
+            "x100://link?gateway=a&fingerprint=b",
+            "x100://link?gateway=%&fingerprint=b&secret=c",
+            "x100://link?gateway=%é&fingerprint=b&secret=c",
+            &code.replace("link", "pair"),
+        ] {
+            assert_eq!(read_link(bad), None, "{bad}");
+        }
     }
 
     #[test]

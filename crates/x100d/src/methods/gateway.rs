@@ -16,7 +16,7 @@ use x100_proto::{
 use super::{blocking, project, store_error};
 use crate::gateway::auth::{self, CHALLENGE_LEN};
 use crate::gateway::scope::asks_for_a_path;
-use crate::gateway::{self, Session, pairing};
+use crate::gateway::{self, Guest, Session, pairing};
 use crate::hub::Hub;
 
 pub(crate) enum Denial {
@@ -24,19 +24,19 @@ pub(crate) enum Denial {
     Error(RpcError),
 }
 
-fn invalid(why: &str) -> RpcError {
+pub(crate) fn invalid(why: &str) -> RpcError {
     RpcError::new(ErrorCode::InvalidRequest, why)
 }
 
-fn internal(why: impl ToString) -> RpcError {
+pub(crate) fn internal(why: impl ToString) -> RpcError {
     RpcError::new(ErrorCode::Internal, why.to_string())
 }
 
-fn rejected(why: impl Into<String>) -> RpcError {
+pub(crate) fn rejected(why: impl Into<String>) -> RpcError {
     RpcError::new(ErrorCode::Rejected, why)
 }
 
-async fn append(hub: &Hub, event: DaemonEvent) -> Result<(), RpcError> {
+pub(crate) async fn append(hub: &Hub, event: DaemonEvent) -> Result<(), RpcError> {
     let log = hub.log.clone();
     blocking(move || log.append(Actor::Builder, event))
         .await
@@ -95,26 +95,31 @@ pub(crate) async fn set(hub: &Arc<Hub>, p: SetGateway) -> Result<GatewayState, R
     Ok(status(hub))
 }
 
+pub(crate) fn not_listening(hub: &Hub) -> RpcError {
+    let why = hub
+        .gateway
+        .status()
+        .problem
+        .unwrap_or_else(|| "the gateway is off; turn it on with gateway.set".into());
+    RpcError::new(ErrorCode::WrongState, why)
+}
+
 pub(crate) fn pair(hub: &Hub, _: PairGateway) -> Result<PairingOffer, RpcError> {
-    let set = gateway::settings(hub);
-    let status = hub.gateway.status();
-    let (Some(bound), Some(fingerprint), true) = (status.bound, status.fingerprint, set.enabled)
-    else {
-        let why = status
-            .problem
-            .unwrap_or_else(|| "the gateway is off; turn it on with gateway.set".into());
-        return Err(RpcError::new(ErrorCode::WrongState, why));
-    };
-    let host = set.advertise.unwrap_or_else(|| bound.ip().to_string());
-    let gateway = format!("wss://{host}:{}", bound.port());
-    let machine = nix::unistd::gethostname().unwrap_or_default();
-    let name = pairing::daemon_name(&machine.to_string_lossy());
+    let (gateway, fingerprint) = gateway::reached_at(hub).ok_or_else(|| not_listening(hub))?;
+    let name = pairing::this_computer();
     let (secret, expires) = hub
         .gateway
         .pairing()
         .issue(hub.clock.now())
         .map_err(internal)?;
-    let uri = pairing::uri(&gateway, &fingerprint, &secret, expires, &name);
+    let uri = pairing::uri(
+        pairing::PAIR,
+        &gateway,
+        &fingerprint,
+        &secret,
+        expires,
+        &name,
+    );
     Ok(PairingOffer {
         secret: Secret::new(secret),
         expires_at: expires.as_millis(),
@@ -147,14 +152,9 @@ pub(crate) async fn revoke(hub: &Hub, p: RevokeDevice) -> Result<Done, RpcError>
             format!("no device {}", p.device),
         ));
     }
-    unpair(hub, p.device).await?;
+    append(hub, DaemonEvent::DeviceRevoked { device: p.device }).await?;
+    hub.gateway.end_sessions(Guest::Phone(p.device));
     Ok(Done {})
-}
-
-async fn unpair(hub: &Hub, device: DeviceId) -> Result<(), RpcError> {
-    append(hub, DaemonEvent::DeviceRevoked { device }).await?;
-    hub.gateway.close_device(device);
-    Ok(())
 }
 
 pub(crate) async fn redeem(hub: &Hub, p: RedeemPairing) -> Result<Done, Denial> {
@@ -170,13 +170,12 @@ pub(crate) async fn redeem(hub: &Hub, p: RedeemPairing) -> Result<Done, Denial> 
     if !hub.gateway.pairing().redeem(p.secret.expose(), now) {
         return Err(Denial::Refused);
     }
-    if let Some(old) = hub.log.with_state(|s| s.device_with_key(&p.key)) {
-        unpair(hub, old).await.map_err(failed)?;
-    }
+    let known = hub.log.with_state(|s| s.device_with_key(&p.key));
     let paired = DaemonEvent::DevicePaired {
-        device: new_id(&*hub.clock, DeviceId::new),
+        device: known.unwrap_or_else(|| new_id(&*hub.clock, DeviceId::new)),
         name,
         key: p.key,
+        from: None,
     };
     append(hub, paired).await.map_err(failed)?;
     Ok(Done {})
@@ -211,7 +210,7 @@ pub(crate) fn prove(
     session: &Session,
     asked: Option<(Bytes, [u8; CHALLENGE_LEN])>,
     p: ProveChallenge,
-) -> Result<DeviceId, Denial> {
+) -> Result<Guest, Denial> {
     if auth::point(&p.key.0).is_none() {
         return Err(Denial::Error(invalid("the key is not a P-256 public key")));
     }
@@ -222,10 +221,13 @@ pub(crate) fn prove(
     if key != p.key || !auth::verify(&key.0, &message, &p.signature.0) {
         return Err(Denial::Refused);
     }
-    let device = hub
+    let guest = hub
         .log
-        .with_state(|s| s.device_with_key(&key))
+        .with_state(|s| {
+            let phone = s.device_with_key(&key).map(Guest::Phone);
+            phone.or_else(|| s.computer_with_key(&key).map(Guest::Computer))
+        })
         .ok_or(Denial::Refused)?;
-    session.sign_in(device);
-    Ok(device)
+    session.sign_in(guest);
+    Ok(guest)
 }

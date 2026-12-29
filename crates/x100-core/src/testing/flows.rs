@@ -67,6 +67,7 @@ impl LogBuilder {
                 question: None,
                 thread: b.state().agent_thread(from),
                 written: None,
+                outside: None,
             };
             b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         });
@@ -93,6 +94,7 @@ impl LogBuilder {
                 at: self.now,
                 after: self.state.seq().unwrap_or_default(),
             }),
+            outside: None,
         };
         self.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         id
@@ -112,6 +114,7 @@ impl LogBuilder {
                 .state
                 .lead_thread_at(self.state.seq().unwrap_or_default()),
             written: None,
+            outside: None,
         };
         self.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         id

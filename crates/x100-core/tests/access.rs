@@ -85,6 +85,7 @@ impl Log {
             question: None,
             thread: None,
             written: None,
+            outside: None,
         };
         self.push(by, ProjectEvent::MessageSent(message)).unwrap();
         id

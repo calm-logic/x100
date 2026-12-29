@@ -4,7 +4,7 @@ use x100_core::effort::Effort;
 use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
 use x100_core::job::Schedule;
-use x100_core::tool::{Proposal, TaskOp, ToolCall};
+use x100_core::tool::{Proposal, Recipient, TaskOp, ToolCall};
 
 use crate::command::{self, Reading};
 use crate::rule::{self, Matched, Rule};
@@ -54,12 +54,20 @@ pub fn rule(
         | T::ListCodebases {}
         | T::ListEnvironments {}
         | T::Environments {}
+        | T::OtherAgents {}
         | T::RemoteStatus { .. } => &rule::RECALL,
         T::EnvHttp(_) => &rule::ENV_HTTP_UNBOUND,
         T::RemoteRun(_) => &rule::REMOTE_UNBOUND,
         T::RemoteStop { .. } => &rule::REMOTE_STOP,
         T::ClassifyBatch { .. } => &rule::CLASSIFY_BATCH,
         T::StartThread { .. } => &rule::START_THREAD,
+        T::Message {
+            to: Recipient::Agent(to),
+            ..
+        } => match state.agent(*to) {
+            Some(_) => &rule::ROUTINE,
+            None => &rule::MESSAGE_OUTSIDE,
+        },
         T::ListIntegrations {} => &rule::LIST_INTEGRATIONS,
         T::RecordEvidence { .. } => &rule::RECORD_EVIDENCE,
         T::RequestAccess { .. } => &rule::REQUEST_ACCESS,
@@ -77,7 +85,6 @@ pub fn rule(
         | T::CannotSee { .. }
         | T::Land { .. }
         | T::Report { .. }
-        | T::Message { .. }
         | T::Wait { .. }
         | T::CancelJob { .. }
         | T::Task(TaskOp::Raise { .. })

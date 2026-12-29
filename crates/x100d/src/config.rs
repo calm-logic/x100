@@ -16,6 +16,8 @@ pub const SUBSCRIBE_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration:
 pub const UPGRADE_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
 pub const SANDBOX_RECHECK: std::time::Duration = std::time::Duration::from_secs(30);
 
+pub const COMPUTER_LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
 pub const DATA_DIR_ENV: &str = "X100_DATA_DIR";
 pub const PROJECTS_ROOT_ENV: &str = "X100_PROJECTS_ROOT";
 pub const SCRIPTS_ENV: &str = "X100_FAKE_SCRIPTS";
@@ -86,6 +88,7 @@ pub struct Config {
     pub lag_after: std::time::Duration,
     pub subscribe_response_timeout: std::time::Duration,
     pub phone_ping_every: std::time::Duration,
+    pub computer_look_every: std::time::Duration,
     pub phone_pong_within: std::time::Duration,
     pub clock: Arc<dyn Clock>,
     pub fake_clock: Option<FakeClock>,
@@ -126,6 +129,7 @@ impl Config {
             lag_after: LAG_AFTER,
             subscribe_response_timeout: SUBSCRIBE_RESPONSE_TIMEOUT,
             phone_ping_every: PHONE_PING_EVERY,
+            computer_look_every: COMPUTER_LOOK_EVERY,
             phone_pong_within: PHONE_PONG_WITHIN,
             clock: Arc::new(SystemClock),
             fake_clock: None,

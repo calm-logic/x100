@@ -4,6 +4,7 @@ use crate::effort::Effort;
 use crate::event::Seq;
 use crate::harness::ModelName;
 use crate::id::{AgentId, FileId, MessageId, RunId};
+use crate::outside::Outside;
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -19,6 +20,8 @@ pub struct Message {
     pub question: Option<Question>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub written: Option<Written>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -77,12 +80,19 @@ impl Message {
             question: None,
             thread: None,
             written: None,
+            outside: None,
         }
     }
 
     pub fn replies_to(&self, original: &Message) -> bool {
         self.in_reply_to == Some(original.id)
             && (original.route != Route::LeadToBuilder || self.route == Route::BuilderToLead)
+    }
+
+    pub fn outsider(&self) -> String {
+        self.outside
+            .as_ref()
+            .map_or_else(|| "an agent of another project".to_owned(), Outside::words)
     }
 
     pub fn is_builder_question(&self) -> bool {
@@ -137,6 +147,8 @@ pub enum Route {
     LeadToBuilder,
     DaemonToBuilder,
     Between { from: AgentId, to: AgentId },
+    ToOutside { from: AgentId, to: AgentId },
+    FromOutside { from: AgentId, to: AgentId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

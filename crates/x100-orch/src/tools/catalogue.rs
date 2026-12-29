@@ -40,6 +40,7 @@ pub(crate) enum Tool {
     AddCodebase,
     ListEnvironments,
     Environments,
+    OtherAgents,
     EnvHttp,
     RemoteRun,
     RemoteStatus,
@@ -65,7 +66,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      asked for a deploy, call `deploy` now, before you stop.";
 
 impl Tool {
-    pub const ALL: [Tool; 43] = [
+    pub const ALL: [Tool; 44] = [
         Tool::Delegate,
         Tool::Review,
         Tool::CannotSee,
@@ -102,6 +103,7 @@ impl Tool {
         Tool::AddCodebase,
         Tool::ListEnvironments,
         Tool::Environments,
+        Tool::OtherAgents,
         Tool::EnvHttp,
         Tool::RemoteRun,
         Tool::RemoteStatus,
@@ -149,6 +151,7 @@ impl Tool {
             ToolCall::AddCodebase { .. } => Tool::AddCodebase,
             ToolCall::ListEnvironments {} => Tool::ListEnvironments,
             ToolCall::Environments {} => Tool::Environments,
+            ToolCall::OtherAgents {} => Tool::OtherAgents,
             ToolCall::EnvHttp(_) => Tool::EnvHttp,
             ToolCall::RemoteRun(_) => Tool::RemoteRun,
             ToolCall::RemoteStatus { .. } => Tool::RemoteStatus,
@@ -201,6 +204,7 @@ impl Tool {
             Tool::AddCodebase => "add_codebase",
             Tool::ListEnvironments => "list_environments",
             Tool::Environments => "environments",
+            Tool::OtherAgents => "other_agents",
             Tool::EnvHttp => "env_http",
             Tool::RemoteRun => "remote_run",
             Tool::RemoteStatus => "remote_status",
@@ -283,6 +287,7 @@ impl Tool {
                 | Tool::ListCodebases
                 | Tool::ListEnvironments
                 | Tool::Environments
+                | Tool::OtherAgents
                 | Tool::RemoteStatus
         )
     }
@@ -422,11 +427,21 @@ impl Tool {
             }
             Tool::Message => {
                 "Message the agent that delegated to you, or any agent whose run is under yours, for \
-                 direct steering and questions (delivered into their run thread as input). It never reaches \
+                 direct steering and questions (delivered into their run thread as input). It also \
+                 reaches any agent of another project here or on a linked computer: `other_agents` \
+                 gives their ids, and files cannot go with those. It never reaches \
                  the builder: the project lead talks to them by writing. Keep task coordination on the \
                  task thread with `comment`. To hand work over use `delegate`. Sending a message does \
                  not keep you running. Returns the message's id. To stop until \
                  the answer comes, `wait`: the reply reaches your inbox and wakes you."
+            }
+            Tool::OtherAgents => {
+                "List the agents of the other projects on this computer and on the computers \
+                 linked to it: each project with its lead and the agents that hold work now, what \
+                 each works on, and whether its project is paused or its computer unreachable. Use \
+                 their ids with `message`. Write to a project's lead unless you know which of its \
+                 agents you need. What they do is theirs: ask, tell or answer, and leave their \
+                 files and tasks to them."
             }
             Tool::Wait => {
                 "Wait on your inbox for a deadline or observation. For a delegated result or an answer to `ask`, just stop. Anything that reaches your inbox \
@@ -730,7 +745,8 @@ mod tests {
 
     #[test]
     fn a_work_run_the_lead_and_a_review_run_are_listed_exactly_their_tools() {
-        const WORK: [&str; 30] = [
+        const WORK: [&str; 31] = [
+            "other_agents",
             "delegate",
             "read_merge_request",
             "report",
