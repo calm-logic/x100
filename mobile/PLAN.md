@@ -63,9 +63,9 @@ This changes the decided rule that the daemon has no network listener. It is not
 
 The phone is a paired device with its own scope, not the desktop's trust. Phase 1 proposal:
 
-- **Read**: everything the app shows: `events.subscribe`, `events.read`, `projects.list`, `projects.get`, `threads.list`, `threads.read`, `threads.subscribe`, `runs.list`, `needs.open`, `waiting.list`, `tasks.list`, `chat.overview`, `specs.list`/`specs.read`, `merges.diff`, `git.history` reads.
-- **Write (phase 1)**: `chat.send` (text, model/effort pick, `choice` answers), `actions.decide`, `comments.post`, `merges.send_back` / `merges.check_again`, `agents.interrupt_turn`, `projects.pause`/`resume`/`stop`, `jobs.cancel`, `tasks.update`, `projects.create` by name or from a repository (not from a folder on the machine, and with the default settings).
-- **Never from a phone**: credential values (`credentials.*`), harness logins (`harnesses.connect`), `machines.*`, `environments.*`, `integrations.*`, `decision_model.*`, `projects.delete`, `projects.revoke_access`, `daemon.set_setting`, `daemon.stop_everything`, `files.upload` of attachments in phase 1 (a later decision).
+- **Read**: everything the app shows: `events.subscribe`, `events.read`, `projects.list`, `projects.get`, `threads.list`, `threads.read`, `threads.subscribe`, `runs.list`, `needs.open`, `waiting.list`, `tasks.list`, `chat.overview`, `specs.list`/`specs.read`, `merges.diff`, `git.history` reads, `files.read` for images.
+- **Write (phase 1)**: `chat.send` (text, photos, model/effort pick, `choice` answers), `files.upload_image_part`, `actions.decide`, `comments.post`, `merges.send_back` / `merges.check_again`, `agents.interrupt_turn`, `projects.pause`/`resume`/`stop`, `jobs.cancel`, `tasks.update`, `projects.create` by name or from a repository (not from a folder on the machine, and with the default settings).
+- **Never from a phone**: credential values (`credentials.*`), harness logins (`harnesses.connect`), `machines.*`, `environments.*`, `integrations.*`, `decision_model.*`, `projects.delete`, `projects.revoke_access`, `daemon.set_setting`, `daemon.stop_everything`, `files.upload` (photos go in parts, and other files are not sent from a phone).
 
 The ask is that the owner approves this list. Changing it later is a daemon change.
 

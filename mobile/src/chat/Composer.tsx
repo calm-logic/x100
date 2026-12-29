@@ -1,8 +1,10 @@
-import { ArrowUp, ChevronDown, X } from 'lucide-react-native';
+import { ArrowUp, Camera, ChevronDown, Image, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ChatOverview, ChatPick } from '../gateway/protocol';
+import { Tray } from '../photos/Tray';
+import type { Photos } from '../photos/usePhotos';
 import { themed, useTheme } from '../theme/ThemeProvider';
 import { radius, space } from '../theme/tokens';
 import { Icon } from '../ui/Icon';
@@ -20,16 +22,18 @@ type Props = {
   problem: string | null;
   answering?: { header: string; onDrop: () => void } | null;
   models?: { overview: ChatOverview; pick: ChatPick; onPick: (pick: ChatPick) => void } | null;
+  photos?: Photos | null;
   onDraft: (draft: string) => void;
   onSend: () => void;
 };
 
-export function Composer({ draft, placeholder, canSend, problem, answering = null, models = null, onDraft, onSend }: Props) {
+export function Composer({ draft, placeholder, canSend, problem, answering = null, models = null, photos = null, onDraft, onSend }: Props) {
   const styles = useStyles();
   const { color } = useTheme();
   const { bottom } = useSafeAreaInsets();
   const [picking, setPicking] = useState(false);
-  const ready = canSend && draft.trim() !== '';
+  const ready = canSend && photos?.adding !== true && (draft.trim() !== '' || (photos?.list.length ?? 0) > 0);
+  const addable = photos !== null && !photos.adding && !photos.full;
   const send = (
     <Tap label="Send" disabled={!ready} hitSlop={6} onPress={onSend} style={[styles.send, ready && styles.sendReady]}>
       <Icon of={ArrowUp} size={20} tone={ready ? 'onPrimary' : 'dim'} />
@@ -53,6 +57,7 @@ export function Composer({ draft, placeholder, canSend, problem, answering = nul
             </Tap>
           </View>
         )}
+        {photos === null ? null : <Tray photos={photos} />}
         <View style={styles.line}>
           <TextInput
             style={styles.input}
@@ -64,17 +69,27 @@ export function Composer({ draft, placeholder, canSend, problem, answering = nul
             placeholderTextColor={color.dim}
             accessibilityLabel={placeholder}
           />
-          {models === null ? send : null}
+          {photos === null ? send : null}
         </View>
-        {models === null ? null : (
+        {photos === null ? null : (
           <View style={styles.controls}>
-            <Tap label="Change the model" onPress={() => setPicking(true)} style={styles.model}>
-              <ProviderLogo model={models.pick.model ?? null} size={15} />
-              <Text kind="smallStrong" tone="muted" numberOfLines={1}>
-                {pickLabel(models.overview, models.pick)}
-              </Text>
-              <Icon of={ChevronDown} size={14} tone="dim" />
+            <Tap label="Add photos" disabled={!addable} hitSlop={4} onPress={() => photos.add('library')} style={styles.add}>
+              <Icon of={Image} tone={addable ? 'muted' : 'dim'} />
             </Tap>
+            <Tap label="Take a photo" disabled={!addable} hitSlop={4} onPress={() => photos.add('camera')} style={styles.add}>
+              <Icon of={Camera} tone={addable ? 'muted' : 'dim'} />
+            </Tap>
+            <View style={styles.grow}>
+              {models === null ? null : (
+                <Tap label="Change the model" onPress={() => setPicking(true)} style={styles.model}>
+                  <ProviderLogo model={models.pick.model ?? null} size={15} />
+                  <Text kind="smallStrong" tone="muted" numberOfLines={1} style={styles.modelName}>
+                    {pickLabel(models.overview, models.pick)}
+                  </Text>
+                  <Icon of={ChevronDown} size={14} tone="dim" />
+                </Tap>
+              )}
+            </View>
             {send}
           </View>
         )}
@@ -96,8 +111,10 @@ const useStyles = themed(({ color, text }) =>
     grow: { flex: 1 },
     line: { flexDirection: 'row', alignItems: 'flex-end' },
     input: { ...text.body, flex: 1, minHeight: 40, maxHeight: 160, paddingHorizontal: space.sm, paddingVertical: space.sm, color: color.text, textAlignVertical: 'top' },
-    controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-    model: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, height: 36, paddingHorizontal: space.sm, borderRadius: radius.pill },
+    controls: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+    add: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill },
+    modelName: { flexShrink: 1 },
+    model: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, maxWidth: '100%', height: 36, paddingHorizontal: space.sm, borderRadius: radius.pill },
     send: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, backgroundColor: color.selected },
     sendReady: { backgroundColor: color.primary },
   }),

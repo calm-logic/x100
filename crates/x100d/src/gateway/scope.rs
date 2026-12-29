@@ -76,16 +76,18 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::ReadHistory(_)
         | Call::FindCommits(_)
         | Call::ReadCommit(_)
+        | Call::ReadFile(_)
         | Call::ReadInbox(_)
         | Call::ReadWaits(_) => Scope::Read,
 
         Call::SendChat(p) if !mentions(&p.body).is_empty() => SHARES_A_PATH,
-        Call::SendChat(p) => write_if(p.attachments.is_empty()),
         Call::PostComment(p) => write_if(p.evidence.is_empty()),
         Call::CreateProject(p) if matches!(p.source, ProjectSource::Local { .. }) => NAMES_A_FOLDER,
         Call::CreateProject(p) => write_if(p.settings.is_none()),
 
-        Call::DecideAction(_)
+        Call::SendChat(_)
+        | Call::UploadImagePart(_)
+        | Call::DecideAction(_)
         | Call::SendBackMerge(_)
         | Call::CheckAgain(_)
         | Call::InterruptTurn(_)
@@ -151,7 +153,6 @@ pub(crate) fn scope(call: &Call) -> Scope {
         | Call::ReviewReport(_)
         | Call::LookAgain(_)
         | Call::UploadFile(_)
-        | Call::ReadFile(_)
         | Call::ReadPath(_)
         | Call::FindPaths(_)
         | Call::ListFolder(_)
@@ -197,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_sends_text_and_no_files_or_paths() {
+    fn a_phone_sends_text_and_files_and_no_paths() {
         let send = |body: &str, attachments: Vec<FileId>| {
             of(
                 "chat.send",
@@ -210,9 +211,14 @@ mod tests {
             )
         };
         assert_eq!(send("hi", vec![]), Scope::Write);
-        assert_eq!(send("hi", vec![FileId::from_u128(1)]), NOT_FROM_A_PHONE);
+        assert_eq!(send("hi", vec![FileId::from_u128(1)]), Scope::Write);
         for body in ["look at @/srv/data", "@~/notes, please", "(@\"/a b/c\")"] {
             assert_eq!(send(body, vec![]), SHARES_A_PATH, "{body}");
+            assert_eq!(
+                send(body, vec![FileId::from_u128(1)]),
+                SHARES_A_PATH,
+                "{body}"
+            );
         }
         assert_eq!(
             send("mail ann@example.com about /srv/data", vec![]),

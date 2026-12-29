@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { conversationOf, leadBlocks, openQuestions, type LeadChat } from '../../src/chat/lead';
 import { pendingBlocks, type Pending } from '../../src/chat/outbox';
 import { effortsFor, pickLabel, withModel } from '../../src/chat/picks';
-import { sendMessage, sendProblem } from '../../src/chat/send';
+import { sendMessage } from '../../src/chat/send';
 import { GatewayError } from '../../src/gateway/errors';
 import type { ChatOverview, ThreadItem } from '../../src/gateway/protocol';
 import type { Block } from '../../src/thread/blocks';
@@ -110,7 +110,7 @@ describe('the lead chat with its work', () => {
 });
 
 describe('sending', () => {
-  const OUT = { body: 'Green', inReplyTo: null, target: 'primary' as const, pick: null };
+  const OUT = { body: 'Green', photos: [], inReplyTo: null, target: 'primary' as const, pick: null };
 
   it('names the question it answers and not a conversation, and shares no file', async () => {
     const daemon = new ThreadDaemon([]);
@@ -130,14 +130,15 @@ describe('sending', () => {
   it("gives the daemon's reason for a refusal, and does not call an unconfirmed message unsent", async () => {
     const daemon = new ThreadDaemon([]);
     daemon.refuse = new GatewayError('rpc', 'cannot share a path with @', -32003);
-    const { failed } = await sendMessage(daemon, 'prj_1', { ...OUT, body: '@/etc' });
-    assert.ok(failed);
-    assert.equal(sendProblem(failed), 'Not sent: cannot share a path with @');
-    assert.doesNotMatch(sendProblem(new GatewayError('timeout', 'chat.send timed out')), /Not sent/);
+    const refused = await sendMessage(daemon, 'prj_1', { ...OUT, body: '@/etc' });
+    assert.equal(refused.problem, 'Not sent: cannot share a path with @');
+    daemon.refuse = new GatewayError('timeout', 'chat.send timed out');
+    const unconfirmed = await sendMessage(daemon, 'prj_1', OUT);
+    assert.match(unconfirmed.problem ?? '', /did not confirm/);
   });
 
   it('shows a message on its way until the chat has it, in its own conversation', () => {
-    const sent: Pending = { id: 'p1', text: 'hi', at: 1, target: { thread: 'msg_9' }, message: 'msg_9' };
+    const sent: Pending = { id: 'p1', text: 'hi', pictures: [], at: 1, target: { thread: 'msg_9' }, message: 'msg_9' };
     assert.equal(pendingBlocks([sent], { thread: 'msg_9' }, new Set()).length, 1);
     assert.equal(pendingBlocks([sent], 'primary', new Set()).length, 0);
     assert.equal(pendingBlocks([sent], { thread: 'msg_9' }, new Set(['msg_9'])).length, 0);

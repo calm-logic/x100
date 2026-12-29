@@ -1,5 +1,6 @@
 import type { Notification } from '../../src/gateway/jsonRpc';
-import type { CreateProject, PostComment, Project, ReadThread, SendChat, SubscribeThread, TaskEdit, ThreadAddress, ThreadItem } from '../../src/gateway/protocol';
+import type { CreateProject, PostComment, Project, ReadFile, ReadThread, SendChat, SubscribeThread, TaskEdit, ThreadAddress, ThreadItem, UploadImagePart } from '../../src/gateway/protocol';
+import { bytesIn, PHOTO_TYPE } from '../../src/photos/image';
 import * as world from './world';
 
 const REPLY_MS = 1500;
@@ -17,6 +18,8 @@ export class PreviewDaemon {
   private tasks = world.TASKS;
   private overview = world.OVERVIEW;
   readonly created: Project[] = [];
+  private readonly images: string[] = [];
+  private arriving = '';
   private readonly fresh: PreviewDaemon;
 
   constructor(
@@ -67,6 +70,10 @@ export class PreviewDaemon {
         return this.follow(params as SubscribeThread);
       case 'chat.send':
         return this.send(params as SendChat);
+      case 'files.upload_image_part':
+        return this.takeImage(params as UploadImagePart);
+      case 'files.read':
+        return this.readImage(params as ReadFile);
       case 'comments.post':
         return this.comment(params as PostComment);
       case 'tasks.update':
@@ -122,7 +129,21 @@ export class PreviewDaemon {
     this.push(thread, { item_id: `${thread}:${position}`, position, at: Date.now(), after, author, body });
   }
 
-  private send({ body, in_reply_to, target, pick }: SendChat): unknown {
+  private takeImage({ name, size, offset, data }: UploadImagePart): unknown {
+    this.arriving = offset === 0 ? data : this.arriving + data;
+    if (bytesIn(this.arriving) < size) {
+      return { file: null };
+    }
+    this.images.push(this.arriving);
+    return { file: { id: `fil_${this.images.length}`, name, media_type: PHOTO_TYPE, size } };
+  }
+
+  private readImage({ file }: ReadFile): unknown {
+    const data = this.images[Number(file.slice('fil_'.length)) - 1];
+    return { file: { id: file, name: 'photo.jpg', media_type: PHOTO_TYPE, size: bytesIn(data) }, data };
+  }
+
+  private send({ body, attachments, in_reply_to, target, pick }: SendChat): unknown {
     const position = this.next('lead') + 10;
     const sent = `msg_${position}`;
     if (pick !== undefined) {
@@ -135,7 +156,7 @@ export class PreviewDaemon {
         messages: [...this.overview.messages, [sent, sent], [`msg_${position + 5}`, sent]],
       };
     }
-    this.push('lead', world.message(position, Date.now(), 'builder_to_lead', body, in_reply_to === null ? {} : { in_reply_to }));
+    this.push('lead', world.message(position, Date.now(), 'builder_to_lead', body, { attachments, ...(in_reply_to === null ? {} : { in_reply_to }) }));
     this.add(world.LEAD.run, { type: 'turn_started' }, position);
     this.add(world.LEAD.run, { type: 'tool_call', call: `call_${position}`, name: 'Bash', input: { command: 'cargo test --workspace' } }, position);
     setTimeout(() => this.add(world.LEAD.run, { type: 'tool_result', call: `call_${position}`, output: 'ok' }, position), REPLY_MS);

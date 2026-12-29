@@ -187,7 +187,7 @@ export function TaskScreen({ route, navigation }: ScreenProps<'Task'>) {
             blocks={blocks}
             earlier={false}
             onEarlier={() => undefined}
-            render={(block) => <BlockView block={block} opening={opening} named />}
+            render={(block) => <BlockView block={block} project={project} opening={opening} named />}
             live={null}
             empty={<Empty text="No updates yet." />}
           />

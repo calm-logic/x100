@@ -36,6 +36,7 @@ pub(crate) use process::ProcessPlan;
 pub(crate) use reflect::READ_LOG_MAX;
 pub(crate) use schema::offered;
 pub(crate) use skills::{QUERY_WORDS, RecallPlan};
+pub use team::{READ_IMAGE_MAX, READ_IMAGES};
 pub(crate) use team::{read_as_image, unreadable};
 pub(crate) use work::{merged, report_failed, reuse_refusal, review_opened};
 

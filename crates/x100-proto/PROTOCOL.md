@@ -3051,6 +3051,39 @@ Errors: not_found, too_large
 }
 ```
 
+### `files.upload_image_part`
+
+A phone sends an image in parts, since one message to the gateway holds at most 64 KiB. Each part names the image's whole `size` and the `offset` its bytes (base64 in `data`) start at. The parts come in order on one connection, which holds one image at a time, and a part at offset 0 starts again. The last part records the file and returns it, to attach to a message; the others return null. `too_large` over the 5 MiB an agent can read, `wrong_state` for a part that does not follow the one before it, and `rejected` for bytes that are not a PNG, JPEG, GIF or WebP image. Only on the gateway.
+
+Params type `UploadImagePart`, result type `ImagePartTaken`.
+
+Errors: not_found, too_large, wrong_state, rejected, invalid_params
+
+```json params
+{
+  "data": "dGhlIGxhc3QgYnl0ZXM=",
+  "name": "sketch.png",
+  "offset": 45000,
+  "project": "prj_01M74XBRM00000000000000001",
+  "size": 48213
+}
+```
+
+```json result
+{
+  "file": {
+    "added_by": "builder",
+    "attached_to": null,
+    "evidence": null,
+    "hash": "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    "id": "fil_01M74XBRM00000000000000003",
+    "media_type": "image/png",
+    "name": "sketch.png",
+    "size": 48213
+  }
+}
+```
+
 ### `files.read`
 
 Reads a file's bytes.
@@ -3927,7 +3960,7 @@ The certificate is self-signed and kept in the data directory. A phone pins its 
 
 A phone pairs on one connection with `pair.redeem` as its first request. It signs in on another with `auth.challenge`, then `auth.prove`, then `hello`, which for a phone checks only the protocol version. The key is the DER `SubjectPublicKeyInfo` of a P-256 key, and the signature is DER ECDSA with SHA-256 over these bytes in order: the ASCII text `x100 gateway sign-in` and a line feed, the 32 bytes of the SHA-256 of the gateway's certificate, and the 32 bytes of the challenge. The certificate in it is the one the phone pinned, so a signature made for one gateway signs in to no other.
 
-A phone reads `not_found` as being unpaired and forgets its key. So the gateway answers `not_found` only when it refuses the phone, and then closes the connection: a method other than `hello`, `pair.redeem`, `auth.challenge` and `auth.prove` before signing in, a bad pairing secret, an unknown or revoked key, or a bad signature. A signed-in request for something that does not exist is answered `wrong_state`. A method that a phone may not call is answered `rejected`. So is a `chat.send` with attachments or with a path after an `@`, an `actions.decide` that approves a request for a path, and a `projects.create` from a folder on the daemon's machine or with settings. A phone's `merges.diff` gives a credential file's body as `credentials`, never its lines.
+A phone reads `not_found` as being unpaired and forgets its key. So the gateway answers `not_found` only when it refuses the phone, and then closes the connection: a method other than `hello`, `pair.redeem`, `auth.challenge` and `auth.prove` before signing in, a bad pairing secret, an unknown or revoked key, or a bad signature. A signed-in request for something that does not exist is answered `wrong_state`. A method that a phone may not call is answered `rejected`. So is a `chat.send` with a path after an `@`, an `actions.decide` that approves a request for a path, and a `projects.create` from a folder on the daemon's machine or with settings. A phone's `merges.diff` gives a credential file's body as `credentials`, never its lines. A phone's `files.read` gives a PNG, JPEG, GIF or WebP image, judged by its bytes, and is `rejected` for any other file.
 
 A phone's `events.subscribe` shows it the projects and nothing else of the daemon. The snapshot's daemon state holds only its `seq` and the project list: machines, harnesses, credentials, settings, jobs and paired devices are empty or default. Of the daemon's log, a phone is sent only `project_added`, `project_archived`, `project_unarchived` and `project_deleted`, so the daemon `seq` a phone sees skips numbers.
 

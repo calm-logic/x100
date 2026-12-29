@@ -30,6 +30,7 @@ fn every_method_is_real_and_listed_here() {
         "chat.send",
         "chat.edit",
         "files.upload",
+        "files.upload_image_part",
         "files.read",
         "files.read_path",
         "files.find",

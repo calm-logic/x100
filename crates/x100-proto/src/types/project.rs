@@ -359,6 +359,20 @@ pub struct FileUploaded {
     pub file: FileRef,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadImagePart {
+    pub project: ProjectId,
+    pub name: String,
+    pub size: u64,
+    pub offset: u64,
+    pub data: Bytes,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImagePartTaken {
+    pub file: Option<FileRef>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadFile {
     pub project: ProjectId,

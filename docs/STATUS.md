@@ -261,6 +261,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
   launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+- **A phone sends photos to the lead (2026-12-28).** The composer takes photos from the library or the camera, up to
+  eight with a message, draws each again as a JPEG of at most 4 megapixels and sends it in parts with the new
+  `files.upload_image_part`. The chat shows them, read back with `files.read`, which gives a phone images only. Checked
+  by `x100d/tests/gateway.rs`, where the fake lead reads a photo that a phone sent in parts and a file that only calls
+  itself an image is refused both ways, by the unit tests of `gateway/image.rs`, by `mobile/tests/unit/photos.test.ts`,
+  by eye in the web preview, and by the app's own code against a real `x100d` with the fake harness, which took a 3 MB
+  image whole and gave it back. Not checked: a phone's own camera and photo library, a real model, and iOS.
 - **The phone app covers a whole project, and creates one (2026-12-28).** It was redrawn in the desktop app's colours
   and type, dark and light. New screens: the project list with search, state and the last message; a new project by
   name or from a repository; the lead's chat by conversation, with its work folded into it, the model and effort

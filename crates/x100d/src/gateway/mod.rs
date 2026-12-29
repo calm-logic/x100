@@ -1,5 +1,6 @@
 pub(crate) mod auth;
 mod identity;
+pub(crate) mod image;
 pub(crate) mod pairing;
 pub(crate) mod scope;
 mod throttle;

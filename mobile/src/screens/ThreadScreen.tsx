@@ -80,7 +80,7 @@ export function ThreadScreen({ route, navigation }: ScreenProps<'Thread'>) {
             blocks={blocks}
             earlier={earlier}
             onEarlier={loadEarlier}
-            render={(block) => <BlockView block={block} opening={opening} />}
+            render={(block) => <BlockView block={block} project={project} opening={opening} />}
             live={
               working ? (
                 <LiveRow

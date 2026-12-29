@@ -1357,6 +1357,9 @@ say whether its teams climb better than a lone agent or a team that never change
   their threads, the commits, the specs and the token usage. It sends messages with a model and effort, stops a turn,
   pauses and resumes the project, comments on a task and changes its status or priority. It follows the phone's light
   or dark setting unless told otherwise.
+- **proposed (2026-12-28)** A phone sends photos to a project's lead, from the camera or the phone's library, up
+  to eight with a message and with or without words. The chat shows them, and a tap opens one whole. Other files are
+  sent from the machine.
 - **proposed (2026-12-28)** Phone notifications are off until the builder turns them on. The phone then asks the
   daemon about every 15 minutes while the app is closed, and tells of what newly waits and of new messages from a lead.
 - **later** The same project, in step, on more than one device. A message typed on a phone appears on the

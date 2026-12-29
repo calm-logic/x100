@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { moment, took } from '../format/clock';
 import type { ThreadKey } from '../gateway/protocol';
 import { Markdown } from '../markdown/Markdown';
+import { Pictures } from '../photos/Pictures';
 import { themed } from '../theme/ThemeProvider';
 import { radius, space, touchTarget } from '../theme/tokens';
 import { useCopy } from '../ui/copy';
@@ -48,9 +49,11 @@ function CopyAndTime({ text, at, mine = false }: { text: string; at: number; min
   const copy = useCopy();
   return (
     <View style={[styles.foot, mine && styles.footMine]}>
-      <Tap label="Copy message" hitSlop={8} onPress={() => copy(text)} style={styles.copy}>
-        <Icon of={Copy} size={14} tone="dim" />
-      </Tap>
+      {text === '' ? null : (
+        <Tap label="Copy message" hitSlop={8} onPress={() => copy(text)} style={styles.copy}>
+          <Icon of={Copy} size={14} tone="dim" />
+        </Tap>
+      )}
       <Text kind="small" tone="dim">
         {moment(at, Date.now())}
       </Text>
@@ -58,15 +61,18 @@ function CopyAndTime({ text, at, mine = false }: { text: string; at: number; min
   );
 }
 
-function Mine({ block }: { block: MessageBlock }) {
+function Mine({ block, project }: { block: MessageBlock; project: string }) {
   const styles = useStyles();
   return (
     <View style={styles.mine}>
-      <View style={styles.bubble}>
-        <Clamped text={block.text}>{(shown) => <Text selectable>{shown}</Text>}</Clamped>
-      </View>
+      {block.pictures.length === 0 ? null : <Pictures project={project} pictures={block.pictures} />}
+      {block.text === '' ? null : (
+        <View style={styles.bubble}>
+          <Clamped text={block.text}>{(shown) => <Text selectable>{shown}</Text>}</Clamped>
+        </View>
+      )}
       {block.running ? (
-        <Text kind="small" tone="dim">
+        <Text kind="small" tone="dim" style={styles.sending}>
           Sending
         </Text>
       ) : (
@@ -203,14 +209,14 @@ function Given({ text }: { text: string }) {
   );
 }
 
-type Props = { block: Block; opening: Opening; named?: boolean; children?: ReactNode };
+type Props = { block: Block; project: string; opening: Opening; named?: boolean; children?: ReactNode };
 
-export const BlockView = memo(function BlockView({ block, opening, named = false, children }: Props) {
+export const BlockView = memo(function BlockView({ block, project, opening, named = false, children }: Props) {
   const styles = useStyles();
   switch (block.kind) {
     case 'message':
       return block.from === 'you' ? (
-        <Mine block={block} />
+        <Mine block={block} project={project} />
       ) : (
         <Said block={block} named={named} opening={opening}>
           {children}
@@ -250,9 +256,10 @@ export const BlockView = memo(function BlockView({ block, opening, named = false
 const useStyles = themed(({ color }) =>
   StyleSheet.create({
     mine: { alignSelf: 'flex-end', maxWidth: '86%', gap: space.xs },
-    bubble: { paddingHorizontal: space.lg, paddingVertical: 10, borderRadius: radius.lg, backgroundColor: color.mine },
+    bubble: { alignSelf: 'flex-end', paddingHorizontal: space.lg, paddingVertical: 10, borderRadius: radius.lg, backgroundColor: color.mine },
     said: { gap: space.sm },
     foot: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+    sending: { alignSelf: 'flex-end' },
     footMine: { justifyContent: 'flex-end' },
     copy: { width: 28, height: 28, marginLeft: -7, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill },
     card: { gap: space.sm, padding: space.lg, borderRadius: radius.lg, backgroundColor: color.raised },

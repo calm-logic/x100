@@ -27,10 +27,11 @@ use serde::Serialize;
 use serde_json::Value;
 use x100_core::id::ProjectId;
 use x100_orch::Refused;
-use x100_proto::{Call, ErrorCode, ReadMergeDiff, RpcError};
+use x100_proto::{Call, ErrorCode, ImagePartTaken, ReadFile, ReadMergeDiff, RpcError};
 use x100_store::ProjectStore;
 use x100_store::git::CredentialFiles;
 
+use crate::gateway::image::Image;
 use crate::hub::Hub;
 
 pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
@@ -66,6 +67,21 @@ fn out<T: Serialize>(result: Result<T, RpcError>) -> Result<Value, RpcError> {
 
 pub(crate) async fn merge_diff_for_a_phone(hub: &Hub, p: ReadMergeDiff) -> Result<Value, RpcError> {
     out(chat::merge_diff(hub, p, CredentialFiles::Withheld).await)
+}
+
+pub(crate) async fn image_for_a_phone(hub: &Hub, p: ReadFile) -> Result<Value, RpcError> {
+    out(files::read_image(hub, p).await)
+}
+
+pub(crate) async fn image_from_a_phone(
+    hub: &Hub,
+    taken: Result<Option<Image>, RpcError>,
+) -> Result<Value, RpcError> {
+    let file = match taken? {
+        Some(image) => Some(files::upload_image(hub, image).await?.file),
+        None => None,
+    };
+    out(Ok(ImagePartTaken { file }))
 }
 
 pub async fn call(hub: &Arc<Hub>, call: Call) -> Result<Value, RpcError> {
@@ -185,6 +201,7 @@ pub async fn call(hub: &Arc<Hub>, call: Call) -> Result<Value, RpcError> {
         Call::ListDevices(p) => out(Ok(gateway::devices(hub, p))),
         Call::RevokeDevice(p) => out(gateway::revoke(hub, p).await),
         Call::Hello(_)
+        | Call::UploadImagePart(_)
         | Call::RedeemPairing(_)
         | Call::ChallengeRequest(_)
         | Call::ProveChallenge(_)
