@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GatewayClient } from '../gateway/client';
 import { toGatewayError } from '../gateway/errors';
 import type { DiffPage } from '../gateway/protocol';
-import { useLink } from '../link/LinkProvider';
+import { useLink } from '../link/context';
 import { drawnFiles, type Drawn } from './rows';
 
 export type Diff<P> = { first: P | null; files: Drawn[]; more: boolean; problem: string | null; loadMore: () => void; reload: () => void };

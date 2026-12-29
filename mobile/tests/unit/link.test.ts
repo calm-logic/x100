@@ -112,7 +112,7 @@ function listing(projects: Project[]): Handler {
   return () => ({ projects });
 }
 
-function harness(attempts: Attempt[], sign: (message: Uint8Array) => Promise<Uint8Array> = async () => new Uint8Array(0)) {
+function harness(attempts: Attempt[], sign: (message: Uint8Array) => Promise<Uint8Array> = async () => new Uint8Array(0), keepsTrying = false) {
   const clock = fakeClock();
   const queue = [...attempts];
   const connects: number[] = [];
@@ -132,6 +132,7 @@ function harness(attempts: Attempt[], sign: (message: Uint8Array) => Promise<Uin
     publicKey: new Uint8Array(3),
     now: clock.now,
     later: clock.later,
+    keepsTrying,
   };
   const session = new LinkSession(ENDPOINT, deps);
   return { session, clock, connects };
@@ -224,6 +225,24 @@ describe('link session: connecting and the list', () => {
     assert.equal(session.state.phase, 'auth_failed');
     assert.equal(session.state.unpaired, 'certificate');
     assert.deepEqual(clock.delays(), []);
+    session.stop();
+  });
+});
+
+describe('link session: a linked computer', () => {
+  it('tries again when it does not know this phone yet or shows another certificate', async () => {
+    const early = connected();
+    early.refuseSignIn = true;
+    const { session, clock } = harness([early, new GatewayError('certificate', 'does not match'), connected()], undefined, true);
+    session.start();
+    await settle();
+    assert.equal(session.state.phase, 'retrying');
+    assert.equal(session.state.unpaired, null);
+    assert.equal(early.closes, 1);
+    await clock.advance(1000);
+    assert.equal(session.state.problem, 'certificate');
+    await clock.advance(2000);
+    assert.equal(session.state.phase, 'connected');
     session.stop();
   });
 });

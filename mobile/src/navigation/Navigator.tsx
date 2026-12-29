@@ -19,6 +19,8 @@ import { UsageScreen } from '../screens/UsageScreen';
 import { WaitingEntryScreen } from '../screens/WaitingEntryScreen';
 import { WaitingScreen } from '../screens/WaitingScreen';
 import { useTheme } from '../theme/ThemeProvider';
+import { InProject } from '../link/context';
+import { projectOf } from './projectOf';
 import type { Routes, TabRoutes } from './routes';
 import { TabBar } from './TabBar';
 
@@ -47,7 +49,12 @@ export function Navigator() {
   return (
     <NavigationContainer theme={theme}>
       <Watched />
-      <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: color.bg } }}>
+      <Stack.Navigator
+        screenLayout={({ route, children }) => {
+          const project = projectOf(route.params);
+          return project === null ? children : <InProject project={project}>{children}</InProject>;
+        }}
+        screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: color.bg } }}>
         <Stack.Screen name="Tabs" component={Tabs} />
         <Stack.Screen name="Chat" component={ChatScreen} getId={({ params }) => params.project} />
         <Stack.Screen name="Tasks" component={TasksScreen} />

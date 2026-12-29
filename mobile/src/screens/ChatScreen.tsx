@@ -8,7 +8,7 @@ import { QuestionCard } from '../chat/QuestionCard';
 import { useAim } from '../chat/useAim';
 import { useLeadChat } from '../chat/useLeadChat';
 import type { ChatPick, ChatTarget, Conversation } from '../gateway/protocol';
-import { useLink, useProject } from '../link/LinkProvider';
+import { useLink, useProject } from '../link/context';
 import { useGo, type ScreenProps } from '../navigation/routes';
 import type { Photo } from '../photos/pick';
 import { usePhotos } from '../photos/usePhotos';

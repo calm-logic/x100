@@ -2,6 +2,8 @@ import * as BackgroundTask from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { AppState } from 'react-native';
+import { computersOf, type Computer } from '../link/computers';
+import { recallLinked } from '../link/lastKnown';
 import { sessionFor } from '../link/useLinkSession';
 import { restorePairing } from '../pairing/restore';
 import { deviceKeys } from '../platform/deviceKeys';
@@ -23,12 +25,16 @@ async function look(): Promise<void> {
   if (record === null || AppState.currentState === 'active') {
     return;
   }
-  const found = await lookOnce(sessionFor(record, null));
+  await Promise.all(computersOf(record, await recallLinked()).map(lookAt));
+}
+
+async function lookAt(computer: Computer): Promise<void> {
+  const found = await lookOnce(sessionFor(computer, null)).catch(() => null);
   if (found === null) {
     return;
   }
-  const seen = await recallSeen();
-  keepSeen(seenNow(found.waiting, found.projects));
+  const seen = await recallSeen(computer.id);
+  keepSeen(computer.id, seenNow(found.waiting, found.projects));
   if (seen !== null) {
     await Promise.all(newsSince(seen, found.waiting, found.projects).map(show));
   }

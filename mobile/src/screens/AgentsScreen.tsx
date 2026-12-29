@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { age } from '../format/clock';
 import { capital, taskLabel } from '../format/values';
 import type { RunRow } from '../gateway/protocol';
-import { useProject } from '../link/LinkProvider';
+import { useProject } from '../link/context';
 import type { ScreenProps } from '../navigation/routes';
 import { LoadedList } from '../project/LoadedList';
 import { useRuns, useTasks } from '../project/reads';

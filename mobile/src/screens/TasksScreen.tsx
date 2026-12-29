@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { age } from '../format/clock';
 import { taskLabel } from '../format/values';
 import type { TaskRow } from '../gateway/protocol';
-import { useProject } from '../link/LinkProvider';
+import { useProject } from '../link/context';
 import type { ScreenProps } from '../navigation/routes';
 import { LoadedList } from '../project/LoadedList';
 import { useTasks } from '../project/reads';

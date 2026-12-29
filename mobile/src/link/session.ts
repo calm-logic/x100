@@ -31,6 +31,7 @@ export type LinkDeps = {
   sign: (message: Uint8Array) => Promise<Uint8Array>;
   publicKey: Uint8Array;
   now: () => number;
+  keepsTrying?: boolean;
   later: (run: () => void, ms: number) => () => void;
 };
 
@@ -121,9 +122,9 @@ export class LinkSession {
     }
   }
 
-  wake(): void {
+  async wake(): Promise<void> {
     this.retryNow();
-    void this.refreshNow();
+    await this.refreshNow();
   }
 
   stop(): void {
@@ -244,7 +245,7 @@ export class LinkSession {
       return;
     }
     if (status.state === 'auth_failed') {
-      this.unpair('refused');
+      this.fail(generation, new GatewayError('rpc', 'refused', REFUSED_CODE));
     } else if (status.state === 'closed') {
       this.fail(generation, new GatewayError('closed', status.reason));
     }
@@ -254,12 +255,13 @@ export class LinkSession {
     if (generation !== this.generation) {
       return;
     }
-    if (isRefusal(error)) {
+    const { keepsTrying = false } = this.deps;
+    if (isRefusal(error) && !keepsTrying) {
       this.unpair('refused');
       return;
     }
     const kind = toGatewayError(error, 'protocol').kind;
-    if (kind === 'certificate') {
+    if (kind === 'certificate' && !keepsTrying) {
       this.unpair('certificate');
       return;
     }

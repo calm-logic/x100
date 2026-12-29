@@ -55,6 +55,9 @@ export type DecideAction = { project: string; action: string; decision: 'approve
 export type OfTask = { project: string; task: string };
 export type OfProject = { project: string };
 
+export type ComputerInfo = { computer: string; name: string; gateway: string; fingerprint: string; reachable: boolean };
+export type ComputerList = { name: string; computers: ComputerInfo[] };
+
 export const LEAD_THREAD = 'lead';
 
 export type ThreadKey = { agent: string; run: string; call?: string };
@@ -185,6 +188,7 @@ export type Methods = {
   'auth.challenge': { params: ChallengeRequest; result: ChallengeIssued };
   'auth.prove': { params: ChallengeProof; result: Empty };
   'projects.list': { params: Empty; result: ProjectList };
+  'computers.list': { params: Empty; result: ComputerList };
   'waiting.list': { params: Empty; result: WaitingList };
   'actions.decide': { params: DecideAction; result: Empty };
   'merges.send_back': { params: OfTask & { note: string }; result: Empty };

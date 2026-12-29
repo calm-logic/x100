@@ -4,7 +4,7 @@ import { age } from '../format/clock';
 import { toGatewayError } from '../gateway/errors';
 import { callMethod } from '../gateway/methods';
 import type { Commit } from '../gateway/protocol';
-import { useLink, useProject } from '../link/LinkProvider';
+import { useLink, useProject } from '../link/context';
 import type { ScreenProps } from '../navigation/routes';
 import { LoadedList } from '../project/LoadedList';
 import { useLoaded } from '../project/useLoaded';

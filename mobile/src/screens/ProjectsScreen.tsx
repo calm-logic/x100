@@ -3,7 +3,8 @@ import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { age } from '../format/clock';
 import type { Project } from '../gateway/protocol';
-import { useLink } from '../link/LinkProvider';
+import { InProject, useLinks } from '../link/context';
+import { everyProject, type PlacedProject } from '../link/merged';
 import { plain } from '../markdown/plain';
 import { useGo } from '../navigation/routes';
 import { sortedProjects } from '../project/list';
@@ -24,7 +25,7 @@ import { Spinner } from '../ui/Spinner';
 import { Tap } from '../ui/Tap';
 import { Text } from '../ui/Text';
 import { useNow } from '../ui/useNow';
-import { ConnectionLine } from './ConnectionLine';
+import { AnyConnectionLine } from './ConnectionLine';
 
 function preview({ last }: Project): string {
   if (last === undefined) {
@@ -34,16 +35,29 @@ function preview({ last }: Project): string {
   return last.by_builder ? `You: ${text}` : text;
 }
 
-function ProjectRow({ project, now, onOpen, onHold }: { project: Project; now: number; onOpen: () => void; onHold: () => void }) {
+function ProjectRow({ project, now, onOpen, onHold }: { project: PlacedProject; now: number; onOpen: () => void; onHold: () => void }) {
   const styles = useStyles();
   const waiting = project.waiting ?? 0;
-  const state = project.paused === true ? 'Paused' : project.live ? 'Working' : null;
+  const state = project.away ? 'Offline' : project.paused === true ? 'Paused' : project.live ? 'Working' : null;
   return (
     <Row
       title={project.name}
-      label={[project.name, state, waiting > 0 ? `${waiting} waiting on you` : null].filter(Boolean).join(', ')}
+      label={[project.name, project.computer, state, waiting > 0 ? `${waiting} waiting on you` : null].filter(Boolean).join(', ')}
       time={project.last === undefined ? null : age(project.last.at, now)}
-      line={preview(project)}
+      line={
+        project.computer === null ? (
+          preview(project)
+        ) : (
+          <View>
+            <Text kind="small" tone="muted" numberOfLines={1}>
+              {preview(project)}
+            </Text>
+            <Text kind="small" tone="dim" numberOfLines={1}>
+              {project.computer}
+            </Text>
+          </View>
+        )
+      }
       end={
         <View style={styles.state}>
           {state === null ? null : (
@@ -63,25 +77,34 @@ function ProjectRow({ project, now, onOpen, onHold }: { project: Project; now: n
   );
 }
 
+function PauseChoice({ project: { project, paused }, pick }: { project: Project; pick: (act: () => void) => void }) {
+  const { run } = useDo();
+  return paused === true ? (
+    <Choice title="Resume" onPress={() => pick(() => void run('projects.resume', { project }, 'Resumed'))} />
+  ) : (
+    <Choice title="Pause" onPress={() => pick(() => void run('projects.pause', { project }, 'Paused'))} />
+  );
+}
+
 export function ProjectsScreen() {
   const styles = useStyles();
   const go = useGo();
   const now = useNow(30_000);
-  const { snapshot, record, refresh } = useLink();
-  const { run } = useDo();
+  const { all, several } = useLinks();
   const [query, setQuery] = useState('');
   const [archived, setArchived] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [held, setHeld] = useState<Project | null>(null);
+  const [held, setHeld] = useState<PlacedProject | null>(null);
   const [holding, setHolding] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const { projects } = snapshot;
+  const projects = useMemo(() => everyProject(all), [all]);
+  const fixture = all.some(({ snapshot }) => snapshot.fixture);
   const rows = useMemo(() => (projects === null ? null : sortedProjects(projects, query, archived)), [projects, query, archived]);
   const stored = (projects ?? []).filter((project) => project.archived).length;
 
   function pull() {
     setRefreshing(true);
-    void refresh().finally(() => setRefreshing(false));
+    void Promise.all(all.map((link) => link.wake())).finally(() => setRefreshing(false));
   }
 
   function pick(open: () => void) {
@@ -92,10 +115,10 @@ export function ProjectsScreen() {
 
   return (
     <Screen>
-      <Header title={archived ? 'Archived' : 'Projects'} line={snapshot.fixture ? 'Fixture: stand-in gateway' : record.daemonName} onBack={archived ? () => setArchived(false) : undefined}>
+      <Header title={archived ? 'Archived' : 'Projects'} line={fixture ? 'Fixture: stand-in gateway' : several ? undefined : all[0].computer.name} onBack={archived ? () => setArchived(false) : undefined}>
         <RoundButton label="New project" icon={Plus} onPress={() => go.navigate('NewProject')} />
       </Header>
-      <ConnectionLine />
+      <AnyConnectionLine />
       <View style={styles.search}>
         <SearchField value={query} placeholder="Search projects" onChange={setQuery} />
       </View>
@@ -135,7 +158,7 @@ export function ProjectsScreen() {
       )}
       <Sheet open={starting} title="New message" onClose={() => setStarting(false)}>
         {sortedProjects(projects ?? [], '', false).map((project) => (
-          <Choice key={project.project} title={project.name} onPress={() => pick(() => go.navigate('Chat', { project: project.project, target: project.last === undefined ? 'primary' : 'new' }))} />
+          <Choice key={project.project} title={project.name} line={project.computer ?? undefined} onPress={() => pick(() => go.navigate('Chat', { project: project.project, target: project.last === undefined ? 'primary' : 'new' }))} />
         ))}
         <Choice title="New project" icon={Plus} onPress={() => pick(() => go.navigate('NewProject'))} />
       </Sheet>
@@ -145,11 +168,9 @@ export function ProjectsScreen() {
             <Choice title="New conversation" onPress={() => pick(() => go.navigate('Chat', { project: held.project, target: 'new' }))} />
             <Choice title="Tasks" onPress={() => pick(() => go.navigate('Tasks', { project: held.project }))} />
             <Choice title="Agents" onPress={() => pick(() => go.navigate('Agents', { project: held.project }))} />
-            {held.paused === true ? (
-              <Choice title="Resume" onPress={() => pick(() => void run('projects.resume', { project: held.project }, 'Resumed'))} />
-            ) : (
-              <Choice title="Pause" onPress={() => pick(() => void run('projects.pause', { project: held.project }, 'Paused'))} />
-            )}
+            <InProject project={held.project}>
+              <PauseChoice project={held} pick={pick} />
+            </InProject>
           </>
         )}
       </Sheet>

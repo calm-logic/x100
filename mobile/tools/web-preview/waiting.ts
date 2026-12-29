@@ -1,6 +1,6 @@
 import { GatewayError } from '../../src/gateway/errors';
 import { WRONG_STATE_CODE, type DecideAction, type OfProject, type OfTask, type Project, type WaitingItem } from '../../src/gateway/protocol';
-import { PROJECTS } from './world';
+import { MAC_PROJECTS, PROJECTS } from './world';
 
 const [FERNLEAF, HARBOUR] = PROJECTS;
 const SINCE = Date.now() - 30 * 60_000;
@@ -45,11 +45,18 @@ const FIXTURE: WaitingItem[] = [
   }),
 ];
 
+const ON_MAC: WaitingItem[] = [
+  item(MAC_PROJECTS[0], 2.5, { question: { message: 'msg_5' } }, {
+    label: 'Question',
+    title: 'The project lead asks: Which signing certificate should the build use?',
+  }),
+];
+
 export class PreviewWaiting {
   private items: WaitingItem[];
 
   constructor(private readonly variant: string) {
-    this.items = variant === 'empty' ? [] : [...FIXTURE];
+    this.items = variant === 'empty' ? [] : variant === 'mac' ? [...ON_MAC] : [...FIXTURE];
   }
 
   counted(projects: Project[]): Project[] {

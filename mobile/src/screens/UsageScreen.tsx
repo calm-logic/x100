@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { compact, counted } from '../format/values';
 import { callMethod } from '../gateway/methods';
 import type { ToolRow } from '../gateway/protocol';
-import { useProject } from '../link/LinkProvider';
+import { useProject } from '../link/context';
 import type { ScreenProps } from '../navigation/routes';
 import { useLoaded } from '../project/useLoaded';
 import { space } from '../theme/tokens';

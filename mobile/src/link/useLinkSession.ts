@@ -2,11 +2,11 @@ import { base64 } from '@scure/base';
 import { useEffect, useRef, useState } from 'react';
 import { connectGateway } from '../gateway';
 import { parseGateway } from '../pairing/offer';
-import type { DeviceRecord } from '../pairing/store';
 import { deviceKeys } from '../platform/deviceKeys';
+import type { Computer } from './computers';
 import { LinkSession, type KnownProjects, type LinkSnapshot, type UnpairReason } from './session';
 
-export function sessionFor(record: DeviceRecord, lastKnown: KnownProjects | null): LinkSession {
+export function sessionFor({ record, paired }: Computer, lastKnown: KnownProjects | null): LinkSession {
   const { host, port } = parseGateway(record.gateway);
   return new LinkSession(
     { host, port, fingerprint256: record.fingerprint256 },
@@ -15,6 +15,7 @@ export function sessionFor(record: DeviceRecord, lastKnown: KnownProjects | null
       sign: (message) => deviceKeys.sign(record.keyAlias, message),
       publicKey: base64.decode(record.publicKey),
       now: Date.now,
+      keepsTrying: !paired,
       later: (run, ms) => {
         const timer = setTimeout(run, ms);
         return () => clearTimeout(timer);
@@ -24,7 +25,7 @@ export function sessionFor(record: DeviceRecord, lastKnown: KnownProjects | null
   );
 }
 
-function useClock(active: boolean): number {
+export function useClock(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) {
@@ -37,8 +38,8 @@ function useClock(active: boolean): number {
   return now;
 }
 
-export function useLinkSession(record: DeviceRecord, lastKnown: KnownProjects | null, onUnpaired: (reason: UnpairReason) => void) {
-  const [session] = useState(() => sessionFor(record, lastKnown));
+export function useLinkSession(computer: Computer, lastKnown: KnownProjects | null, onUnpaired: (reason: UnpairReason) => void) {
+  const [session] = useState(() => sessionFor(computer, lastKnown));
   const [snapshot, setSnapshot] = useState<LinkSnapshot>(session.state);
   const unpairedRef = useRef(onUnpaired);
   useEffect(() => {
@@ -57,6 +58,5 @@ export function useLinkSession(record: DeviceRecord, lastKnown: KnownProjects | 
       session.stop();
     };
   }, [session]);
-  const now = useClock(snapshot.phase === 'retrying');
-  return { snapshot, now, session };
+  return { snapshot, session };
 }

@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLink } from '../link/LinkProvider';
-import { heldValue, Loader, type LoadState, type Read } from './loader';
+import { useLink } from '../link/context';
+import type { GatewayClient } from '../gateway/client';
+import type { LinkSnapshot } from '../link/session';
+import { heldValue, Loader, type Loaded, type LoadState, type Read } from './loader';
 
-export type Loaded<T> = LoadState<T> & { refreshing: boolean; reload: () => void; refresh: () => Promise<void> };
+type From = { client: GatewayClient | null; snapshot: LinkSnapshot };
 
-export function useLoaded<T>(key: string, read: Read<T>, { live = false }: { live?: boolean } = {}): Loaded<T> {
-  const { client, snapshot } = useLink();
+export function useLoaded<T>(key: string, read: Read<T>, options: { live?: boolean } = {}): Loaded<T> {
+  return useLoadedFrom(useLink(), key, read, options);
+}
+
+export function useLoadedFrom<T>({ client, snapshot }: From, key: string, read: Read<T>, { live = false }: { live?: boolean } = {}): Loaded<T> {
   const [shown, setShown] = useState<LoadState<T> & { key: string }>({ key, value: null, problem: null });
   const [refreshing, setRefreshing] = useState(false);
   const latest = useRef(read);

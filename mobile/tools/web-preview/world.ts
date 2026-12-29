@@ -1,4 +1,4 @@
-import type { ChatOverview, CommitDiff, DiffLine, FileDiff, History, MergeDiff, Project, RunRow, SpecList, TaskRow, ThreadItem, ToolRow, ToolUsage } from '../../src/gateway/protocol';
+import type { ChatOverview, CommitDiff, ComputerInfo, DiffLine, FileDiff, History, MergeDiff, Project, RunRow, SpecList, TaskRow, ThreadItem, ToolRow, ToolUsage } from '../../src/gateway/protocol';
 import { FIXTURE_PROJECTS } from '../standin-gateway/fixtures';
 
 const NOW = Date.now();
@@ -28,6 +28,19 @@ export const PROJECTS: Project[] = [
   named(6, 'New idea', {}),
   named(7, 'Old site', { archived: true, last: { at: ago(60 * 24 * 90), by_builder: false, text: 'Archived.' } }),
 ];
+
+export const MAC_PROJECTS: Project[] = [
+  named(11, 'Mac build', { live: true, last: { at: ago(5), by_builder: false, text: 'The app is signed. Which certificate should the store build use?' } }),
+  named(12, 'Icon set', { last: { at: ago(60 * 5), by_builder: true, text: 'Try the darker blue' } }),
+];
+
+export const MAC: ComputerInfo = {
+  computer: 'cmp_1',
+  name: 'Studio Mac',
+  gateway: 'wss://mac.example:8443',
+  fingerprint: Array.from({ length: 32 }, () => 'AB').join(':'),
+  reachable: true,
+};
 
 const item = (position: number, minutes: number, body: ThreadItem['body'], more: Partial<ThreadItem> = {}): ThreadItem => ({
   item_id: `row:${position}`,

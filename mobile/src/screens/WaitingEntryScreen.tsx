@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { GatewayClient } from '../gateway/client';
 import type { GatewayError } from '../gateway/errors';
 import type { OfTask } from '../gateway/protocol';
-import { useLink } from '../link/LinkProvider';
+import { useLink } from '../link/context';
 import { Markdown } from '../markdown/Markdown';
 import { useGo, type ScreenProps } from '../navigation/routes';
 import { useWaiting } from '../project/reads';
