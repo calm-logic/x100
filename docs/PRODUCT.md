@@ -650,8 +650,8 @@ This is in the desktop app. Nothing here changes the repository.
   x100 sends direct builder messages and comments from the builder or supervisor on the running task
   straight into the turn, even during a shell command. A message to the lead in a different conversation
   waits for its own turn. A private reflection stays separate. Both Codex logins and API keys support this.
-  Claude Code gets the steer on its next x100 tool
-  result. If Codex refuses a steer, x100 can give it on the next x100 tool result, including a held wait. Steering
+  Claude Code in a terminal gets the steer with the result of its next tool call, and elsewhere with its next x100
+  tool result. A wait that begins with a steer still unread returns for it. If Codex refuses a steer, x100 can give it on the next x100 tool result, including a held wait. Steering
   leaves the command, its worktree and any permission request alone. A stop ends the running turn.
   **proposed** A wait that has heard nothing for four minutes says so and is called again.
   After half an hour of nothing the turn ends and the next item starts a new one as before. Stopping a running

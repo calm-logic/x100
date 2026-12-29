@@ -1965,6 +1965,9 @@ does not answer a permission request or interrupt a turn.
 follows every tool call, so the model reads it with that call's result. It confirms the steer when the hook has taken
 the answer. A text over 9,000 characters is refused, as Claude Code moves a longer hook answer to a file, and goes
 with the next x100 tool result. Until then a message to a busy lead waited for its next x100 tool call.
+A steer a harness has taken can still be unread when the agent calls `wait`, and both Claude Code and Codex pass it
+on only once that call returns. So a wait that finds an unread steer after a second returns and says that a message
+comes with the result. The same steer ends one wait only.
 
 The native path and the next x100 tool result compete for the same waiting items in `desk::hold`. Under the
 writer the desk checks the acting lease, open run, turn, assignment, sender and public or private turn again.
