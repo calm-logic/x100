@@ -776,6 +776,154 @@ Errors: not_found
 }
 ```
 
+### `waiting.list`
+
+Lists everything that waits for the builder in every project that is not archived, oldest first, in the words the clients show: held actions, merges to review, checks that could not run, questions and the cards of `needs.open`. `detail` is what a held action would do, how much a merge changes and what the agent reported of it, or the end of a check's output. `why` is why an action is held. `cut` says that a text was over 4,000 characters and ends early. `asks_for_a_path` marks a request that a paired phone may deny and not approve.
+
+Params type `ListWaiting`, result type `WaitingList`.
+
+Errors: none
+
+```json params
+{}
+```
+
+```json result
+{
+  "waiting": [
+    {
+      "asks_for_a_path": false,
+      "cut": false,
+      "detail": null,
+      "label": "Held action",
+      "name": "Fernleaf",
+      "project": "prj_01M74XBRM00000000000000001",
+      "title": "Tech wants to run git push origin main",
+      "waiting": {
+        "kind": {
+          "held": {
+            "action": "act_01M74XBRM0000000000000000A",
+            "agent": "agt_01M74XBRM00000000000000002"
+          }
+        },
+        "since": 1794387630000
+      },
+      "why": "A push leaves this machine."
+    }
+  ]
+}
+```
+
+### `tasks.list`
+
+Lists a project's tasks without the rest of the project, in the order of the task tree: each task after the task it is part of. `state` is its status in the words the clients show, such as `Check failed` for one in review. `live` says that its agent is at work on it now. `note` is the last progress its agent told. `needs_you` counts what waits for the builder on it. A title or a note over 300 characters is cut. What was said on a task is its own thread, read with `threads.read`.
+
+Params type `ListTasks`, result type `TaskList`.
+
+Errors: not_found
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "tasks": [
+    {
+      "assignee": "agt_01M74XBRM00000000000000002",
+      "assignee_name": "Tech",
+      "comments": 2,
+      "conversation": null,
+      "done": null,
+      "level": "epic",
+      "live": true,
+      "needs_you": 1,
+      "note": "The footer is laid out.",
+      "number": 4,
+      "opened": 1794387620000,
+      "parent": null,
+      "priority": "normal",
+      "state": "In progress",
+      "status": "in_progress",
+      "task": "tsk_01M74XBRM00000000000000005",
+      "title": "Build the site"
+    }
+  ]
+}
+```
+
+### `chat.overview`
+
+What a client needs to show and write the project lead's chat without the rest of the project. `run` is the lead's latest run, whose thread holds its work, and `phase` what it is doing. `pick` is the model and effort picked for the lead, and `models` those that the project's harnesses offer. `conversations` are the chat's, and `messages` pairs each message outside the first conversation with the conversation it is in. From each position in `turns` on, the lead's work belongs to the conversation named there, or to the first one if none is. From each position in `narration` on, the lead's own text is shown or hidden. `held_back` are the reports that are not shown before their review ends.
+
+Params type `ReadChatOverview`, result type `ChatOverview`.
+
+Errors: not_found
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "conversations": [
+    {
+      "target": "primary",
+      "title": "Build me a site"
+    }
+  ],
+  "efforts": [
+    "medium",
+    "high"
+  ],
+  "held_back": [
+    910
+  ],
+  "lead": "agt_01M74XBRM00000000000000002",
+  "messages": [
+    [
+      "msg_01M74XBRM00000000000000007",
+      "msg_01M74XBRM00000000000000006"
+    ]
+  ],
+  "models": [
+    {
+      "efforts": [
+        "medium",
+        "high"
+      ],
+      "label": "Claude Sonnet 5.5",
+      "model": "claude-sonnet-5-5",
+      "provider": "claude_code",
+      "provider_label": "Claude Code",
+      "short_label": "Sonnet 5.5"
+    }
+  ],
+  "narration": [
+    [
+      905,
+      false
+    ]
+  ],
+  "phase": "working",
+  "pick": {
+    "effort": "high",
+    "model": "claude-sonnet-5-5"
+  },
+  "run": "run_01M74XBRM00000000000000004",
+  "turns": [
+    [
+      900,
+      "msg_01M74XBRM00000000000000006"
+    ]
+  ]
+}
+```
+
 ### `threads.subscribe`
 
 Follows a thread: the rows after `after` are notified first, then new or updated rows as `thread_items` gains them. The result returns current rows at the requested `refresh` positions at or before `after`, from the same snapshot as the backlog.
@@ -1701,7 +1849,7 @@ Errors: wrong_state, unavailable
 
 ### `projects.list`
 
-Lists projects with the sidebar's line for each, and how many things wait for the builder.
+Lists projects with the sidebar's line for each, and how many things wait for the builder. `last` is the latest message or report in the project's chat, cut at 300 characters.
 
 Params type `ListProjects`, result type `ProjectList`.
 
@@ -1718,6 +1866,11 @@ Errors: none
       "agents": 4,
       "archived": false,
       "dir": "/home/ada/x100/fernleaf",
+      "last": {
+        "at": 1794387630000,
+        "by_builder": false,
+        "text": "The site is up."
+      },
       "live": true,
       "name": "Fernleaf",
       "paused": false,
@@ -3774,7 +3927,7 @@ The certificate is self-signed and kept in the data directory. A phone pins its 
 
 A phone pairs on one connection with `pair.redeem` as its first request. It signs in on another with `auth.challenge`, then `auth.prove`, then `hello`, which for a phone checks only the protocol version. The key is the DER `SubjectPublicKeyInfo` of a P-256 key, and the signature is DER ECDSA with SHA-256 over these bytes in order: the ASCII text `x100 gateway sign-in` and a line feed, the 32 bytes of the SHA-256 of the gateway's certificate, and the 32 bytes of the challenge. The certificate in it is the one the phone pinned, so a signature made for one gateway signs in to no other.
 
-A phone reads `not_found` as being unpaired and forgets its key. So the gateway answers `not_found` only when it refuses the phone, and then closes the connection: a method other than `hello`, `pair.redeem`, `auth.challenge` and `auth.prove` before signing in, a bad pairing secret, an unknown or revoked key, or a bad signature. A signed-in request for something that does not exist is answered `wrong_state`. A method that a phone may not call is answered `rejected`. So is a `chat.send` with attachments or with a path after an `@`, and an `actions.decide` that approves a request for a path.
+A phone reads `not_found` as being unpaired and forgets its key. So the gateway answers `not_found` only when it refuses the phone, and then closes the connection: a method other than `hello`, `pair.redeem`, `auth.challenge` and `auth.prove` before signing in, a bad pairing secret, an unknown or revoked key, or a bad signature. A signed-in request for something that does not exist is answered `wrong_state`. A method that a phone may not call is answered `rejected`. So is a `chat.send` with attachments or with a path after an `@`, an `actions.decide` that approves a request for a path, and a `projects.create` from a folder on the daemon's machine or with settings. A phone's `merges.diff` gives a credential file's body as `credentials`, never its lines.
 
 A phone's `events.subscribe` shows it the projects and nothing else of the daemon. The snapshot's daemon state holds only its `seq` and the project list: machines, harnesses, credentials, settings, jobs and paired devices are empty or default. Of the daemon's log, a phone is sent only `project_added`, `project_archived`, `project_unarchived` and `project_deleted`, so the daemon `seq` a phone sees skips numbers.
 

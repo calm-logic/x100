@@ -17,10 +17,11 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use x100_client::{Client, ClientError, Options};
-use x100_core::action::{ActionState, Decision};
+use x100_core::action::{ActionState, Decision, Request};
 use x100_core::credential::{CredentialScope, Projects};
 use x100_core::fold::requested;
 use x100_core::id::ProjectId;
+use x100_core::project::SettingChange;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_proto::*;
 
@@ -190,6 +191,22 @@ async fn a_phone_pairs_signs_in_and_reads_the_projects() {
     assert_eq!(listed["projects"][0]["project"], json!(project));
     assert!(d.devices().await[0].connected);
     assert_eq!(d.status().await.connected, 1);
+    let created = link
+        .call(
+            "projects.create",
+            json!({"source": {"kind": "new", "name": "From the phone"}, "settings": null}),
+        )
+        .await
+        .unwrap();
+    let listed = link.call("projects.list", json!({})).await.unwrap();
+    let made = listed["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["project"] == created["project"])
+        .unwrap();
+    assert_eq!(made["name"], "From the phone");
+
     let followed = link
         .call("events.subscribe", json!({"resume": null}))
         .await
@@ -783,6 +800,30 @@ async fn a_phone_can_give_the_agents_no_path() {
         })
         .await
         .expect("the request is held");
+    let of = json!({"project": project});
+    assert!(link.call("tasks.list", of.clone()).await.unwrap()["tasks"].is_array());
+    let chat = link.call("chat.overview", of).await.unwrap();
+    let lead = d.client.project(project).unwrap().project().unwrap().lead;
+    assert_eq!(chat["lead"], json!(lead));
+    assert!(chat["run"].is_string(), "{chat}");
+    let nowhere = json!({"project": ProjectId::from_u128(9)});
+    for method in ["tasks.list", "chat.overview"] {
+        assert_eq!(
+            link.call(method, nowhere.clone()).await,
+            code(ErrorCode::WrongState)
+        );
+    }
+    let waits = link.call("waiting.list", json!({})).await.unwrap();
+    let [item] = &waits["waiting"].as_array().unwrap()[..] else {
+        panic!("one thing waits: {waits}");
+    };
+    assert_eq!(item["name"], "paths");
+    assert_eq!(item["label"], "Held action");
+    assert_eq!(item["waiting"]["kind"]["held"]["action"], json!(action));
+    assert_eq!(item["asks_for_a_path"], true);
+    let title = item["title"].as_str().unwrap();
+    assert!(title.contains(&folder.display().to_string()), "{title}");
+
     let decide =
         |decision: Decision| json!({"project": project, "action": action, "decision": decision});
     assert_eq!(
@@ -807,4 +848,86 @@ async fn a_phone_can_give_the_agents_no_path() {
         .await
         .expect("a phone may deny it");
     assert_eq!(grants(), 0);
+    let waits = link.call("waiting.list", json!({})).await.unwrap();
+    assert_eq!(waits, json!({"waiting": []}));
+}
+
+const WRITES_A_CREDENTIAL_FILE: &str = r#"
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "A task for you: Write the site" }
+repeat = true
+steps = [
+  { write = ".env", content = "SITE_NAME=fernleaf\n" },
+  { write = "site.html", content = "<h1>Fernleaf</h1>\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Site written.", no_evidence = "This test has no browser." } } },
+]
+
+[[turn]]
+when = { input_contains = "A message from the builder." }
+steps = [
+  { call = { task = { raise = { title = "One page", ask = "One page.", attachments = [], specs = ["specs/request.md#request"] } } } },
+  { call = { delegate = { name = "Site", task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phone_reads_a_merge_without_the_lines_of_a_credential_file() {
+    let d = Daemon::start_with(|config| {
+        let scripts = config.scripts_dir.as_ref().unwrap();
+        std::fs::write(scripts.join("fake.toml"), WRITES_A_CREDENTIAL_FILE).unwrap();
+    })
+    .await;
+    any_host::on_any_host(&d.client).await;
+    let project = create_project(&d.client, &d.env, "fernleaf").await;
+    d.client
+        .change_setting(project, SettingChange::MergeReview(Some(true)))
+        .await
+        .unwrap();
+    d.enable().await;
+    let offer = d.offer().await;
+    let phone = Phone::new();
+    d.pair(&phone).await;
+    let mut link = Link::signed_in(&offer, &phone).await;
+    d.client
+        .send_chat(project, "Ship it", vec![], None)
+        .await
+        .unwrap();
+    let task = d
+        .client
+        .wait_for(STARTUP, |s| {
+            let p = s.projects.get(&project)?;
+            p.held_actions().find_map(|a| match a.action.request {
+                Request::Merge { task, .. } => task,
+                _ => None,
+            })
+        })
+        .await
+        .expect("the merge is held");
+
+    let of = json!({"project": project, "task": task, "page": 0});
+    let diff = link.call("merges.diff", of).await.unwrap();
+    let body = |path: &str| {
+        let files = diff["files"].as_array().unwrap();
+        files.iter().find(|f| f["path"] == path).unwrap()["body"].clone()
+    };
+    assert_eq!(body(".env"), "credentials");
+    assert!(body("site.html")["hunks"].is_array(), "{diff}");
+    assert!(!diff.to_string().contains("SITE_NAME"), "{diff}");
+
+    let whole = d.client.merge_diff(project, task, 0).await.unwrap();
+    let whole = serde_json::to_string(&whole).unwrap();
+    assert!(whole.contains("SITE_NAME"), "the desktop shows it: {whole}");
 }

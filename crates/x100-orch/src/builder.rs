@@ -533,6 +533,7 @@ pub(crate) fn merge_diff(
     ctx: &ProjectCtx,
     task: TaskId,
     page: usize,
+    credentials: x100_store::git::CredentialFiles,
 ) -> Result<x100_core::review::MergeDiff, Refused> {
     let (commit, git) = ctx.store.log.with_state(|s| {
         let view = s
@@ -556,7 +557,7 @@ pub(crate) fn merge_diff(
             &commit,
             page,
             x100_core::review::PAGE_LINES,
-            x100_store::git::CredentialFiles::Shown,
+            credentials,
         )
         .map_err(|e| Refused::Rejected(format!("the diff could not be read: {e}")))?;
     if page > 0 && page >= found.pages {

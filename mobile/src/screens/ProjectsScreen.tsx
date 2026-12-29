@@ -1,106 +1,176 @@
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { clock } from '../format/clock';
+import { SquarePen, Plus } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { age } from '../format/clock';
 import type { Project } from '../gateway/protocol';
-import { problemText } from '../link/messages';
-import type { LinkSnapshot, UnpairReason } from '../link/session';
-import { useLinkSession } from '../link/useLinkSession';
-import type { DeviceRecord } from '../pairing/store';
-import { color, radius, space, touchTarget, type } from '../theme/tokens';
+import { useLink } from '../link/LinkProvider';
+import { plain } from '../markdown/plain';
+import { useGo } from '../navigation/routes';
+import { sortedProjects } from '../project/list';
+import { LoadedList } from '../project/LoadedList';
+import { useDo } from '../project/useDo';
+import { themed } from '../theme/ThemeProvider';
+import { radius, space } from '../theme/tokens';
+import { Choice } from '../ui/Choice';
+import { Count } from '../ui/Count';
+import { Header, RoundButton } from '../ui/Header';
+import { Icon } from '../ui/Icon';
+import { Row } from '../ui/Row';
+import { Screen } from '../ui/Screen';
+import { SearchField } from '../ui/SearchField';
+import { Sheet } from '../ui/Sheet';
+import { Spinner } from '../ui/Spinner';
+import { Tap } from '../ui/Tap';
+import { Text } from '../ui/Text';
+import { useNow } from '../ui/useNow';
+import { ConnectionLine } from './ConnectionLine';
 
-function connectionLine(snapshot: LinkSnapshot, now: number): string {
-  if (snapshot.phase === 'connected') {
-    return 'Connected';
+function preview({ last }: Project): string {
+  if (last === undefined) {
+    return 'No messages yet';
   }
-  if (snapshot.phase === 'failed') {
-    return 'Stopped';
-  }
-  if (snapshot.phase === 'retrying' && snapshot.retryAt !== null) {
-    const seconds = Math.max(0, Math.ceil((snapshot.retryAt - now) / 1000));
-    return `Attempt ${snapshot.attempt} in ${seconds} s`;
-  }
-  return snapshot.attempt > 1 ? `Connecting, attempt ${snapshot.attempt}` : 'Connecting';
+  return last.by_builder ? `You: ${plain(last.text)}` : plain(last.text);
 }
 
-function ProjectRow({ project }: { project: Project }) {
+function ProjectRow({ project, now, onOpen, onHold }: { project: Project; now: number; onOpen: () => void; onHold: () => void }) {
+  const styles = useStyles();
+  const waiting = project.waiting ?? 0;
+  const state = project.paused === true ? 'Paused' : project.live ? 'Working' : null;
   return (
-    <View style={styles.row} accessibilityLabel={`${project.name}, ${project.live ? 'live' : 'idle'}`}>
-      <View style={[styles.marker, project.live ? styles.live : styles.idle]} />
-      <View style={styles.rowText}>
-        <Text style={[type.strong, styles.ink]} numberOfLines={2}>
-          {project.name}
-        </Text>
-        <Text style={styles.muted}>{project.live ? 'Live' : 'Idle'}</Text>
+    <Row
+      title={project.name}
+      label={[project.name, state, waiting > 0 ? `${waiting} waiting on you` : null].filter(Boolean).join(', ')}
+      time={project.last === undefined ? null : age(project.last.at, now)}
+      line={preview(project)}
+      end={
+        <View style={styles.state}>
+          {state === null ? null : (
+            <>
+              {state === 'Working' ? <Spinner size={11} tone="muted" /> : null}
+              <Text kind="small" tone="muted">
+                {state}
+              </Text>
+            </>
+          )}
+          {waiting === 0 ? null : <Count count={waiting} label={`${waiting} waiting on you`} />}
+        </View>
+      }
+      onPress={onOpen}
+      onLongPress={onHold}
+    />
+  );
+}
+
+export function ProjectsScreen() {
+  const styles = useStyles();
+  const go = useGo();
+  const now = useNow(30_000);
+  const { snapshot, record, refresh } = useLink();
+  const { run } = useDo();
+  const [query, setQuery] = useState('');
+  const [archived, setArchived] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [held, setHeld] = useState<Project | null>(null);
+  const [holding, setHolding] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const { projects } = snapshot;
+  const rows = useMemo(() => (projects === null ? null : sortedProjects(projects, query, archived)), [projects, query, archived]);
+  const stored = (projects ?? []).filter((project) => project.archived).length;
+
+  function pull() {
+    setRefreshing(true);
+    void refresh().finally(() => setRefreshing(false));
+  }
+
+  function pick(open: () => void) {
+    setStarting(false);
+    setHolding(false);
+    open();
+  }
+
+  return (
+    <Screen>
+      <Header title={archived ? 'Archived' : 'Projects'} line={snapshot.fixture ? 'Fixture: stand-in gateway' : record.daemonName} onBack={archived ? () => setArchived(false) : undefined}>
+        <RoundButton label="New project" icon={Plus} onPress={() => go.navigate('NewProject')} />
+      </Header>
+      <ConnectionLine />
+      <View style={styles.search}>
+        <SearchField value={query} placeholder="Search projects" onChange={setQuery} />
       </View>
-    </View>
+      <LoadedList
+        rows={rows}
+        problem={null}
+        refreshing={refreshing}
+        onRefresh={pull}
+        keyOf={(project) => project.project}
+        render={(project) => (
+          <ProjectRow
+            project={project}
+            now={now}
+            onOpen={() => go.navigate('Chat', { project: project.project })}
+            onHold={() => {
+              setHeld(project);
+              setHolding(true);
+            }}
+          />
+        )}
+        empty={query === '' ? 'No projects yet.' : 'No project matches.'}
+        room={72}
+        foot={
+          archived || stored === 0 || query !== '' ? undefined : (
+            <Tap label={`Archived, ${stored}`} onPress={() => setArchived(true)} style={styles.archived}>
+              <Text kind="small" tone="dim">
+                {`${stored} archived`}
+              </Text>
+            </Tap>
+          )
+        }
+      />
+      {projects === null || archived ? null : (
+        <Tap label="New message" onPress={() => setStarting(true)} style={styles.compose}>
+          <Icon of={SquarePen} size={22} tone="onPrimary" />
+        </Tap>
+      )}
+      <Sheet open={starting} title="New message" onClose={() => setStarting(false)}>
+        {sortedProjects(projects ?? [], '', false).map((project) => (
+          <Choice key={project.project} title={project.name} onPress={() => pick(() => go.navigate('Chat', { project: project.project, target: project.last === undefined ? 'primary' : 'new' }))} />
+        ))}
+        <Choice title="New project" icon={Plus} onPress={() => pick(() => go.navigate('NewProject'))} />
+      </Sheet>
+      <Sheet open={holding} title={held?.name ?? ''} onClose={() => setHolding(false)}>
+        {held === null ? null : (
+          <>
+            <Choice title="New conversation" onPress={() => pick(() => go.navigate('Chat', { project: held.project, target: 'new' }))} />
+            <Choice title="Tasks" onPress={() => pick(() => go.navigate('Tasks', { project: held.project }))} />
+            <Choice title="Agents" onPress={() => pick(() => go.navigate('Agents', { project: held.project }))} />
+            {held.paused === true ? (
+              <Choice title="Resume" onPress={() => pick(() => void run('projects.resume', { project: held.project }, 'Resumed'))} />
+            ) : (
+              <Choice title="Pause" onPress={() => pick(() => void run('projects.pause', { project: held.project }, 'Paused'))} />
+            )}
+          </>
+        )}
+      </Sheet>
+    </Screen>
   );
 }
 
-export function ProjectsScreen({ record, onUnpaired }: { record: DeviceRecord; onUnpaired: (reason: UnpairReason) => void }) {
-  const { snapshot, now, retryNow } = useLinkSession(record, onUnpaired);
-  const lastKnownAt = snapshot.current ? null : snapshot.listedAt;
-  return (
-    <View style={styles.body}>
-      <Text style={[styles.heading, type.heading]}>Projects</Text>
-      <Text style={styles.muted}>{record.daemonName}</Text>
-      {snapshot.fixture ? <Text style={styles.muted}>Fixture: stand-in gateway</Text> : null}
-      {snapshot.phase === 'auth_failed' ? null : (
-        <View style={styles.connection}>
-          <Text style={styles.muted}>{connectionLine(snapshot, now)}</Text>
-          {snapshot.problem === null ? null : <Text style={styles.error}>{problemText(snapshot.problem)}</Text>}
-          {snapshot.phase === 'retrying' ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Try now" onPress={retryNow} style={styles.retry}>
-              <Text style={[type.strong, styles.accent]}>Try now</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      )}
-      {lastKnownAt === null ? null : (
-        <View style={styles.banner}>
-          <Text style={[type.strong, styles.ink]}>Not current</Text>
-          <Text style={styles.muted}>Last known list from {clock(lastKnownAt)}.</Text>
-        </View>
-      )}
-      {snapshot.projects === null ? null : (
-        <FlatList
-          style={styles.list}
-          data={snapshot.projects}
-          keyExtractor={(project) => project.project}
-          renderItem={({ item }) => <ProjectRow project={item} />}
-          ListEmptyComponent={<Text style={styles.muted}>No projects yet. Create one on the desktop.</Text>}
-        />
-      )}
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  body: { flex: 1, padding: space.lg, gap: space.sm, backgroundColor: color.bg },
-  heading: { color: color.ink },
-  muted: { ...type.body, color: color.muted },
-  ink: { color: color.ink },
-  accent: { color: color.accent },
-  error: { ...type.body, color: color.danger },
-  connection: { gap: space.xs },
-  retry: {
-    alignSelf: 'flex-start',
-    minHeight: touchTarget,
-    justifyContent: 'center',
-  },
-  banner: {
-    gap: space.xs,
-    padding: space.md,
-    borderRadius: radius,
-    backgroundColor: color.field,
-  },
-  list: { flex: 1 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.md,
-    paddingVertical: space.md,
-  },
-  marker: { width: 10, height: 10, borderRadius: 5, marginTop: 7 },
-  live: { backgroundColor: color.accent },
-  idle: { backgroundColor: color.muted },
-  rowText: { flex: 1, gap: space.xs },
-});
+const useStyles = themed(({ color }) =>
+  StyleSheet.create({
+    search: { paddingVertical: space.xs },
+    state: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    archived: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+    compose: {
+      position: 'absolute',
+      right: space.lg,
+      bottom: space.lg,
+      width: 56,
+      height: 56,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radius.pill,
+      backgroundColor: color.primary,
+      elevation: 4,
+    },
+  }),
+);

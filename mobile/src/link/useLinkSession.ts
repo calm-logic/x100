@@ -4,9 +4,9 @@ import { connectGateway } from '../gateway';
 import { parseGateway } from '../pairing/offer';
 import type { DeviceRecord } from '../pairing/store';
 import { deviceKeys } from '../platform/deviceKeys';
-import { LinkSession, type LinkSnapshot, type UnpairReason } from './session';
+import { LinkSession, type KnownProjects, type LinkSnapshot, type UnpairReason } from './session';
 
-function sessionFor(record: DeviceRecord): LinkSession {
+export function sessionFor(record: DeviceRecord, lastKnown: KnownProjects | null): LinkSession {
   const { host, port } = parseGateway(record.gateway);
   return new LinkSession(
     { host, port, fingerprint256: record.fingerprint256 },
@@ -20,6 +20,7 @@ function sessionFor(record: DeviceRecord): LinkSession {
         return () => clearTimeout(timer);
       },
     },
+    lastKnown,
   );
 }
 
@@ -36,8 +37,8 @@ function useClock(active: boolean): number {
   return now;
 }
 
-export function useLinkSession(record: DeviceRecord, onUnpaired: (reason: UnpairReason) => void) {
-  const [session] = useState(() => sessionFor(record));
+export function useLinkSession(record: DeviceRecord, lastKnown: KnownProjects | null, onUnpaired: (reason: UnpairReason) => void) {
+  const [session] = useState(() => sessionFor(record, lastKnown));
   const [snapshot, setSnapshot] = useState<LinkSnapshot>(session.state);
   const unpairedRef = useRef(onUnpaired);
   useEffect(() => {
@@ -57,5 +58,5 @@ export function useLinkSession(record: DeviceRecord, onUnpaired: (reason: Unpair
     };
   }, [session]);
   const now = useClock(snapshot.phase === 'retrying');
-  return { snapshot, now, retryNow: () => session.retryNow() };
+  return { snapshot, now, session };
 }

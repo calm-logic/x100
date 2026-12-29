@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { Endpoint, GatewayClient, Status } from '../../src/gateway/client';
 import { GatewayError } from '../../src/gateway/errors';
 import { REFUSED_CODE, type Project } from '../../src/gateway/protocol';
-import { BACKOFF_MAX_MS, LinkSession, REFRESH_MS, type LinkDeps, type LinkSnapshot } from '../../src/link/session';
+import { BACKOFF_MAX_MS, CLOSE_REFRESH_MS, LinkSession, REFRESH_MS, type LinkDeps, type LinkSnapshot } from '../../src/link/session';
 
 type Handler = (params: unknown) => unknown;
 
@@ -156,6 +156,29 @@ describe('link session: connecting and the list', () => {
     session.stop();
   });
 
+  it('hands out its client only while connected, and lists at once and more often when a screen opens', async () => {
+    const client = connected();
+    const { session, clock } = harness([client]);
+    assert.equal(session.state.client, null);
+    session.start();
+    await settle();
+    assert.equal(session.state.client, client);
+    const lists = () => client.log.filter((method) => method === 'projects.list').length;
+    session.watchClosely(true);
+    await settle();
+    assert.equal(lists(), 2);
+    assert.deepEqual(clock.delays(), [CLOSE_REFRESH_MS]);
+    await clock.advance(CLOSE_REFRESH_MS);
+    assert.equal(lists(), 3);
+    session.watchClosely(false);
+    await settle();
+    assert.equal(lists(), 4);
+    assert.deepEqual(clock.delays(), [REFRESH_MS]);
+    client.emit({ state: 'closed', reason: 'gone' });
+    assert.equal(session.state.client, null);
+    session.stop();
+  });
+
   it('shows zero projects as an empty list, not as an error', async () => {
     const { session } = harness([connected([])]);
     session.start();
@@ -263,6 +286,26 @@ describe('link session: drops, stale list and backoff', () => {
     }
     assert.deepEqual(seen, [2, 3, 4, 5, 6, 7, 8]);
     assert.equal(session.state.problem, 'transport');
+    session.stop();
+  });
+
+  it('does not list while a long call runs, so a slow clone does not end the connection', async () => {
+    const client = connected();
+    const { session, clock } = harness([client]);
+    session.start();
+    await settle();
+    let done: (value: string) => void = () => undefined;
+    const clone = session.during(new Promise<string>((resolve) => (done = resolve)));
+    session.wake();
+    await clock.advance(REFRESH_MS * 5);
+    const lists = () => client.log.filter((method) => method === 'projects.list').length;
+    assert.equal(lists(), 1);
+    done('made');
+    assert.equal(await clone, 'made');
+    await settle();
+    assert.equal(lists(), 2);
+    await clock.advance(REFRESH_MS);
+    assert.equal(lists(), 3);
     session.stop();
   });
 

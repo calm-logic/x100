@@ -1,6 +1,6 @@
 # x100 mobile: plan (phase 1, plan only)
 
-Status: proposal. Nothing is built or installed. Waiting for the builder's go.
+Status: M1 to M5 are built, except steering an agent (`agents.steer`), which a phone may not do. M6 is built in another form: see "Notifications" in 4.4. Creating a project, not in the first plan, is built too. `docs/STATUS.md` says what was checked. M7 has not started. Sections 1 to 6 are kept as the plan, corrected where the app differs.
 Sources read: `x100/docs/PRODUCT.md`, `x100/docs/ARCHITECTURE.md` (Protocol, "Reaching a machine", relay decision of 2026-11-14), `x100/crates/x100-proto/PROTOCOL.md` (protocol 3, 104 methods).
 
 ## 1. What the app is
@@ -27,13 +27,14 @@ Expo's own docs say WSL 2 is a supported Node host, but they do not say the Andr
 Phone-first, one column, no sidebar. Built with the design and brand-kit skills in the build phase.
 
 1. **Pair**: scan the QR shown on the desktop (or type the code). Shows the daemon's name and what the phone may do.
-2. **Projects** (home): every project, live or idle (a spinner for active, nothing for idle, an attention badge first). Top: a "Waiting on you" row with a count, which opens section 3, item 3.
+2. **Projects** (home): every project, live or idle (a spinner for active, nothing for idle, what waits first), with its last message and a search. **New project** takes a name, or a GitHub or GitLab repository. Tabs at the bottom lead to Waiting, with its count, and Settings.
 3. **Waiting on you**: across all projects. Cards (question with 2 to 4 options), held actions (approve or deny), merges to review (approve, send back, discard). Each row names its project. Actions settle from here.
-4. **Project**: header with state; tabs **Lead** (the chat), **Tasks**, **Activity** (agents at work, with elapsed time). A conversation switcher (the project can hold several).
-5. **Lead chat**: messages, work groups (folded, as the desktop shows them), decision cards above the composer, composer with model/effort picker and "Fix subagents", send. Message ids and task numbers are links.
+4. **Project**: opens on the lead's chat. The header holds a conversation switcher, **Tasks**, **Agents**, and a menu with Changes, Specs, Usage and Pause.
+5. **Lead chat**: messages, work groups (folded, as the desktop shows them), decision cards above the composer, composer with model/effort picker and "Fix subagents", send and stop. Task numbers are links.
 6. **Tasks**: the task tree, status per task, search. **Task**: title, status, assignee, the task's thread list, comment box.
-7. **Thread** (a run or subagent): read the thread, follow it live, "waiting on N subagents" in the header. Read-only in phase 1 except steering (`agents.steer`) once M4 is done.
-8. **Settings**: paired devices (rename, unpair), the gateway address shown, notifications on or off, connection log.
+7. **Thread** (a run or subagent): read the thread, follow it live, "waiting on N subagents" in the header. Read-only in phase 1.
+8. **Changes**: the commits, and the changed lines of one commit or of a merge to review, with a comment on a line of a merge.
+9. **Settings**: appearance, text size, code wrap, haptics, notifications, the gateway address, unpair.
 
 Never show stale data as current: when the link drops, a banner says so above the last-known content (PRODUCT's "client never passes off what it held before" rule).
 
@@ -62,8 +63,8 @@ This changes the decided rule that the daemon has no network listener. It is not
 
 The phone is a paired device with its own scope, not the desktop's trust. Phase 1 proposal:
 
-- **Read**: everything the app shows: `events.subscribe`, `events.read`, `projects.list`, `projects.get`, `threads.list`, `threads.read`, `threads.subscribe`, `runs.list`, `needs.open`, `specs.list`/`specs.read`, `tasks` reads, `git.history` reads.
-- **Write (phase 1)**: `chat.send` (text, model/effort pick, `choice` answers), `actions.decide`, `comments.post`, `merges.send_back` / `merges.check_again`, `agents.interrupt_turn`, `projects.pause`/`resume`/`stop`, `jobs.cancel`, `tasks.update`.
+- **Read**: everything the app shows: `events.subscribe`, `events.read`, `projects.list`, `projects.get`, `threads.list`, `threads.read`, `threads.subscribe`, `runs.list`, `needs.open`, `waiting.list`, `tasks.list`, `chat.overview`, `specs.list`/`specs.read`, `merges.diff`, `git.history` reads.
+- **Write (phase 1)**: `chat.send` (text, model/effort pick, `choice` answers), `actions.decide`, `comments.post`, `merges.send_back` / `merges.check_again`, `agents.interrupt_turn`, `projects.pause`/`resume`/`stop`, `jobs.cancel`, `tasks.update`, `projects.create` by name or from a repository (not from a folder on the machine, and with the default settings).
 - **Never from a phone**: credential values (`credentials.*`), harness logins (`harnesses.connect`), `machines.*`, `environments.*`, `integrations.*`, `decision_model.*`, `projects.delete`, `projects.revoke_access`, `daemon.set_setting`, `daemon.stop_everything`, `files.upload` of attachments in phase 1 (a later decision).
 
 The ask is that the owner approves this list. Changing it later is a daemon change.
@@ -73,9 +74,9 @@ The ask is that the owner approves this list. Changing it later is a daemon chan
 Unchanged: the same methods and results as PROTOCOL.md, protocol 3, `hello` with build check. New, daemon side only:
 - `gateway.status`, `gateway.pair` (creates the one-time secret), `pair.redeem`, `devices.list`, `devices.revoke`, and `gateway.set` (address, on/off).
 
-Not carried in phase 1: `terminal.*` (raw terminal bytes are not a phone view); `merges.diff` is carried in M5 only if the review screen needs it.
+Not carried in phase 1: `terminal.*` (raw terminal bytes are not a phone view).
 
-Notifications: the app keeps a foreground service with one WSS connection and shows a local notification on `needs.open` or a new waiting item. A push service (FCM) would need a relay outside the owner's machine. That is a separate decision, not in phase 1.
+Notifications: off until turned on. Android then runs a background task about every 15 minutes, which signs in, reads `waiting.list` and `projects.list`, and shows a local notification for each new waiting item and each new message from a lead. The first plan was a foreground service with one open connection: that is faster, but it keeps a permanent notification on the phone and uses more battery. The owner has not chosen between them. A push service (FCM) would need a relay outside the owner's machine. That is a separate decision, not in phase 1.
 
 ## 5. Who builds what
 
@@ -101,7 +102,7 @@ Machine: WSL2 on Windows, Ubuntu, no Mac. Node 24.22.0 is on the PATH.
 - **M3 Lead chat**: read the lead thread, work groups, send, model/effort pick, decision cards.
 - **M4 Waiting on you**: cross-project inbox; actions.decide for held actions and merges; `needs.open`.
 - **M5 Tasks and threads**: task tree and task page, thread follow, comments, steer.
-- **M6 Notifications**: foreground service and local notifications on new waiting items; settings.
+- **M6 Notifications**: local notifications on new waiting items and lead messages; settings.
 - **M7 iOS**: the same code, built on a Mac the owner provides (not in this sandbox). Out of scope until then.
 
 Each milestone ends with a run on the phone and a short report.
@@ -112,4 +113,4 @@ Each milestone ends with a run on the phone and a short report.
 2. Approve the phone's scope list (4.3).
 3. Approve Expo over One for the stack.
 4. Approve device-only Android builds (no EAS cloud upload) unless you say otherwise.
-5. Approve that notifications use a foreground service in phase 1 and not push.
+5. Choose how notifications arrive in phase 1: a check about every 15 minutes (built), or a foreground service that keeps a connection open. Neither uses push.

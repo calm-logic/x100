@@ -1,17 +1,25 @@
 use serde::{Deserialize, Serialize};
 use x100_core::action::Decision;
+use x100_core::capacity::Priority;
 use x100_core::comment::Target;
+use x100_core::effort::Effort;
 use x100_core::event::Seq;
 use x100_core::evidence::EvidenceDraft;
 use x100_core::file::FileRef;
+use x100_core::fold::{RunPhase, Waiting};
 use x100_core::git::CommitId;
+use x100_core::harness::ModelName;
 use x100_core::id::{
     ActionId, AgentId, CommentId, EvidenceId, FileId, InboxItemId, JobId, MessageId, ProjectId,
-    TaskId,
+    RunId, TaskId,
 };
 use x100_core::inbox::InboxItem;
+use x100_core::message::{ChatPick, Conversation};
 use x100_core::project::{SettingChange, Settings};
 use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
+use x100_core::task::Level;
+use x100_core::task_search::TaskStatus;
+use x100_core::time::Timestamp;
 use x100_core::wait::Wait;
 
 use x100_core::bytes::Bytes;
@@ -32,11 +40,102 @@ pub struct ProjectSummary {
     pub paused: bool,
     #[serde(default)]
     pub waiting: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<LastSaid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastSaid {
+    pub at: Timestamp,
+    pub by_builder: bool,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectList {
     pub projects: Vec<ProjectSummary>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListTasks {
+    pub project: ProjectId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskRow {
+    pub task: TaskId,
+    pub number: usize,
+    pub title: String,
+    pub level: Level,
+    pub parent: Option<TaskId>,
+    pub status: TaskStatus,
+    pub state: String,
+    pub live: bool,
+    pub priority: Priority,
+    pub conversation: Option<MessageId>,
+    pub assignee: Option<AgentId>,
+    pub assignee_name: Option<String>,
+    pub opened: Timestamp,
+    pub done: Option<Timestamp>,
+    pub note: Option<String>,
+    pub needs_you: usize,
+    pub comments: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskList {
+    pub tasks: Vec<TaskRow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadChatOverview {
+    pub project: ProjectId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfferedModel {
+    pub provider: String,
+    pub provider_label: String,
+    pub model: ModelName,
+    pub label: String,
+    pub short_label: String,
+    pub efforts: Vec<Effort>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatOverview {
+    pub lead: AgentId,
+    pub run: Option<RunId>,
+    pub phase: Option<RunPhase>,
+    pub pick: Option<ChatPick>,
+    pub models: Vec<OfferedModel>,
+    pub efforts: Vec<Effort>,
+    pub conversations: Vec<Conversation>,
+    pub messages: Vec<(MessageId, MessageId)>,
+    pub turns: Vec<(Seq, Option<MessageId>)>,
+    pub narration: Vec<(Seq, bool)>,
+    pub held_back: Vec<Seq>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ListWaiting {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingItem {
+    pub project: ProjectId,
+    pub name: Option<String>,
+    pub waiting: Waiting,
+    pub label: String,
+    pub title: String,
+    pub detail: Option<String>,
+    pub why: Option<String>,
+    pub asks_for_a_path: bool,
+    pub cut: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingList {
+    pub waiting: Vec<WaitingItem>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
