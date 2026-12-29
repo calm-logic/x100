@@ -111,6 +111,11 @@ export type ChatOverview = {
 };
 
 export type SendChat = { project: string; body: string; attachments: string[]; in_reply_to: string | null; target?: ChatTarget; pick?: ChatPick };
+export type FileRef = { id: string; name: string; media_type: string; size: number };
+export type UploadImagePart = { project: string; name: string; size: number; offset: number; data: string };
+export type ImagePartTaken = { file: FileRef | null };
+export type ReadFile = { project: string; file: string };
+export type FileContent = { file: FileRef; data: string };
 export type ChatSent = { message: string; granted: string[] };
 
 export type TaskStatus = 'cancelled' | 'open' | 'pending' | 'in_progress' | 'in_review' | 'done';
@@ -204,6 +209,8 @@ export type Methods = {
   'threads.subscribe': { params: SubscribeThread; result: ThreadSubscribed };
   unsubscribe: { params: Unsubscribe; result: Empty };
   'chat.send': { params: SendChat; result: ChatSent };
+  'files.upload_image_part': { params: UploadImagePart; result: ImagePartTaken };
+  'files.read': { params: ReadFile; result: FileContent };
 };
 
 export type MethodName = keyof Methods;

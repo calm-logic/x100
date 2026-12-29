@@ -8,6 +8,8 @@ import { useLeadChat } from '../chat/useLeadChat';
 import type { ChatPick, ChatTarget, Conversation } from '../gateway/protocol';
 import { useLink, useProject } from '../link/LinkProvider';
 import { useGo, type ScreenProps } from '../navigation/routes';
+import type { Photo } from '../photos/pick';
+import { usePhotos } from '../photos/usePhotos';
 import { WaitingBar } from '../project/WaitingBar';
 import { useDo } from '../project/useDo';
 import type { Block } from '../thread/blocks';
@@ -95,6 +97,7 @@ function Chat({ project, target, onTarget, kept, message }: ChatProps) {
   const [draft, setDraft] = useState(kept.draft);
   const [chosen, setChosen] = useState<ChatPick | null>(null);
   const typed = useRef(kept.draft);
+  const photos = usePhotos(project);
   const [dismissed, setDismissed] = useState<string[]>([]);
   useKeepLead(project, chat.said.items, chat.said.current);
 
@@ -132,24 +135,28 @@ function Chat({ project, target, onTarget, kept, message }: ChatProps) {
     keepDraft(project, next);
   }
 
-  async function submit(body: string, inReplyTo: string | null, fromDraft: boolean) {
-    if (fromDraft) {
-      change('');
-    }
-    const sent = await chat.send(body, inReplyTo, chosen);
+  async function submit(body: string, attached: Photo[], inReplyTo: string | null): Promise<boolean> {
+    const sent = await chat.send(body, attached, inReplyTo, chosen);
     if (sent) {
       setChosen(null);
-      return;
     }
-    if (fromDraft) {
+    return sent;
+  }
+
+  async function submitDraft() {
+    const body = draft.trim();
+    const attached = photos.take();
+    change('');
+    if (!(await submit(body, attached, answering?.message ?? null))) {
       change([body, typed.current].filter((text) => text !== '').join('\n'));
+      photos.giveBack(attached);
     }
   }
 
   const render = (block: Block) => (
-    <BlockView block={block} opening={opening}>
+    <BlockView block={block} opening={opening} project={project}>
       {block.kind === 'message' && block.question !== null && open.has(block.id) ? (
-        <QuestionCard question={block.question} disabled={client === null} onChoose={(answer) => void submit(answer, block.message, false)} />
+        <QuestionCard question={block.question} disabled={client === null} onChoose={(answer) => void submit(answer, [], block.message)} />
       ) : null}
     </BlockView>
   );
@@ -186,8 +193,9 @@ function Chat({ project, target, onTarget, kept, message }: ChatProps) {
           problem={chat.problem}
           answering={answering === null ? null : { header: answering.question.header, onDrop: () => setDismissed((all) => [...all, answering.id]) }}
           models={overview === null || overview.models.length === 0 ? null : { overview, pick: chosen ?? overview.pick ?? {}, onPick: setChosen }}
+          photos={photos}
           onDraft={change}
-          onSend={() => void submit(draft.trim(), answering?.message ?? null, true)}
+          onSend={() => void submitDraft()}
         />
       </Typing>
     </Screen>

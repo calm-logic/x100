@@ -29,7 +29,8 @@ function preview({ last }: Project): string {
   if (last === undefined) {
     return 'No messages yet';
   }
-  return last.by_builder ? `You: ${plain(last.text)}` : plain(last.text);
+  const text = last.text === '' ? 'Attachment' : plain(last.text);
+  return last.by_builder ? `You: ${text}` : text;
 }
 
 function ProjectRow({ project, now, onOpen, onHold }: { project: Project; now: number; onOpen: () => void; onHold: () => void }) {

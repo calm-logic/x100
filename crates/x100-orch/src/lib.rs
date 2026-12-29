@@ -90,6 +90,7 @@ pub use processes::{ProcessRegistry, Reaped};
 pub use recover::recover;
 pub use room::{RoomProbe, measure_room};
 pub use sandbox::{Containment, ensure_slots};
+pub use tools::{READ_IMAGE_MAX, READ_IMAGES};
 
 use ctx::ProjectCtx;
 use store::blocking;

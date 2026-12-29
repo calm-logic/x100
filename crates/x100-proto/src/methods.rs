@@ -561,6 +561,15 @@ methods! {
     /// attach to a message or a task.
     UploadFile, "files.upload", UploadFile => FileUploaded, [NotFound, TooLarge];
 
+    /// A phone sends an image in parts, since one message to the gateway holds at most 64 KiB. Each
+    /// part names the image's whole `size` and the `offset` its bytes (base64 in `data`) start at.
+    /// The parts come in order on one connection, which holds one image at a time, and a part at
+    /// offset 0 starts again. The last part records the file and returns it, to attach to a message;
+    /// the others return null. `too_large` over the 5 MiB an agent can read, `wrong_state` for a part
+    /// that does not follow the one before it, and `rejected` for bytes that are not a PNG, JPEG, GIF
+    /// or WebP image. Only on the gateway.
+    UploadImagePart, "files.upload_image_part", UploadImagePart => ImagePartTaken, [NotFound, TooLarge, WrongState, Rejected, InvalidParams];
+
     /// Reads a file's bytes.
     ReadFile, "files.read", ReadFile => FileContent, [NotFound];
 

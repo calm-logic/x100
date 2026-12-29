@@ -26,6 +26,18 @@ pub(super) fn samples(prj: ProjectId, agt: AgentId, fil: FileId) -> Vec<Sample> 
             FileUploaded { file: file_ref() },
         ),
         s(
+            UploadImagePart {
+                project: prj,
+                name: "sketch.png".into(),
+                size: 48213,
+                offset: 45000,
+                data: Bytes(b"the last bytes".to_vec()),
+            },
+            ImagePartTaken {
+                file: Some(file_ref()),
+            },
+        ),
+        s(
             ReadFile {
                 project: prj,
                 file: fil,

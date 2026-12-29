@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { callMethod } from '../gateway/methods';
 import { LEAD_THREAD, type ChatPick, type ChatTarget, type ThreadItem } from '../gateway/protocol';
 import { useLink } from '../link/LinkProvider';
+import type { Photo } from '../photos/pick';
 import { useOverview, useTasks } from '../project/reads';
 import { runningWork, turnOf } from '../thread/blocks';
 import { useThread } from '../thread/useThread';
 import { leadBlocks, openQuestions } from './lead';
 import { pendingBlocks, type Pending } from './outbox';
-import { sendMessage, sendProblem } from './send';
+import { sendMessage } from './send';
 
 export function useLeadChat(project: string, target: ChatTarget, seed: ThreadItem[] | null, onTarget: (target: ChatTarget) => void) {
-  const { client, watchClosely } = useLink();
+  const { client, watchClosely, during } = useLink();
   const overview = useOverview(project);
   const tasks = useTasks(project, false);
   const lead = overview.value?.lead ?? null;
@@ -67,17 +68,17 @@ export function useLeadChat(project: string, target: ChatTarget, seed: ThreadIte
   const workRead = overview.problem !== null || (held !== null && (run === null || worked.items !== null || worked.problem !== null));
   const ready = said.items !== null && (client === null || workRead);
 
-  async function send(body: string, inReplyTo: string | null, pick: ChatPick | null): Promise<boolean> {
+  async function send(body: string, photos: Photo[], inReplyTo: string | null, pick: ChatPick | null): Promise<boolean> {
     if (client === null) {
       return false;
     }
     const id = `pending:${++count.current}`;
     setProblem(null);
-    setPending((all) => [...all, { id, text: body, at: Date.now(), target, message: null }]);
-    const { message, failed } = await sendMessage(client, project, { body, inReplyTo, target, pick });
-    if (failed !== null) {
+    setPending((all) => [...all, { id, text: body, pictures: photos.map(({ id: picture, uri }) => ({ id: picture, uri })), at: Date.now(), target, message: null }]);
+    const { message, problem: unsent } = await during(sendMessage(client, project, { body, photos, inReplyTo, target, pick }));
+    if (unsent !== null) {
       setPending((all) => all.filter((sent) => sent.id !== id));
-      setProblem(sendProblem(failed));
+      setProblem(unsent);
       return false;
     }
     const into = target === 'new' ? { thread: message } : target;

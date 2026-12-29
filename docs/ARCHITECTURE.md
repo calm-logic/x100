@@ -6253,11 +6253,17 @@ protocol's side of it is in the [Gateway section of PROTOCOL.md](../crates/x100-
   together with the certificate's fingerprint, so a sign-in for one gateway is worth nothing at another.
   `x100 devices revoke` removes the key and ends that phone's connections. Pairings are events in the daemon's log.
 - **Less than the local socket.** A phone reads projects, threads, tasks, commits and what waits for the builder,
-  creates a project by name or from a repository, sends chat and comments without files, decides held actions, and
-  pauses or stops work. Settings, machines, credentials,
-  integrations, files, terminals and the gateway itself are refused (`x100d/src/gateway/scope.rs`, which names
-  every method, so a new one does not compile until it is classed). `events.subscribe` shows a phone the project
-  list and each project's log, and nothing else of the daemon.
+  creates a project by name or from a repository, sends chat with photos and comments without files, decides held
+  actions, and pauses or stops work. Settings, machines, credentials, integrations, files that are not images,
+  terminals and the gateway itself are refused (`x100d/src/gateway/scope.rs`, which names every method, so a new one
+  does not compile until it is classed). `events.subscribe` shows a phone the project list and each project's log, and
+  nothing else of the daemon.
+- **Photos in parts.** A phone sends an image with `files.upload_image_part`, a part per message, so the 64 KiB a
+  stranger may send before signing in stays the limit and a photo on a slow link holds up no ping or other call. The
+  signed-in connection holds the parts of one image in memory, up to the 5 MiB an agent can read, and drops them when
+  it ends. The daemon records the image once it is whole and its bytes are those of a PNG, JPEG, GIF or WebP image. A
+  phone reads images back with `files.read`, by the same test. The app draws a photo again as a JPEG of at most 4
+  megapixels before it sends it, which leaves out the place and the camera that the original names.
 - **A phone gives the agents no path.** A chat message from a phone that names a path with `@` is refused, since that
   would share the folder with the project's agents. So is approving an agent's request for a path. A phone may deny
   one. Nor can a phone make a project of a folder on the machine. It gives a name, or a repository that the

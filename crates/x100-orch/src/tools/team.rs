@@ -123,8 +123,8 @@ pub(super) fn add_file(
 }
 
 pub(crate) const READ_TEXT_MAX: u64 = 256 * 1024;
-pub(crate) const READ_IMAGE_MAX: u64 = 5 * 1024 * 1024;
-const READ_IMAGES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+pub const READ_IMAGE_MAX: u64 = 5 * 1024 * 1024;
+pub const READ_IMAGES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 pub(crate) fn read_as_image(file: &FileRef) -> bool {
     READ_IMAGES.contains(&file.media_type.as_str())

@@ -24,6 +24,8 @@ export type Call = Placed & {
 };
 export type Part = Thought | Call;
 
+export type Picture = { id: string; uri: string | null };
+
 export type MessageBlock = Placed & {
   kind: 'message';
   from: Speaker;
@@ -32,6 +34,7 @@ export type MessageBlock = Placed & {
   message: string | null;
   inReplyTo: string | null;
   question: Question | null;
+  pictures: Picture[];
   running: boolean;
 };
 export type WorkBlock = Placed & { kind: 'work'; parts: Part[] };
@@ -91,8 +94,12 @@ function speakerOf(author: string | undefined): Speaker {
   return author === 'x100' || author === 'daemon' ? 'x100' : 'agent';
 }
 
+function picturesOf(attachments: unknown): Picture[] {
+  return Array.isArray(attachments) ? attachments.map((file) => ({ id: textOf(file), uri: null })) : [];
+}
+
 function messageOf(placed: Placed, from: Speaker, author: string | null, text: string): MessageBlock {
-  return { ...placed, kind: 'message', from, author, text, message: null, inReplyTo: null, question: null, running: false };
+  return { ...placed, kind: 'message', from, author, text, message: null, inReplyTo: null, question: null, pictures: [], running: false };
 }
 
 function standingOf(step: Fields): ActionStanding {
@@ -292,6 +299,7 @@ class Builder {
           message: textOrNull(body.message),
           inReplyTo: textOrNull(body.in_reply_to),
           question: readQuestion(body.question),
+          pictures: picturesOf(body.attachments),
         });
         return;
       }

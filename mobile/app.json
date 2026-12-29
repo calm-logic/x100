@@ -2,7 +2,7 @@
   "expo": {
     "name": "x100 mobile",
     "slug": "x100-mobile",
-    "version": "1.1.1",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -18,7 +18,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.x100.mobile",
-      "versionCode": 6,
+      "versionCode": 7,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
@@ -32,8 +32,16 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan the pairing code on the desktop.",
+          "cameraPermission": "Scan the pairing code on the desktop, and take photos to send to a project's lead.",
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Send photos to a project's lead.",
+          "cameraPermission": "Scan the pairing code on the desktop, and take photos to send to a project's lead.",
+          "microphonePermission": false
         }
       ],
       "expo-secure-store",
