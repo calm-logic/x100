@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A page recording can press keys together (2026-12-30, issue 202).** `record_evidence` refused `Shift+ArrowRight`
+  and `Control+a`, which cost agents another try in three of four benchmark builds. A press now takes Shift, Control,
+  Alt and Meta before the key, and a key that does not exist is named with how to write one. Checked in a real
+  Chromium on Linux by `x100-recorder/tests/record.rs`.
 - **An agent that starts a server as an ordinary command gets its turn back after two minutes (2026-12-28, issue
   217).** In 2 of 14 benchmark builds an agent sat behind `python3 -m http.server` for more than nine minutes, until
   the command's own limit. A command that runs on is now moved to the background, and the agent is still told when it

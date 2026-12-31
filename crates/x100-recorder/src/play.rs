@@ -7,6 +7,8 @@ use chromiumoxide::layout::Point;
 use chromiumoxide::page::{Page, ScreenshotParams};
 use x100_core::evidence::Step;
 
+use crate::keys::{Chord, press};
+
 pub(crate) struct Frame {
     pub png: Vec<u8>,
     pub hold: Duration,
@@ -80,11 +82,7 @@ async fn one(
             Ok(())
         }
         Step::Press(key) => {
-            let target = match page.find_element(":focus").await {
-                Ok(el) => el,
-                Err(_) => find(page, "body").await?,
-            };
-            target.press_key(key).await.map_err(|e| e.to_string())?;
+            press(page, &Chord::of(key)?).await?;
             tokio::time::sleep(SETTLE).await;
             snap(page, frames, ms(1000)).await
         }
