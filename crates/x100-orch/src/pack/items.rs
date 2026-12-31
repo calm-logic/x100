@@ -811,8 +811,24 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
             span(at.since(since))
         )
     };
-    if let [StuckWork::Unreported { task, since }] = work {
-        return unreported(*task, *since);
+    let last_part = |task: TaskId| {
+        if state.last_part_since(task).is_none() {
+            return format!(
+                "x100 was about to say that {} is the last part. That is settled: go on.",
+                task_line(task)
+            );
+        }
+        format!(
+            "Every other part is in: {} is the one the builder waits for. If it does what its task \
+             asks, run your full checks once and report it now. If not, do only what is missing, \
+             then report. What works and could be better goes into the report, not into more work.",
+            task_line(task)
+        )
+    };
+    match work {
+        [StuckWork::Unreported { task, since }] => return unreported(*task, *since),
+        [StuckWork::LastPart { task, .. }] => return last_part(*task),
+        _ => {}
     }
     let mut text = String::from(
         "Work under you is stuck. The daemon's watchdog found it, and tells you again only if \
@@ -867,6 +883,7 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                 task_line(*task)
             ),
             StuckWork::Unreported { task, since } => unreported(*task, *since),
+            StuckWork::LastPart { task, .. } => last_part(*task),
             StuckWork::Room { agent, .. } => format!(
                 "{} has waited {waited} for a connection, longer than it was expected to: {}. Its \
                  work stays with it and starts by itself once a connection can be found; the builder \

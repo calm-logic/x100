@@ -244,7 +244,9 @@ impl ProjectState {
                 self.task(*task).and_then(|t| t.task.conversation)
             }
             InboxItem::Stuck { work, .. } => work.iter().find_map(|w| match w {
-                StuckWork::Unreported { task, .. } => self.task(*task)?.task.conversation,
+                StuckWork::Unreported { task, .. } | StuckWork::LastPart { task, .. } => {
+                    self.task(*task)?.task.conversation
+                }
                 _ => None,
             }),
             _ => None,

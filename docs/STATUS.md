@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The guide an agent reads first is a quarter shorter, and the last part out is told so (2026-12-30, issue 202).**
+  Claude Code shows the first 18,000 and the last 12,000 characters of a long result. A lead reads its guide and the
+  model list together, so in four benchmark builds the end of the guide and part of the list were cut out. The guide
+  now ends with the models, and a test holds the two under 18,000 characters. Also, where agents review only finished
+  work, an agent whose part is the only one still out is told once, after eight minutes, that the others are in: in
+  past builds the last part ran alone for 3.4 minutes on average and 12.6 at worst. Checked by
+  `x100-orch/tests/lead_lands.rs` and `x100d/tests/handoff_restart.rs`.
 - **An agent that starts a server as an ordinary command gets its turn back after two minutes (2026-12-28, issue
   217).** In 2 of 14 benchmark builds an agent sat behind `python3 -m http.server` for more than nine minutes, until
   the command's own limit. A command that runs on is now moved to the background, and the agent is still told when it

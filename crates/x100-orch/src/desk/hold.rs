@@ -534,7 +534,12 @@ fn is_steer(
     }
     if let Some(InboxItem::Stuck { work, .. }) = item {
         return work.iter().any(|w| {
-            matches!(w, StuckWork::Unreported { task, .. } if s.every_part_in_since(*task).is_some())
+            match w {
+                StuckWork::Unreported { task, .. } => s.every_part_in_since(*task),
+                StuckWork::LastPart { task, .. } => s.last_part_since(*task),
+                _ => None,
+            }
+            .is_some()
         });
     }
     let Some(InboxItem::Comment { on, comment }) = item else {

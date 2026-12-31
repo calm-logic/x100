@@ -32,6 +32,10 @@ pub enum StuckWork {
         task: TaskId,
         since: Timestamp,
     },
+    LastPart {
+        task: TaskId,
+        since: Timestamp,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -42,6 +46,7 @@ pub enum StuckKey {
     Open,
     Gone(TaskId),
     Unreported(TaskId),
+    LastPart(TaskId),
 }
 
 impl StuckWork {
@@ -52,7 +57,15 @@ impl StuckWork {
             StuckWork::Open { .. } => StuckKey::Open,
             StuckWork::Gone { task, .. } => StuckKey::Gone(*task),
             StuckWork::Unreported { task, .. } => StuckKey::Unreported(*task),
+            StuckWork::LastPart { task, .. } => StuckKey::LastPart(*task),
         }
+    }
+
+    pub fn is_only_for_the_running_turn(&self) -> bool {
+        matches!(
+            self,
+            StuckWork::Unreported { .. } | StuckWork::LastPart { .. }
+        )
     }
 
     pub fn since(&self) -> Timestamp {
@@ -61,7 +74,8 @@ impl StuckWork {
             | StuckWork::Room { since, .. }
             | StuckWork::Open { since, .. }
             | StuckWork::Gone { since, .. }
-            | StuckWork::Unreported { since, .. } => *since,
+            | StuckWork::Unreported { since, .. }
+            | StuckWork::LastPart { since, .. } => *since,
         }
     }
 }
