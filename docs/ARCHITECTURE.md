@@ -601,7 +601,8 @@ piece of stuck work under it, urgent before normal before later, then the oldest
   work, one part is still at work and every other part handed out is finished. Told to the agent that holds it, in
   its running turn, as a steer: report if the part does what its task asks, else do only what is missing. It comes
   `LAST_ALONE` (1 minute) after the others came in, and not before the part has had `LAST_HAS_HAD` (8 minutes).
-  Like the one above it wakes nobody, and it is told once (`ProjectState::last_part_since`).
+  Like the one above it wakes nobody, and it is told once (`ProjectState::last_part_since`). A part that x100 sent
+  back, for a conflict or a failed check, is still at work.
 
 The builder is told none of these: the project lead's own waits, and reports the builder has not reviewed, are on
 the builder's list instead. A task the builder stopped, or an agent a stop holds, is not stuck.

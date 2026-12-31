@@ -9,12 +9,16 @@ use x100_core::message::{ChatTarget, Route};
 use x100_core::party::Party;
 use x100_core::run::Failure;
 use x100_core::stuck::StuckWork;
-use x100_core::task::{Outcome, ReviewState, TaskFailure, TaskState, Verdict};
+use x100_core::task::{ChangesBy, Outcome, ReviewState, TaskFailure, TaskState, Verdict};
 use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
 
 use super::why::times;
 use crate::tools::who;
+
+const SETTLE_ONCE: &str = "\nMerge main once, settle what conflicts and commit. Then check that your \
+     part still works beside what you merged, and report. If main moves on again meanwhile, leave \
+     it: x100 joins your work to the latest main when it lands.";
 
 pub fn turn_input(
     state: &ProjectState,
@@ -337,6 +341,9 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                         text.push_str(&format!(
                             "\nIts merge failed, so it is back with you to resolve: {conflict}"
                         ));
+                        if matches!(by, ChangesBy::Conflict | ChangesBy::Rebase) {
+                            text.push_str(SETTLE_ONCE);
+                        }
                     }
                     text.push_str(&since_review(state, reader, t));
                 }

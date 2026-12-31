@@ -752,6 +752,13 @@ steps = [
 ]"#;
 
 async fn one_part_left(agents: AgentsReview) -> (World, tempfile::TempDir, AgentId, Timestamp) {
+    one_part_at(ALONE, agents).await
+}
+
+async fn one_part_at(
+    alone: &str,
+    agents: AgentsReview,
+) -> (World, tempfile::TempDir, AgentId, Timestamp) {
     let dir = tempfile::tempdir().unwrap();
     let go = dir.path().join("go");
     let turns = POLISH.replace("OTHER", SLOW).replace("AGAIN", "").replace(
@@ -762,7 +769,7 @@ async fn one_part_left(agents: AgentsReview) -> (World, tempfile::TempDir, Agent
         .find("[[turn]]\nwhen = { start_pack_contains = \"NAME: Slow")
         .unwrap();
     let to = from + turns[from..].find("\n\n").unwrap();
-    let slow = ALONE.replace("GO", &go.display().to_string());
+    let slow = alone.replace("GO", &go.display().to_string());
     let head = HEAD.replacen(
         "name = \"fake-lead-lands\"\n",
         "name = \"fake-lead-lands\"\nsupports = { holds_calls = true }\n",
@@ -893,6 +900,69 @@ async fn a_part_is_the_last_only_when_another_was_handed_out_and_is_in() {
         s.last_part_since(titled(&s, "The page").unwrap()),
         None,
         "the lead's own landing is no part that others wait with"
+    );
+    w.finish().await;
+}
+
+const CLASHES: &str = r#"[[turn]]
+when = { start_pack_contains = "NAME: Slow\n", input_contains = "Its merge failed" }
+steps = [
+  { call = { task = { search = { status = ["open"] } } } },
+  { run = "until [ -e 'GO-again' ]; do sleep 0.05; done" },
+  { call = { task = { search = { status = ["open"] } } } },
+  { run = "git -c user.name=b -c user.email=b@x merge main; printf 'both' > list.txt; git add -A; git -c user.name=b -c user.email=b@x commit -m both" },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Both are there." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Slow\n" }
+steps = [
+  { run = "until [ -e 'GO' ]; do sleep 0.05; done" },
+  { write = "list.txt", content = "the list" },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is there." } } },
+]"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_last_part_sent_back_by_a_clash_is_told_to_settle_it_once_and_that_the_others_are_in() {
+    let (w, dir, slow, started) = one_part_at(CLASHES, AgentsReview::FinishedWork).await;
+    std::fs::write(w.project_dir().join("list.txt"), "another list").unwrap();
+    git(&w, &["add", "list.txt"]);
+    let who = ["-c", "user.name=b", "-c", "user.email=b@x"];
+    git(&w, &[&who[..], &["commit", "-qm", "Another list"]].concat());
+    std::fs::write(dir.path().join("go"), "").unwrap();
+    w.until("the clash sends the list back", |s| {
+        titled(s, "The list")
+            .and_then(|t| s.task(t))
+            .is_some_and(|t| t.conflict.is_some())
+    })
+    .await;
+    let waits = |b: &ItemBody| {
+        matches!(b, ItemBody::ToolCall { .. }) && format!("{b:?}").contains("go-again")
+    };
+    while !items_of(&w, slow).iter().any(waits) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    w.clock_to(started + Duration::from_secs(8 * 60)).await;
+    std::fs::write(dir.path().join("go-again"), "").unwrap();
+    w.until("the list is in", |s| is_done(s, "The list")).await;
+    assert_eq!(told_it_is_last(&w, slow), 1);
+    let said: Vec<_> = items_of(&w, slow)
+        .into_iter()
+        .filter_map(|b| match b {
+            ItemBody::Input { kind, text, .. } => Some((kind, text)),
+            _ => None,
+        })
+        .collect();
+    let has = |of: InputKind, words: &str| {
+        said.iter()
+            .filter(|(kind, text)| *kind == of && text.contains(words))
+            .count()
+    };
+    assert_eq!(has(InputKind::Delivery, "Merge main once"), 1, "{said:?}");
+    assert_eq!(
+        has(InputKind::Steer, "Every other part is in"),
+        1,
+        "{said:?}"
     );
     w.finish().await;
 }

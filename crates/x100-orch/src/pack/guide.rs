@@ -490,9 +490,9 @@ const LEAD_REPORT: &str = "Your summary goes to the builder: the work is already
 const AGENT_REPORT_LANDS: &str = "When you report your work completed, it lands on main as one \
      commit once the project's check passes. Nobody reviews it on its own. The finished whole gets \
      one review, by an agent that tries to break it, so a fault you leave is found late. Use what \
-     you built as a person would, with awkward inputs, before you report. If the check fails, the \
-     landing conflicts or main moved, you are told what is new: work on your branch, commit at each \
-     stopping point, then `report` again. Report a task failed only when a real blocker stops it, \
+     you built as a person would, with awkward inputs, before you report. If the check fails or \
+     the landing conflicts, you are told what is new: work on your branch, then `report` again. Main \
+     moving on is no reason to merge or test again: x100 joins your work to the latest main. Report a task failed only when a real blocker stops it, \
      never to put it off: x100 starts you on Pending work only when you have room, so a task you \
      are given is yours to do now.";
 
@@ -500,7 +500,7 @@ const AGENT_REPORT: &str = "When you report, your report asks for review of your
      request: a Review run, a fresh agent x100 starts for it, accepts it, which lands your branch \
      on main as one commit, or requests changes. The task stays In review through \
      every round. When changes are requested, \
-     by your reviewer or by x100 (the check failed, a conflict, main moved), you are told what is \
+     by your reviewer or by x100 (the check failed, a conflict), you are told what is \
      new; work on your branch, commit at each stopping point, then `report` again to ask for \
      review again. Your comments while you rework reach the reviewer with your next report. \
      Report a task failed only when a real blocker stops it, never to put it off: x100 starts you \

@@ -264,12 +264,11 @@ impl ProjectState {
     pub fn last_part_since(&self, part: TaskId) -> Option<Timestamp> {
         let last = self.tasks.get(&part)?;
         let whole = last.task.parent?;
-        let (TaskState::InProgress(own), TaskState::InProgress(held)) =
-            (&last.state, &self.tasks.get(&whole)?.state)
-        else {
+        let holder = last.state.worked_by()?;
+        let TaskState::InProgress(held) = &self.tasks.get(&whole)?.state else {
             return None;
         };
-        if !self.wants_review_after(whole) || own.assignee == held.assignee {
+        if !self.wants_review_after(whole) || holder == held.assignee {
             return None;
         }
         let others: Vec<_> = self

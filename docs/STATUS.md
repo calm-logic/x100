@@ -5,12 +5,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A part that clashed with main is settled once (2026-12-30, issue 202).** In 9 of 23 benchmark builds a part came
+  back because it conflicted with main, and took 0.8 to 7.7 minutes to land. The longest had merged cleanly in one
+  minute, then merged and tested again each time other work landed. The guide named "main moved" as a reason a part
+  comes back, which it is not: x100 joins the work to the latest main itself. The guide no longer says so, and a part
+  that comes back with a conflict is told to merge once, check once and report. Whether it saves time is not measured
+  yet. Checked by `x100-orch/tests/lead_lands.rs`.
 - **The guide an agent reads first is a quarter shorter, and the last part out is told so (2026-12-30, issue 202).**
   Claude Code shows the first 18,000 and the last 12,000 characters of a long result. A lead reads its guide and the
   model list together, so in four benchmark builds the end of the guide and part of the list were cut out. The guide
   now ends with the models, and a test holds the two under 18,000 characters. Also, where agents review only finished
   work, an agent whose part is the only one still out is told once, after eight minutes, that the others are in: in
-  past builds the last part ran alone for 3.4 minutes on average and 12.6 at worst. Checked by
+  past builds the last part ran alone for 3.4 minutes on average and 12.6 at worst. Four builds with both cost $8.18
+  on average against $8.63 for the four before, with 84.8 features against 85.5 and 25.7 minutes against 24.7: within
+  what one build differs from the next. In two of the four the last part had come back with a conflict, which the word
+  did not cover then and does now. Checked by
   `x100-orch/tests/lead_lands.rs` and `x100d/tests/handoff_restart.rs`.
 - **An agent that starts a server as an ordinary command gets its turn back after two minutes (2026-12-28, issue
   217).** In 2 of 14 benchmark builds an agent sat behind `python3 -m http.server` for more than nine minutes, until
