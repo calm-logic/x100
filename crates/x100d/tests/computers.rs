@@ -321,9 +321,10 @@ async fn a_phone_paired_with_one_computer_reads_the_other_and_is_revoked_on_both
     }
 
     let device = mac.phones().await[0].device;
-    mac.client.request(RevokeDevice { device }).await.unwrap();
+    let revoked = mac.client.request(RevokeDevice { device }).await.unwrap();
+    assert_eq!(revoked, RevokedDevice::default());
+    assert_eq!(pc.phones().await, []);
     on_mac.closed().await;
-    pc.until_phones(0).await;
     on_pc.closed().await;
     assert_eq!(
         Link::open(&other).await.sign_in(&phone).await,
@@ -526,6 +527,85 @@ async fn a_message_from_outside_answers_only_what_its_two_agents_wrote() {
         assert_eq!(held, answers.map(|()| last), "{body}");
         last = id;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn revoking_a_phone_names_the_computer_that_could_not_be_told() {
+    let (pc, mac) = linked().await;
+    let phone = Phone::new();
+    pc.pair(&phone).await;
+    let device = mac.until_phones(1).await[0].device;
+    mac.gateway(false, None).await;
+    let name = pc.until_linked(false).await.name;
+    let revoked = pc.client.request(RevokeDevice { device }).await.unwrap();
+    assert_eq!(revoked.still_accepted_on, [name]);
+    assert_eq!(pc.phones().await, []);
+    assert_eq!(mac.phones().await.len(), 1);
+    mac.gateway(true, Some(0)).await;
+    mac.until_phones(0).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phone_paired_with_both_before_they_were_linked_is_revoked_on_both() {
+    let (pc, mac) = (Computer::start().await, Computer::start().await);
+    let phone = Phone::new();
+    let offers = [pc.pair(&phone).await, mac.pair(&phone).await];
+    assert_ne!(pc.phones().await[0].device, mac.phones().await[0].device);
+    pc.link(&mac.code().await.uri).await.expect("they link");
+    pc.until_linked(true).await;
+    mac.until_linked(true).await;
+
+    let device = pc.phones().await[0].device;
+    let revoked = pc.client.request(RevokeDevice { device }).await.unwrap();
+    assert_eq!(revoked, RevokedDevice::default());
+    tokio::time::sleep(LOOK_EVERY * 5).await;
+    for (computer, offer) in [&pc, &mac].into_iter().zip(&offers) {
+        assert_eq!(computer.phones().await, []);
+        assert_eq!(
+            Link::open(offer).await.sign_in(&phone).await,
+            code(ErrorCode::NotFound)
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_revoked_phone_does_not_come_back_from_a_computer_two_links_away() {
+    let [near, middle, far] = [
+        Computer::start().await,
+        Computer::start().await,
+        Computer::start().await,
+    ];
+    let phone = Phone::new();
+    near.pair(&phone).await;
+    far.pair(&phone).await;
+    for other in [&near, &far] {
+        let code = other.code().await;
+        middle.link(&code.uri).await.expect("they link");
+        other.until_linked(true).await;
+    }
+    middle.until_phones(1).await;
+    far.gateway(false, None).await;
+    eventually("the far computer is out of reach", async || {
+        let linked = middle.computers().await;
+        (linked.iter().filter(|c| c.reachable).count() == 1).then_some(())
+    })
+    .await;
+
+    let device = near.phones().await[0].device;
+    let revoked = near.client.request(RevokeDevice { device }).await.unwrap();
+    assert_eq!(revoked, RevokedDevice::default());
+    assert_eq!(middle.phones().await, []);
+    assert_eq!(far.phones().await.len(), 1);
+    far.gateway(true, Some(0)).await;
+    far.until_phones(0).await;
+    tokio::time::sleep(LOOK_EVERY * 5).await;
+    for computer in [&near, &middle, &far] {
+        assert_eq!(computer.phones().await, []);
+    }
+
+    far.pair(&phone).await;
+    middle.until_phones(1).await;
+    assert_eq!(near.phones().await, []);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
