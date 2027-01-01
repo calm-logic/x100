@@ -44,6 +44,7 @@ review_after   agents_review finished_work_is_reviewed_once_and_reads_the_same_a
 lead_lands     agents_review what_the_lead_landed_itself_reads_the_same_after_a_restart
 long_pause     handoff_restart a_project_with_long_pauses_keeps_the_long_cache_after_a_restart
 unreported     handoff_restart a_lead_told_that_every_part_is_in_is_not_told_again_after_a_restart
+last_part      handoff_restart the_last_part_told_that_the_others_are_in_is_not_told_again_after_a_restart
 accounts       accounts      accounts_of_every_kind_read_the_same_after_a_restart
 gateway        gateway       revoking_a_phone_ends_its_session_and_its_sign_in
 computers      computers     a_shared_phone_leaves_with_its_computer_unless_it_was_paired_here_too

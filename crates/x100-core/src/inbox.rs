@@ -112,7 +112,7 @@ impl InboxItem {
 
     pub fn is_only_for_the_running_turn(&self) -> bool {
         matches!(self, InboxItem::Stuck { work, .. }
-            if work.iter().all(|w| matches!(w, StuckWork::Unreported { .. })))
+            if work.iter().all(StuckWork::is_only_for_the_running_turn))
     }
 }
 

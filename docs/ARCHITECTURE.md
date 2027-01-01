@@ -597,6 +597,12 @@ piece of stuck work under it, urgent before normal before later, then the oldest
   builder has no version yet. Told to the lead in its running turn, as a steer. It wakes nobody: if the turn ends
   first, it waits for the next one. The lead's own landings are not parts (`ProjectState::every_part_in_since`).
   From the same moment `delegate` is refused once for a new part, and the same call made again goes through.
+- `StuckWork::LastPart { task, since }` (**proposed, 2026-12-30**, issue 202): where agents review only finished
+  work, one part is still at work and every other part handed out is finished. Told to the agent that holds it, in
+  its running turn, as a steer: report if the part does what its task asks, else do only what is missing. It comes
+  `LAST_ALONE` (1 minute) after the others came in, and not before the part has had `LAST_HAS_HAD` (8 minutes).
+  Like the one above it wakes nobody, and it is told once (`ProjectState::last_part_since`). A part that x100 sent
+  back, for a conflict or a failed check, is still at work.
 
 The builder is told none of these: the project lead's own waits, and reports the builder has not reviewed, are on
 the builder's list instead. A task the builder stopped, or an agent a stop holds, is not stuck.
@@ -829,7 +835,9 @@ connection setup. The run shows them separately, followed by the input that star
   already quoted in full without files. A change of conversation brings a short excerpt from the
   destination. The lead gets its current task from that conversation, with the project board shared. Further turns and steers use the same session without repeating the setup.
 
-The agent can ask `load_skill` for `x100:workflow` (the full guide for its role) and `x100:specs`
+The agent can ask `load_skill` for `x100:workflow` (the full guide for its role, ending with the models it can
+delegate to, and short enough together that Claude Code shows all of it when it is read with other results;
+**proposed, 2026-12-30**, issue 202) and `x100:specs`
 (heading links and the rules for linking tasks). A lead or worker can also ask for `x100:models`
 (the project's allowed models and effort levels) and `x100:activity` (recent work, calls and discussion).
 The description of `delegate` points to the live catalogue, so a model change does not rewrite the tool
@@ -1953,7 +1961,7 @@ and its task open (tsk_01M8JJVSTY92NFNZE6SKAFR9BD, `x100d/tests/done_on_main.rs`
 
 **As built (2026-12-16)** A steer is a builder or supervisor comment on the running task, a direct builder
 message to the agent, a message from above it in the run lineage, or the watchdog's word that every part is in
-(`StuckWork::Unreported`). Builder messages to the lead can steer
+(`StuckWork::Unreported`) or that the agent's own part is the last one out (`StuckWork::LastPart`). Builder messages to the lead can steer
 its current conversation. Other conversations and private turns stay separate. The project loop tells the busy connection
 when a comment or message arrives and when the project resumes. Both Codex adapters announce `SteerReady`
 once `turn/start` gives the turn id. A user item that completed first confirms input only if the id matches.
