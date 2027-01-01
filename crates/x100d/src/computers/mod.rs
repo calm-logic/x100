@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
+use x100_core::bytes::Bytes;
 use x100_core::event::DaemonEvent;
 use x100_core::id::{ComputerId, DeviceId};
 use x100_core::outside::{ComputerAgents, OutsideMessage, ProjectAgents};
@@ -103,7 +104,16 @@ impl Line {
 
     async fn read(&self, hub: &Hub, id: ComputerId) -> Result<Vec<ProjectAgents>, Failed> {
         let gateway = gateway::reached_at(hub).ok_or_else(off)?.0;
-        let view = self.call(hub, id, ReadComputer { gateway }).await?;
+        let view = self
+            .call(
+                hub,
+                id,
+                ReadComputer {
+                    gateway,
+                    revoked: Vec::new(),
+                },
+            )
+            .await?;
         merge_phones(hub, id, &view)
             .await
             .map_err(Failed::Unreachable)?;
@@ -131,56 +141,92 @@ async fn sign_in(hub: &Hub, id: ComputerId) -> Result<Dialed, Failed> {
 
 async fn append(hub: &Hub, events: Vec<DaemonEvent>) -> Result<(), String> {
     let log = hub.log.clone();
-    blocking(move || {
-        for event in events {
-            log.append(Actor::Builder, event)?;
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e: x100_store::Error| e.to_string())
+    let events = events.into_iter().map(|e| (Actor::Builder, e)).collect();
+    blocking(move || log.append_all(events))
+        .await
+        .map(drop)
+        .map_err(|e| e.to_string())
 }
 
 async fn merge_phones(hub: &Hub, from: ComputerId, view: &ComputerView) -> Result<(), String> {
     let _one_at_a_time = hub.gateway.changing.lock().await;
-    let (gone, new) = hub.log.with_state(|s| {
-        let gone: Vec<DeviceId> = view
-            .revoked
-            .iter()
-            .copied()
-            .filter(|d| s.device(*d).is_some())
-            .collect();
-        let new: Vec<_> = view
-            .phones
+    drop_phones(hub, &view.revoked).await?;
+    let offered: Vec<_> = hub.log.with_state(|s| {
+        view.phones
             .iter()
             .filter(|p| {
                 !s.revoked_devices().contains(&p.device) && !view.revoked.contains(&p.device)
             })
             .filter(|p| s.device(p.device).is_none())
-            .filter(|p| {
-                s.device_with_key(&p.key)
-                    .is_none_or(|held| gone.contains(&held))
-            })
             .filter(|p| auth::point(&p.key.0).is_some() && pairing::device_name(&p.name).is_some())
             .cloned()
-            .collect();
-        (gone, new)
+            .collect()
     });
-    let events = gone
-        .iter()
-        .map(|device| DaemonEvent::DeviceRevoked { device: *device })
-        .chain(new.into_iter().map(|p| DaemonEvent::DevicePaired {
-            device: p.device,
-            name: p.name,
-            key: p.key,
-            from: Some(from),
-        }))
-        .collect();
-    append(hub, events).await?;
-    for device in gone {
-        hub.gateway.end_sessions(Guest::Phone(device));
+    for phone in offered {
+        let held = hub.log.with_state(|s| {
+            let held = s.device_with_key(&phone.key)?;
+            Some((held, s.device(held)?.from))
+        });
+        if held.is_some_and(|(held, _)| held < phone.device) {
+            continue;
+        }
+        let replaced = held.map(|(device, _)| device);
+        let paired = DaemonEvent::DevicePaired {
+            device: phone.device,
+            name: phone.name,
+            key: phone.key,
+            from: held.map_or(Some(from), |(_, from)| from),
+        };
+        let events = replaced
+            .map(|device| DaemonEvent::DeviceRevoked { device })
+            .into_iter()
+            .chain([paired])
+            .collect();
+        append(hub, events).await?;
+        if let Some(device) = replaced {
+            hub.gateway.end_sessions(Guest::Phone(device));
+        }
     }
     Ok(())
+}
+
+async fn drop_phones(hub: &Hub, revoked: &[DeviceId]) -> Result<(), String> {
+    for device in revoked.iter().copied() {
+        if hub.log.with_state(|s| s.device(device).is_some()) {
+            append(hub, vec![DaemonEvent::DeviceRevoked { device }]).await?;
+            hub.gateway.end_sessions(Guest::Phone(device));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn unpair(hub: &Hub, revoked: &[DeviceId]) -> Result<(), String> {
+    if revoked.is_empty() {
+        return Ok(());
+    }
+    let _one_at_a_time = hub.gateway.changing.lock().await;
+    drop_phones(hub, revoked).await
+}
+
+pub(crate) async fn still_accept(hub: &Hub, device: DeviceId, key: &Bytes) -> Vec<String> {
+    let linked: Vec<_> = hub
+        .log
+        .with_state(|s| s.computers().map(|(id, c)| (id, c.name.clone())).collect());
+    let asked = linked.into_iter().map(|(id, name)| async move {
+        let refused = tokio::time::timeout(LIST_WITHIN, refuses(hub, id, device, key)).await;
+        (refused != Ok(true)).then_some(name)
+    });
+    let answered = futures_util::future::join_all(asked).await;
+    answered.into_iter().flatten().collect()
+}
+
+async fn refuses(hub: &Hub, id: ComputerId, device: DeviceId, key: &Bytes) -> bool {
+    let Some((gateway, _)) = gateway::reached_at(hub) else {
+        return false;
+    };
+    let revoked = vec![device];
+    let view = tell(hub, id, ReadComputer { gateway, revoked }).await;
+    view.is_ok_and(|v| v.refuses.contains(&device) && v.phones.iter().all(|p| p.key != *key))
 }
 
 impl Computers {
@@ -307,9 +353,9 @@ pub(crate) async fn tell<M: Method + Clone>(
     line.call(hub, id, params).await
 }
 
-pub(crate) fn public_key(identity: &Identity) -> x100_core::bytes::Bytes {
+pub(crate) fn public_key(identity: &Identity) -> Bytes {
     use rcgen::PublicKeyData;
-    x100_core::bytes::Bytes(identity.key.subject_public_key_info())
+    Bytes(identity.key.subject_public_key_info())
 }
 
 pub(crate) struct Reaching(pub(crate) Weak<Hub>);

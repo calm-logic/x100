@@ -89,7 +89,12 @@ pub fn samples() -> Vec<Sample> {
                 }],
             },
         ),
-        s(RevokeDevice { device }, Done {}),
+        s(
+            RevokeDevice { device },
+            RevokedDevice {
+                still_accepted_on: vec!["mac".into()],
+            },
+        ),
         s(
             ListComputers {},
             ComputerList {
@@ -131,6 +136,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ReadComputer {
                 gateway: "wss://192.168.1.20:8443".into(),
+                revoked: vec![id(DeviceId::new, 3)],
             },
             ComputerView {
                 name: "mac".into(),
@@ -140,6 +146,7 @@ pub fn samples() -> Vec<Sample> {
                     key,
                 }],
                 revoked: vec![id(DeviceId::new, 2)],
+                refuses: vec![id(DeviceId::new, 3)],
                 projects: vec![ProjectAgents {
                     project,
                     name: "Fernleaf".into(),

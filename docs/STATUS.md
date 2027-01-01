@@ -275,6 +275,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
   launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+- **Revoking a phone says where it may still get in (2026-12-31).** The linked computers were left to find out by
+  themselves, and nothing said so when one could not be reached. Now each is told at once, and `x100 devices revoke`
+  names those that did not confirm. A phone paired with two computers before they were linked gets one id on both.
+  Checked by `x100d/tests/computers.rs` with two daemons on one Mac. Not checked: two real computers and a real phone.
 - **Computers are linked, and their agents write to each other (2026-12-28).** `x100 computers link` links two daemons
   with a one-time code. A phone paired with one signs in to both, lists their projects and waiting items together,
   and makes a project on either. An agent finds agents of other projects with `other_agents` and writes to them with

@@ -708,8 +708,10 @@ methods! {
     /// The paired phones.
     ListDevices, "devices.list", ListDevices => DeviceList, [];
 
-    /// Unpairs a phone and closes its connections.
-    RevokeDevice, "devices.revoke", RevokeDevice => Done, [NotFound];
+    /// Unpairs a phone and closes its connections, here and on every linked computer.
+    /// `still_accepted_on` names the linked computers that have not confirmed it within a few
+    /// seconds. Such a computer may let the phone in until it next reaches this one.
+    RevokeDevice, "devices.revoke", RevokeDevice => RevokedDevice, [NotFound];
 
     /// This computer's name and the computers linked to it, with the gateway address and
     /// certificate fingerprint of each. A paired phone may read it: its key is known on every
@@ -734,7 +736,9 @@ methods! {
     JoinComputer, "computers.join", JoinComputer => ComputerJoined, [NotFound, InvalidRequest, Rejected];
 
     /// What a linked computer may know: this one's name, its paired and revoked phones, and the
-    /// agents of its projects that can be written to. Only for a linked computer.
+    /// agents of its projects that can be written to. The caller may name phones it has just
+    /// revoked: they are unpaired here first, and `refuses` confirms each. Only for a linked
+    /// computer.
     ReadComputer, "computers.read", ReadComputer => ComputerView, [Rejected];
 
     /// Gives a message from an agent of the linked computer to an agent here. The same message sent

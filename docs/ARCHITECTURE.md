@@ -6805,7 +6805,10 @@ A command that an agent here runs on another machine is a separate thing and nee
 - **Phones are shared.** A phone paired with one computer may sign in to every computer linked to that one, with the
   same key. It learns their addresses from `computers.list` and connects to each directly, so no project passes
   through another daemon. Only the phones paired with a computer itself are passed on. Revoking a phone anywhere
-  revokes it on every linked computer. A revoked id is kept, so that a computer that was off cannot bring it back.
+  revokes it on every linked computer. Each is told at once and confirms it. `x100 devices revoke` names every computer
+  that did not confirm within 5 seconds, because such a computer may let the phone in until it next reaches this one.
+  A revoked id is kept, so that a computer that was off cannot bring it back. A phone that was paired with two computers
+  before they were linked has two ids: both computers keep the lower one, so that revoking it once is enough.
 - **Ending it.** `x100 computers unlink` ends the link on both sides and unpairs the phones that came with it. A
   computer that was off hears of it when it is refused three times in a row.
 - **What a link is worth.** A linked computer can let its phones in here and write to the agents here. With
