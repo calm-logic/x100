@@ -15,7 +15,7 @@ use x100_core::action::{Action, Request};
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId, InboxItemId};
 use x100_core::run::{self, Lease};
-use x100_core::tool::{Recipient, ToolCall};
+use x100_core::tool::ToolCall;
 use x100_harness::ToolEndpoint;
 use x100_harness::fake::{DaemonTools, Pending};
 use x100_integrations::Integrations;
@@ -151,6 +151,7 @@ impl Desk {
                 .map(|s| s.private().clone())
                 .unwrap_or_default(),
             suppress_comment_wake: false,
+            goes_to: None,
         }
     }
 
@@ -269,15 +270,8 @@ impl Desk {
         let (lease, tool) = (ticket.lease, Tool::of(&call));
         let call = crate::redact::value(&self.redactor, &call)
             .ok_or("the call could not be cleared of credential values, so it is refused")?;
-        if let ToolCall::Message {
-            to: Recipient::Agent(to),
-            ..
-        } = &call
-            && ticket.ctx.store.log.with_state(|s| s.agent(*to).is_none())
-        {
-            return self.message_outside(ticket, call).await;
-        }
         let mut using = self.using(&call).await;
+        using.goes_to = self.goes_to(ticket, &call).await;
         if let ToolCall::Comment {
             on, text, mentions, ..
         } = &call
@@ -389,6 +383,10 @@ impl Desk {
             }
             Ok(Done::ClassifyBatch(pending)) => {
                 crate::triage::finish_classify_batch(Arc::clone(&ticket.ctx), shared, pending).await
+            }
+            Ok(Done::Outside(pending)) => {
+                let computers = self.computers.get().cloned();
+                elsewhere::finish(Arc::clone(&ticket.ctx), shared, computers, pending).await
             }
         }
     }
@@ -553,6 +551,16 @@ impl Desk {
                     pending,
                 ));
                 Ok("Batch classification is under way.".into())
+            }
+            Ok(Done::Outside(pending)) => {
+                let computers = self.computers.get().cloned();
+                tokio::spawn(elsewhere::finish(
+                    Arc::clone(ctx),
+                    shared,
+                    computers,
+                    pending,
+                ));
+                Ok("The message is being sent.".into())
             }
             Err(Outcome::Fenced(why) | Outcome::Refused(why)) => Err(why),
         }
