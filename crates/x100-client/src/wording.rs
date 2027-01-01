@@ -892,14 +892,19 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
             leases::failure(failure)
         ),
         InboxItem::Stuck { work, .. } if item.is_only_for_the_running_turn() => format!(
-            "word from the watchdog that every part of {} is in and not reported",
+            "word from the watchdog that {}",
             work.iter()
                 .filter_map(|w| match w {
-                    StuckWork::Unreported { task, .. } => Some(n.task(*task)),
+                    StuckWork::Unreported { task, .. } => Some(format!(
+                        "every part of {} is in and not reported",
+                        n.task(*task)
+                    )),
+                    StuckWork::LastPart { task, .. } =>
+                        Some(format!("every part but {} is in", n.task(*task))),
                     _ => None,
                 })
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join(", and that ")
         ),
         InboxItem::Stuck { work, .. } => format!(
             "word from the watchdog that {} piece{} of work under it {} stuck",

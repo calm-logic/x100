@@ -248,10 +248,7 @@ impl ProjectState {
         if !self.wants_review_after(whole) {
             return None;
         }
-        let parts: Vec<_> = self
-            .subtasks(whole)
-            .filter(|t| !self.is_a_landing_of(held.assignee, t.task.id))
-            .collect();
+        let parts = self.parts_handed_out(whole, held.assignee);
         if !parts.iter().all(|t| t.state.is_finished()) {
             return None;
         }
@@ -262,6 +259,33 @@ impl ProjectState {
             .map(|(seq, ..)| *seq)
             .max()?;
         (!self.builder_wrote_after(whole, settled)).then_some(since)
+    }
+
+    pub fn last_part_since(&self, part: TaskId) -> Option<Timestamp> {
+        let last = self.tasks.get(&part)?;
+        let whole = last.task.parent?;
+        let holder = last.state.worked_by()?;
+        let TaskState::InProgress(held) = &self.tasks.get(&whole)?.state else {
+            return None;
+        };
+        if !self.wants_review_after(whole) || holder == held.assignee {
+            return None;
+        }
+        let others: Vec<_> = self
+            .parts_handed_out(whole, held.assignee)
+            .into_iter()
+            .filter(|t| t.task.id != part)
+            .collect();
+        if !others.iter().all(|t| t.state.is_finished()) {
+            return None;
+        }
+        others.iter().filter_map(|t| t.done_at).max()
+    }
+
+    fn parts_handed_out(&self, whole: TaskId, holder: AgentId) -> Vec<&TaskRecord> {
+        self.subtasks(whole)
+            .filter(|t| !self.is_a_landing_of(holder, t.task.id))
+            .collect()
     }
 
     fn builder_wrote_after(&self, whole: TaskId, seq: Seq) -> bool {
