@@ -31,6 +31,7 @@ pub(super) enum Done {
     RemoteRepo(Box<crate::integrate::PendingRemoteRepo>),
     UpsertHomebox(Box<crate::integrate::PendingUpsertHomebox>),
     ClassifyBatch(Box<crate::triage::PendingClassifyBatch>),
+    Outside(Box<super::elsewhere::PendingMessage>),
 }
 
 pub(super) struct Using {
@@ -43,6 +44,7 @@ pub(super) struct Using {
     pub recorder: Option<Arc<dyn x100_recorder::Record>>,
     pub private: crate::access::Private,
     pub suppress_comment_wake: bool,
+    pub goes_to: Option<String>,
 }
 
 pub(super) fn carry_out(
@@ -61,7 +63,13 @@ pub(super) fn carry_out(
         agent,
         request: Request::Tool { lease, call },
     };
-    let ruling = w.read(|s| gate::rule(s, &action));
+    let ruling = match (w.read(|s| gate::rule(s, &action)), &using.goes_to) {
+        (Ruling::Hold(mut rated), Some(to)) => {
+            rated.why = format!("{} It goes to {to}.", rated.why);
+            Ruling::Hold(rated)
+        }
+        (ruling, _) => ruling,
+    };
     let planned = plan(ctx, &w, using, &action);
     let done = if let Err(refusal) = planned {
         let allowed = Ruling::Allow(ruling.classification().clone());
@@ -322,6 +330,14 @@ pub(super) fn execute(
                 tell,
             },
         )));
+    }
+    if let Some(sending) = plan.outside {
+        append(w, head)?;
+        return Ok(Done::Outside(Box::new(super::elsewhere::PendingMessage {
+            action: action.clone(),
+            sending,
+            tell,
+        })));
     }
     let lease_task = w.read(|s| s.lease(lease).and_then(|d| d.run.task));
     let lease_work = w.read(|s| {
