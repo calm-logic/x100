@@ -1352,11 +1352,33 @@ fn every_agent_is_told_when_to_stop_and_the_lead_to_say_what_is_good_enough() {
         assert!(!reviewer.contains(stop), "{reviewer}");
     }
     for agents in x100_core::review::AgentsReview::ALL {
-        let late =
-            "When a part lands and another has long been at work alone, look at how far it is";
+        let late = "When one agent is still at work and every other part is in, x100 tells it so";
         assert!(guide::guide(true, true, agents).contains(late));
         assert!(!guide::guide(false, true, agents).contains(late));
     }
+}
+
+#[test]
+fn a_guide_and_the_models_after_it_fit_the_part_of_a_result_a_harness_shows() {
+    const SHOWN: usize = 18_000;
+    const MODELS: usize = 2_000;
+    for (lead, agents) in [true, false]
+        .into_iter()
+        .flat_map(|lead| x100_core::review::AgentsReview::ALL.map(|agents| (lead, agents)))
+    {
+        let len = guide::guide(lead, true, agents).chars().count();
+        assert!(len + MODELS <= SHOWN, "lead {lead}, {agents:?}: {len}");
+    }
+}
+
+#[test]
+fn a_guide_says_who_reviews_a_part_once() {
+    let whole = guide::guide(true, true, x100_core::review::AgentsReview::FinishedWork);
+    assert!(whole.contains("nobody reviews it on its own"), "{whole}");
+    assert!(
+        !whole.contains("Each report is reviewed by a Review run"),
+        "{whole}"
+    );
 }
 
 #[test]

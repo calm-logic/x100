@@ -82,7 +82,15 @@ impl Reference {
 
     fn read(self, at: &At) -> Result<Plan, Refusal> {
         let reply = match self {
-            Reference::Workflow => crate::pack::workflow(at.state, at.purpose(), at.is_lead()),
+            Reference::Workflow => {
+                let guide = crate::pack::workflow(at.state, at.purpose(), at.is_lead());
+                match at.ctx.daemon.filter(|_| Reference::Models.is_open_to(at)) {
+                    Some(daemon) => {
+                        format!("{guide}\n{}", format_allowed_models(daemon, at.project))
+                    }
+                    None => guide,
+                }
+            }
             Reference::Models => {
                 let daemon = at.ctx.daemon.ok_or("no model catalogue is available")?;
                 format_allowed_models(daemon, at.project)
@@ -178,7 +186,7 @@ fn format_allowed_models(d: &DaemonState, project: &Project) -> String {
         ));
     }
     format!(
-        "Allowed models and efforts. Follow the builder’s model choices and pass them down. Pick stronger models for hard architecture, security, concurrency or merge work. Include compatible alternatives on other allowed harnesses so the task can fail over.\n{}",
+        "Allowed models and efforts for `models` on `delegate`. Follow the builder’s model choices and pass them down. Pick stronger models for hard architecture, security, concurrency or merge work. Include alternatives on other allowed harnesses so the task can fail over.\n{}",
         lines.join("\n")
     )
 }
