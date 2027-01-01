@@ -148,18 +148,18 @@ pub(crate) fn devices(hub: &Hub, _: ListDevices) -> DeviceList {
 
 pub(crate) async fn revoke(hub: &Hub, p: RevokeDevice) -> Result<RevokedDevice, RpcError> {
     let device = p.device;
-    let key = {
+    {
         let _one_at_a_time = hub.gateway.changing.lock().await;
-        let key = hub
-            .log
-            .with_state(|s| s.device(device).map(|d| d.key.clone()))
-            .ok_or_else(|| RpcError::new(ErrorCode::NotFound, format!("no device {device}")))?;
-        append(hub, DaemonEvent::DeviceRevoked { device }).await?;
+        if hub.log.with_state(|s| s.device(device).is_none()) {
+            let why = format!("no device {device}");
+            return Err(RpcError::new(ErrorCode::NotFound, why));
+        }
+        let learned = None;
+        append(hub, DaemonEvent::DeviceRevoked { device, learned }).await?;
         hub.gateway.end_sessions(Guest::Phone(device));
-        key
-    };
+    }
     Ok(RevokedDevice {
-        still_accepted_on: computers::still_accept(hub, device, &key).await,
+        still_accepted_on: computers::still_accept(hub, device).await,
     })
 }
 

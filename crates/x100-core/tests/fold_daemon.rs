@@ -292,3 +292,80 @@ mod machines {
         );
     }
 }
+
+mod phones {
+    use x100_core::bytes::Bytes;
+    use x100_core::event::{DaemonEvent as D, Envelope, Revocation, Seq};
+    use x100_core::fold::Corrupt;
+    use x100_core::id::{DeviceId, Ulid};
+    use x100_core::party::Actor;
+
+    use super::*;
+
+    fn apply(s: &mut DaemonState, at: u64, event: D) -> Result<(), Corrupt> {
+        let e = Envelope {
+            seq: Seq(s.seq().unwrap().0 + 1),
+            at: Timestamp::from_millis(at),
+            by: Actor::Builder,
+            event,
+        };
+        s.apply(&e).map(|_| ()).map_err(|e| *e.cause)
+    }
+
+    fn made(at: u64) -> DeviceId {
+        DeviceId::new(Ulid::from_parts(at, 1))
+    }
+
+    fn paired(device: DeviceId, key: u8) -> D {
+        D::DevicePaired {
+            device,
+            name: "Pixel".into(),
+            key: Bytes(vec![key]),
+            from: None,
+        }
+    }
+
+    fn learned(device: DeviceId, key: u8, at: u64) -> D {
+        D::DeviceRevoked {
+            device,
+            learned: Some(Revocation {
+                key: Bytes(vec![key]),
+                at: Timestamp::from_millis(at),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_revocation_learned_from_elsewhere_goes_by_the_key_and_the_time() {
+        let (ours, theirs) = (made(10_000_000), made(10_000_001));
+        for (at, left) in [(10_000_500, 0), (9_999_999, 1)] {
+            let mut s = state();
+            apply(&mut s, 10_000_000, paired(ours, 1)).unwrap();
+            apply(&mut s, 10_001_000, learned(theirs, 1, at)).unwrap();
+            assert_eq!(s.devices().count(), left, "{at}");
+            assert!(s.is_revoked(theirs, &Bytes(vec![1])));
+        }
+    }
+
+    #[test]
+    fn a_revoked_key_is_taken_again_only_under_an_id_made_later() {
+        let mut s = state();
+        let first = made(10_000_000);
+        apply(&mut s, 10_000_000, paired(first, 1)).unwrap();
+        let learned = None;
+        let device = first;
+        apply(&mut s, 10_005_000, D::DeviceRevoked { device, learned }).unwrap();
+        let (one, two) = (Bytes(vec![1]), Bytes(vec![2]));
+        assert!(s.is_revoked(made(10_004_999), &one));
+        assert!(!s.is_revoked(made(10_005_001), &one));
+        assert!(!s.is_revoked(made(10_004_999), &two));
+    }
+
+    #[test]
+    fn a_phone_that_was_never_here_is_revoked_only_with_its_key() {
+        let mut s = state();
+        let device = made(10_000_000);
+        let learned = None;
+        assert!(apply(&mut s, 1, D::DeviceRevoked { device, learned }).is_err());
+    }
+}

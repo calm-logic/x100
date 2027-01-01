@@ -226,10 +226,12 @@ pub(crate) async fn read(
             })
             .collect(),
         revoked: s.revoked_devices().iter().copied().collect(),
+        revoked_phones: computers::revoked_phones(s),
         refuses: p
             .revoked
             .into_iter()
-            .filter(|d| s.device(*d).is_none())
+            .filter(|p| s.device_with_key(&p.key).is_none())
+            .map(|p| p.device)
             .collect(),
         projects,
     }))

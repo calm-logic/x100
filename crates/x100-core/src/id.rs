@@ -100,6 +100,12 @@ ids! {
     ComputerId => "cmp";
 }
 
+impl DeviceId {
+    pub fn made(self) -> crate::time::Timestamp {
+        crate::time::Timestamp::from_millis(self.0.timestamp_ms())
+    }
+}
+
 impl CodebaseId {
     pub const fn primary() -> Self {
         Self::from_u128(1)

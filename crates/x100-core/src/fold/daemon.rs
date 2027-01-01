@@ -8,7 +8,7 @@ use crate::bytes::Bytes;
 use crate::capacity::{Account, Backoff, UsageWindow};
 use crate::credential::Credential;
 use crate::environment::remote::RemoteOperation;
-use crate::event::{DaemonEvent, Envelope, Seq};
+use crate::event::{DaemonEvent, Envelope, Revocation, Seq};
 use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine};
 use crate::id::{ComputerId, CredentialRef, DeviceId, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{self, DaemonJob, JobEvent};
@@ -97,6 +97,15 @@ pub struct DeviceRecord {
     pub from: Option<ComputerId>,
 }
 
+impl DeviceRecord {
+    fn since(&self, id: DeviceId) -> Timestamp {
+        match self.from {
+            None => self.paired,
+            Some(_) => id.made(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ComputerRecord {
     pub name: String,
@@ -122,6 +131,8 @@ pub struct DaemonState {
     devices: BTreeMap<DeviceId, DeviceRecord>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     revoked: BTreeSet<DeviceId>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    revocations: BTreeMap<DeviceId, Revocation>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     computers: BTreeMap<ComputerId, ComputerRecord>,
 }
@@ -483,13 +494,20 @@ impl DaemonState {
                 }
                 ch.part(DaemonPart::Devices).record(record);
             }
-            D::DeviceRevoked { device } => {
+            D::DeviceRevoked { device, learned } => {
                 let record = Record::Device(*device);
                 if e.by != Actor::Builder {
                     return Err((Some(record), Corrupt::BuildersOnly));
                 }
-                self.devices.remove(device).ok_or(unknown(record))?;
+                let held = self.devices.remove(device);
+                let revocation = learned
+                    .clone()
+                    .or_else(|| held.map(|d| Revocation { key: d.key, at }))
+                    .ok_or(unknown(record))?;
+                self.devices
+                    .retain(|id, d| d.key != revocation.key || d.since(*id) > revocation.at);
                 self.revoked.insert(*device);
+                self.revocations.insert(*device, revocation);
                 ch.part(DaemonPart::Devices).record(record);
             }
             D::ComputerLinked {
@@ -735,6 +753,15 @@ impl DaemonState {
 
     pub fn revoked_devices(&self) -> &BTreeSet<DeviceId> {
         &self.revoked
+    }
+
+    pub fn revocations(&self) -> impl Iterator<Item = (DeviceId, &Revocation)> {
+        self.revocations.iter().map(|(id, r)| (*id, r))
+    }
+
+    pub fn is_revoked(&self, device: DeviceId, key: &Bytes) -> bool {
+        let before = |r: &Revocation| r.key == *key && device.made() <= r.at;
+        self.revoked.contains(&device) || self.revocations.values().any(before)
     }
 
     pub fn computers(&self) -> impl Iterator<Item = (ComputerId, &ComputerRecord)> {

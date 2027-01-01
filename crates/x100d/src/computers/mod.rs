@@ -7,12 +7,13 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use x100_core::bytes::Bytes;
-use x100_core::event::DaemonEvent;
+use x100_core::event::{DaemonEvent, Revocation};
+use x100_core::fold::DaemonState;
 use x100_core::id::{ComputerId, DeviceId};
 use x100_core::outside::{ComputerAgents, OutsideMessage, ProjectAgents};
 use x100_core::party::Actor;
 use x100_orch::{Answered, Computers as Reach};
-use x100_proto::{ComputerView, Method, ReadComputer};
+use x100_proto::{ComputerView, Method, ReadComputer, RevokedPhone};
 
 use crate::gateway::identity::Identity;
 use crate::gateway::pairing::Pairing;
@@ -150,83 +151,101 @@ async fn append(hub: &Hub, events: Vec<DaemonEvent>) -> Result<(), String> {
 
 async fn merge_phones(hub: &Hub, from: ComputerId, view: &ComputerView) -> Result<(), String> {
     let _one_at_a_time = hub.gateway.changing.lock().await;
-    drop_phones(hub, &view.revoked).await?;
-    let offered: Vec<_> = hub.log.with_state(|s| {
+    for device in view.revoked.iter().copied() {
+        let phone = view.revoked_phones.iter().find(|p| p.device == device);
+        drop_phone(hub, device, phone).await?;
+    }
+    let new = hub.log.with_state(|s| {
         view.phones
             .iter()
-            .filter(|p| {
-                !s.revoked_devices().contains(&p.device) && !view.revoked.contains(&p.device)
-            })
-            .filter(|p| s.device(p.device).is_none())
+            .filter(|p| !view.revoked.contains(&p.device) && !s.is_revoked(p.device, &p.key))
+            .filter(|p| s.device(p.device).is_none() && s.device_with_key(&p.key).is_none())
             .filter(|p| auth::point(&p.key.0).is_some() && pairing::device_name(&p.name).is_some())
             .cloned()
+            .map(|p| DaemonEvent::DevicePaired {
+                device: p.device,
+                name: p.name,
+                key: p.key,
+                from: Some(from),
+            })
             .collect()
     });
-    for phone in offered {
-        let held = hub.log.with_state(|s| {
-            let held = s.device_with_key(&phone.key)?;
-            Some((held, s.device(held)?.from))
-        });
-        if held.is_some_and(|(held, _)| held < phone.device) {
-            continue;
-        }
-        let replaced = held.map(|(device, _)| device);
-        let paired = DaemonEvent::DevicePaired {
-            device: phone.device,
-            name: phone.name,
-            key: phone.key,
-            from: held.map_or(Some(from), |(_, from)| from),
-        };
-        let events = replaced
-            .map(|device| DaemonEvent::DeviceRevoked { device })
-            .into_iter()
-            .chain([paired])
-            .collect();
-        append(hub, events).await?;
-        if let Some(device) = replaced {
-            hub.gateway.end_sessions(Guest::Phone(device));
-        }
+    append(hub, new).await
+}
+
+async fn drop_phone(
+    hub: &Hub,
+    device: DeviceId,
+    phone: Option<&RevokedPhone>,
+) -> Result<(), String> {
+    let held = |s: &DaemonState| s.devices().map(|(id, _)| id).collect::<Vec<_>>();
+    let before = hub.log.with_state(|s| {
+        let concerns = phone.is_some() || s.device(device).is_some();
+        (concerns && !s.revoked_devices().contains(&device)).then(|| held(s))
+    });
+    let Some(before) = before else {
+        return Ok(());
+    };
+    let learned = phone.map(|p| Revocation {
+        key: p.key.clone(),
+        at: p.at,
+    });
+    append(hub, vec![DaemonEvent::DeviceRevoked { device, learned }]).await?;
+    let left = hub.log.with_state(held);
+    for gone in before.into_iter().filter(|d| !left.contains(d)) {
+        hub.gateway.end_sessions(Guest::Phone(gone));
     }
     Ok(())
 }
 
-async fn drop_phones(hub: &Hub, revoked: &[DeviceId]) -> Result<(), String> {
-    for device in revoked.iter().copied() {
-        if hub.log.with_state(|s| s.device(device).is_some()) {
-            append(hub, vec![DaemonEvent::DeviceRevoked { device }]).await?;
-            hub.gateway.end_sessions(Guest::Phone(device));
-        }
-    }
-    Ok(())
-}
-
-pub(crate) async fn unpair(hub: &Hub, revoked: &[DeviceId]) -> Result<(), String> {
+pub(crate) async fn unpair(hub: &Hub, revoked: &[RevokedPhone]) -> Result<(), String> {
     if revoked.is_empty() {
         return Ok(());
     }
     let _one_at_a_time = hub.gateway.changing.lock().await;
-    drop_phones(hub, revoked).await
+    for phone in revoked {
+        drop_phone(hub, phone.device, Some(phone)).await?;
+    }
+    Ok(())
 }
 
-pub(crate) async fn still_accept(hub: &Hub, device: DeviceId, key: &Bytes) -> Vec<String> {
-    let linked: Vec<_> = hub
-        .log
-        .with_state(|s| s.computers().map(|(id, c)| (id, c.name.clone())).collect());
+pub(crate) fn revoked_phones(state: &DaemonState) -> Vec<RevokedPhone> {
+    let phones = state.revocations().map(|(device, r)| RevokedPhone {
+        device,
+        key: r.key.clone(),
+        at: r.at,
+    });
+    phones.collect()
+}
+
+pub(crate) async fn still_accept(hub: &Hub, device: DeviceId) -> Vec<String> {
+    let (linked, phone) = hub.log.with_state(|s| {
+        let linked: Vec<_> = s.computers().map(|(id, c)| (id, c.name.clone())).collect();
+        let phones = revoked_phones(s).into_iter();
+        (
+            linked,
+            phones.filter(|p| p.device == device).collect::<Vec<_>>(),
+        )
+    });
+    let phone = &phone;
     let asked = linked.into_iter().map(|(id, name)| async move {
-        let refused = tokio::time::timeout(LIST_WITHIN, refuses(hub, id, device, key)).await;
+        let refused = tokio::time::timeout(LIST_WITHIN, refuses(hub, id, phone)).await;
         (refused != Ok(true)).then_some(name)
     });
     let answered = futures_util::future::join_all(asked).await;
     answered.into_iter().flatten().collect()
 }
 
-async fn refuses(hub: &Hub, id: ComputerId, device: DeviceId, key: &Bytes) -> bool {
+async fn refuses(hub: &Hub, id: ComputerId, revoked: &[RevokedPhone]) -> bool {
     let Some((gateway, _)) = gateway::reached_at(hub) else {
         return false;
     };
-    let revoked = vec![device];
-    let view = tell(hub, id, ReadComputer { gateway, revoked }).await;
-    view.is_ok_and(|v| v.refuses.contains(&device) && v.phones.iter().all(|p| p.key != *key))
+    let told = ReadComputer {
+        gateway,
+        revoked: revoked.to_vec(),
+    };
+    let view = tell(hub, id, told).await;
+    view.is_ok_and(|v| revoked.iter().all(|p| v.refuses.contains(&p.device)))
 }
 
 impl Computers {

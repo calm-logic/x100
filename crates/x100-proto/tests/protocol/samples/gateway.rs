@@ -19,6 +19,14 @@ fn state(enabled: bool) -> GatewayState {
     }
 }
 
+fn revoked(n: u64) -> RevokedPhone {
+    RevokedPhone {
+        device: id(DeviceId::new, n),
+        key: Bytes(vec![4, 1, 2, 3]),
+        at: at(1),
+    }
+}
+
 pub fn samples() -> Vec<Sample> {
     let device = id(DeviceId::new, 1);
     let key = Bytes(vec![4, 1, 2, 3]);
@@ -136,7 +144,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ReadComputer {
                 gateway: "wss://192.168.1.20:8443".into(),
-                revoked: vec![id(DeviceId::new, 3)],
+                revoked: vec![revoked(3)],
             },
             ComputerView {
                 name: "mac".into(),
@@ -146,6 +154,7 @@ pub fn samples() -> Vec<Sample> {
                     key,
                 }],
                 revoked: vec![id(DeviceId::new, 2)],
+                revoked_phones: vec![revoked(2)],
                 refuses: vec![id(DeviceId::new, 3)],
                 projects: vec![ProjectAgents {
                     project,

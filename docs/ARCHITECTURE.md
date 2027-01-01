@@ -6815,8 +6815,10 @@ A command that an agent here runs on another machine is a separate thing and nee
   through another daemon. Only the phones paired with a computer itself are passed on. Revoking a phone anywhere
   revokes it on every linked computer. Each is told at once and confirms it. `x100 devices revoke` names every computer
   that did not confirm within 5 seconds, because such a computer may let the phone in until it next reaches this one.
-  A revoked id is kept, so that a computer that was off cannot bring it back. A phone that was paired with two computers
-  before they were linked has two ids: both computers keep the lower one, so that revoking it once is enough.
+  The phone's key is kept with the time it was revoked, and passed on with it. So a computer that was off cannot bring the
+  phone back, and neither can one that paired it under another id, even one linked only to a computer in between. The
+  phone is taken again once it is paired after that time. Times of two computers are compared here, so their clocks
+  should agree: a pairing made while one clock is behind may have to be made again.
 - **Ending it.** `x100 computers unlink` ends the link on both sides and unpairs the phones that came with it. A
   computer that was off hears of it when it is refused three times in a row.
 - **What a link is worth.** A linked computer can let its phones in here and write to the agents here. With

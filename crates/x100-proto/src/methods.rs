@@ -736,9 +736,10 @@ methods! {
     JoinComputer, "computers.join", JoinComputer => ComputerJoined, [NotFound, InvalidRequest, Rejected];
 
     /// What a linked computer may know: this one's name, its paired and revoked phones, and the
-    /// agents of its projects that can be written to. The caller may name phones it has just
-    /// revoked: they are unpaired here first, and `refuses` confirms each. Only for a linked
-    /// computer.
+    /// agents of its projects that can be written to. A phone is
+    /// revoked by its key, whatever id it has here, unless it was paired later than `at`. The
+    /// caller may name phones it has just revoked: they are unpaired here first, and `refuses`
+    /// confirms each. Only for a linked computer.
     ReadComputer, "computers.read", ReadComputer => ComputerView, [Rejected];
 
     /// Gives a message from an agent of the linked computer to an agent here. The same message sent

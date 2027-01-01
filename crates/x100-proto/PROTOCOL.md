@@ -3908,7 +3908,7 @@ Errors: not_found, invalid_request, rejected
 
 ### `computers.read`
 
-What a linked computer may know: this one's name, its paired and revoked phones, and the agents of its projects that can be written to. The caller may name phones it has just revoked: they are unpaired here first, and `refuses` confirms each. Only for a linked computer.
+What a linked computer may know: this one's name, its paired and revoked phones, and the agents of its projects that can be written to. A phone is revoked by its key, whatever id it has here, unless it was paired later than `at`. The caller may name phones it has just revoked: they are unpaired here first, and `refuses` confirms each. Only for a linked computer.
 
 Params type `ReadComputer`, result type `ComputerView`.
 
@@ -3918,7 +3918,11 @@ Errors: rejected
 {
   "gateway": "wss://192.168.1.20:8443",
   "revoked": [
-    "dev_01M74XBRM00000000000000003"
+    {
+      "at": 1794387601000,
+      "device": "dev_01M74XBRM00000000000000003",
+      "key": "BAECAw=="
+    }
   ]
 }
 ```
@@ -3954,6 +3958,13 @@ Errors: rejected
   ],
   "revoked": [
     "dev_01M74XBRM00000000000000002"
+  ],
+  "revoked_phones": [
+    {
+      "at": 1794387601000,
+      "device": "dev_01M74XBRM00000000000000002",
+      "key": "BAECAw=="
+    }
   ]
 }
 ```

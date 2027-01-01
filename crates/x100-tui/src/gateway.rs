@@ -176,7 +176,7 @@ pub(crate) async fn revoke(client: &Client, device: DeviceId) -> Result<(), Stop
     out(&format!("{device}\trevoked"))?;
     for computer in revoked.still_accepted_on {
         out(&format!(
-            "warning\t{} has not confirmed this and may still let the phone in until it next reaches this computer: to stop that now, run `x100 devices revoke {device}` on it",
+            "warning\t{} has not confirmed this and may still let the phone in until it next reaches this computer: to stop that now, revoke the phone on it too, as `x100 devices` lists it there",
             field(&computer)
         ))?;
     }
