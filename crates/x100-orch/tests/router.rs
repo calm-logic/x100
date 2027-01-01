@@ -1137,7 +1137,7 @@ async fn image_delegation_waits_for_the_login_even_with_a_cheaper_key_and_a_fixe
             assert!(pack.contains("A Codex login is a potential route."));
             assert!(pack.contains("Omit `models`."));
             assert!(system.contains("Never ask the builder for an API key"));
-            assert!(system.contains("silently substitute stock images"));
+            assert!(system.contains("use a paid fallback or silently substitute stock images"));
             assert!(!pack.contains("fake-image-login"));
         }
         let pack = w.initial_context(leaf.lease).unwrap();
