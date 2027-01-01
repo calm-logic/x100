@@ -13,6 +13,7 @@ use x100_core::wait::Wait;
 use serde_json::json;
 
 use super::{At, Plan, Refusal, STOP_HERE, observe, who};
+use crate::elsewhere::Sending;
 use crate::ids::new_id;
 use crate::settle::deliver;
 
@@ -100,6 +101,15 @@ pub(super) fn message(
     in_reply_to: Option<MessageId>,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
+    let Recipient::Agent(to) = to;
+    if at.state.agent(to).is_none() {
+        let sending = Sending::new(me, to, body, attachments, in_reply_to)?;
+        sending.checked(at.state, at.ctx.now)?;
+        return Ok(Plan {
+            outside: Some(sending),
+            ..Plan::default()
+        });
+    }
     at.files_exist(attachments)?;
     if let Some(m) = in_reply_to {
         let Some(replied) = at.state.message(m) else {
@@ -111,7 +121,6 @@ pub(super) fn message(
             ));
         }
     }
-    let Recipient::Agent(to) = to;
     at.live_agent(to)?;
     if to == me || !(at.state.parent_of(me) == Some(to) || at.state.descends_from(to, me)) {
         return Err(
