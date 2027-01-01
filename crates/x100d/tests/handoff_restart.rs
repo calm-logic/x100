@@ -320,3 +320,68 @@ async fn a_lead_told_that_every_part_is_in_is_not_told_again_after_a_restart() {
     assert_eq!(rig.state().stuck_told(lead).cloned(), before);
     rig.finish().await;
 }
+
+const LAST: &str = r#"
+[[turn]]
+when = { input_contains = "A task for you: SCENARIO LAST" }
+steps = [
+  { call = { delegate = { name = "Part A", task = { new = { title = "Part A", ask = "Build part A.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Part B", task = { new = { title = "Part B", ask = "Build part B.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Both parts are out.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Part A" }
+steps = [
+  { write = "a.txt", content = "part A" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part A." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Part B" }
+steps = [
+  { run = "until [ -e go ]; do sleep 0.05; done" },
+  { write = "b.txt", content = "part B" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part B." } } },
+]
+
+[[turn]]
+when = { input_contains = "Landed: " }
+steps = [{ call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting.", done = 50 } } } }]
+"#;
+
+fn told_it_is_last(p: &ProjectState, holder: AgentId) -> Option<()> {
+    let told = p.stuck_told(holder)?;
+    let last = |k: &StuckKey| matches!(k, StuckKey::LastPart(_));
+    told.keys.iter().any(last).then_some(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_last_part_told_that_the_others_are_in_is_not_told_again_after_a_restart() {
+    let turns = format!("{}{LAST}", set_up("LAST"));
+    let mut rig = Rig::start("last", &turns).await;
+    rig.brief("LAST").await;
+    let (_, a_task) = rig
+        .until("part A is delegated", |p| worker(p, "Part A"))
+        .await;
+    let (b, b_task) = rig
+        .until("part B is delegated", |p| worker(p, "Part B"))
+        .await;
+    rig.calls(b, "until [").await;
+    rig.until("only part B is out", |p| {
+        p.task(a_task)?.done_at?;
+        p.last_part_since(b_task)
+    })
+    .await;
+    rig.clock_to(START + Duration::from_secs(8 * 60)).await;
+    rig.until("part B is told", |p| told_it_is_last(p, b)).await;
+    let before = rig.state().stuck_told(b).cloned();
+
+    rig.kill_and_restart_daemon().await;
+    assert_eq!(rig.state().stuck_told(b).cloned(), before);
+    std::fs::write(rig.worktree(b).join("go"), "").unwrap();
+    rig.until("part B is reported", |p| reported(p, b_task))
+        .await;
+    assert_eq!(rig.state().stuck_told(b).cloned(), before);
+    rig.finish().await;
+}

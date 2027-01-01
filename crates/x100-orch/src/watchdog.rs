@@ -27,6 +27,10 @@ pub(crate) const WAITS_ON_NOBODY: Duration = Duration::from_secs(10 * 60);
 
 pub(crate) const REPORTS_SOON: Duration = Duration::from_secs(4 * 60);
 
+pub(crate) const LAST_ALONE: Duration = Duration::from_secs(60);
+
+pub(crate) const LAST_HAS_HAD: Duration = Duration::from_secs(8 * 60);
+
 const SETTLE: Duration = Duration::from_secs(10 * 60);
 
 const STALLED_FINAL_REVIEW: &str = "The final review of the finished work has been running past \
@@ -317,6 +321,7 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
         }
     }
     out.extend(state.tasks().filter_map(|t| unreported(state, t)));
+    out.extend(state.tasks().filter_map(|t| last_part(state, t)));
     for a in state.agents() {
         let Some(m) = manager(a.id) else {
             continue;
@@ -377,6 +382,25 @@ fn unreported(state: &ProjectState, whole: &TaskRecord) -> Option<Candidate> {
         due: since + REPORTS_SOON,
         priority: whole.priority,
         seq: whole.seq,
+    })
+}
+
+fn last_part(state: &ProjectState, part: &TaskRecord) -> Option<Candidate> {
+    let since = state.last_part_since(part.task.id)?;
+    let holder = part.state.assignment()?.assignee;
+    let started = state.task_run(holder, part.task.id)?.opened;
+    let works = state
+        .agent(holder)
+        .is_some_and(|a| a.state == AgentState::Working);
+    (works && state.stop_holding(holder).is_none()).then(|| Candidate {
+        manager: holder,
+        work: StuckWork::LastPart {
+            task: part.task.id,
+            since,
+        },
+        due: (since + LAST_ALONE).max(started + LAST_HAS_HAD),
+        priority: part.priority,
+        seq: part.seq,
     })
 }
 
