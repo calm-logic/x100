@@ -1,0 +1,123 @@
+{
+  "daemon": {
+    "computers": {
+      "cmp_01MB7JPDG9EH74E3EQ49DZHRY5": {
+        "fingerprint": "FF:EA:E4:98:1F:6A:19:78:69:8E:8B:30:DC:C2:FC:99:46:8A:12:56:B6:8E:6B:52:97:DC:B7:06:CB:FC:C2:A9",
+        "gateway": "wss://127.0.0.1:49298",
+        "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+UTq6yAhJ/TZs3qd3e7pGJZQ7Ed5i8ODYTQcVKSKyyqco+Iyhh97FT+HTSnQRZj3kTv7SVafTcTkx2fBSYe9qw==",
+        "linked": 1798772045321,
+        "name": "computer"
+      }
+    },
+    "cool_offs": 0,
+    "credentials": {},
+    "devices": {},
+    "events": 18,
+    "harnesses": {
+      "hns_01MB7JPCZPXM3YB0J1NPETF4KR": {
+        "kind": {
+          "custom": {
+            "name": "fake-neighbours"
+          }
+        },
+        "models": [
+          "fake-one"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01MB7JPBQHJG11F43DPC284HCZ": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [],
+    "revocations": {
+      "dev_01MB7JPDJ9RRV1M27S04R2H3S2": {
+        "at": 1798772045753,
+        "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbWIBQrm/QjF+DXEsysIpsSnBNkT4kHkL5wIi8/20aoaUv0wsDgTaDaGXwOk/LObU+h+oA3gdUtIg8MJu1oDJ8w=="
+      }
+    },
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 0,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 0,
+      "gateway": {
+        "address": "127.0.0.1",
+        "enabled": true,
+        "port": 0
+      },
+      "github": null,
+      "gitlab": false,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "lead_and_delegators_below": 97,
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 0,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": true,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_connection_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_connections_per_login": 4,
+      "turns_without_progress": 3,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {}
+}

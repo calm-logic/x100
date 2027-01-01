@@ -94,3 +94,9 @@ pub struct DeviceList {
 pub struct RevokeDevice {
     pub device: DeviceId,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RevokedDevice {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub still_accepted_on: Vec<String>,
+}

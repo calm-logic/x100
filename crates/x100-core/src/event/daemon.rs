@@ -9,6 +9,13 @@ use crate::id::{ComputerId, CredentialRef, DeviceId, HarnessId, JobId, MachineId
 use crate::job::{DaemonJob, Job, JobEvent};
 use crate::machine::{HostKey, MachineHealth};
 use crate::settings::DaemonSetting;
+use crate::time::Timestamp;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Revocation {
+    pub key: Bytes,
+    pub at: Timestamp,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -109,6 +116,8 @@ pub enum DaemonEvent {
     },
     DeviceRevoked {
         device: DeviceId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        learned: Option<Revocation>,
     },
     ComputerLinked {
         computer: ComputerId,
