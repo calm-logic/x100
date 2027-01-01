@@ -79,6 +79,7 @@ pub(crate) struct Plan {
     pub upsert_homebox: Option<UpsertHomeboxJob>,
     pub record: Option<RecordJob>,
     pub classify_batch: Option<ClassifyBatchJob>,
+    pub outside: Option<crate::elsewhere::Sending>,
     pub interrupt: Option<AgentId>,
 }
 
