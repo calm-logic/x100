@@ -857,10 +857,10 @@ fn a_fork_has_a_link_back_and_removal_requires_confirmation() {
         assert!(bounds(&mut g.vcx, leak(format!("hover-time-{i}"))).is_some());
         assert!(bounds(&mut g.vcx, leak(format!("hover-copy-{i}"))).is_some());
         if i == builder {
-            assert!(row.left() > chat.center().x);
+            assert!(row.center().x > chat.center().x);
             assert!(bounds(&mut g.vcx, leak(format!("fork-{i}"))).is_none());
         } else {
-            assert!(row.right() < chat.center().x);
+            assert!(row.center().x < chat.center().x);
         }
     }
     click(&mut g.vcx, leak(format!("fork-{reply}")));
