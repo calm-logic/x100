@@ -39,6 +39,13 @@ steps = [
 ]
 
 [[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "A report on Build it" }
+steps = [
+  { call = { comment = { on = "{{input:Report on}}", text = "No picture to open." } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+]
+
+[[turn]]
 when = { start_pack_contains = "PURPOSE: review\n" }
 repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
@@ -716,11 +723,8 @@ async fn a_lead_still_at_work_four_minutes_after_the_last_part_is_told_once_in_i
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn where_every_part_is_reviewed_a_lead_at_work_is_told_nothing() {
     let (w, _dir) = four_minutes_after_the_page(AgentsReview::EveryPart).await;
-    w.until("the whole is reported", |s| {
-        s.tasks()
-            .any(|t| t.task.parent.is_none() && matches!(t.state, TaskState::InReview(..)))
-    })
-    .await;
+    w.until("the whole is reviewed", |s| is_done(s, "Build it"))
+        .await;
     assert_eq!(unreported(&w), 0);
     w.finish().await;
 }
