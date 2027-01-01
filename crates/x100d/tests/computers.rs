@@ -7,10 +7,12 @@ use common::*;
 use phone::*;
 use serde_json::json;
 use x100_client::{Client, ClientError};
+use x100_core::action::{AskMeAbout, Decision};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, MessageId, ProjectId};
 use x100_core::message::Route;
 use x100_core::outside::Outside;
+use x100_core::project::SettingChange;
 use x100_core::thread::ItemBody;
 use x100_proto::*;
 
@@ -179,8 +181,13 @@ impl Computer {
     }
 
     async fn until_said(&self, project: ProjectId, words: &str) {
+        self.until_said_times(project, words, 1).await;
+    }
+
+    async fn until_said_times(&self, project: ProjectId, words: &str, times: usize) {
         self.follow(project, words, |p| {
-            p.messages().any(|m| m.message.body == words).then_some(())
+            let said = p.messages().filter(|m| m.message.body == words).count();
+            (said >= times).then_some(())
         })
         .await;
     }
@@ -466,6 +473,20 @@ async fn a_code_links_once_and_only_another_computer() {
     assert!(!mac.computers().await[0].reachable);
 }
 
+async fn joined(pc: &Computer, mac: &Computer) -> Link {
+    let (stranger, offer, behind) = (Phone::new(), pc.code().await, mac.code().await);
+    let mut link = Link::open(&offer).await;
+    let join = json!({
+        "secret": offer.secret.expose(),
+        "name": "Laptop",
+        "key": stranger.public(),
+        "gateway": behind.gateway,
+        "fingerprint": behind.fingerprint,
+    });
+    link.call("computers.join", join).await.unwrap();
+    Link::signed_in(&offer, &stranger).await
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_from_outside_answers_only_what_its_two_agents_wrote() {
     let (pc, mac) = linked().await;
@@ -480,18 +501,7 @@ async fn a_message_from_outside_answers_only_what_its_two_agents_wrote() {
         })
         .await;
 
-    let (stranger, offer, behind) = (Phone::new(), pc.code().await, mac.code().await);
-    let mut link = Link::open(&offer).await;
-    let join = json!({
-        "secret": offer.secret.expose(),
-        "name": "Laptop",
-        "key": stranger.public(),
-        "gateway": behind.gateway,
-        "fingerprint": behind.fingerprint,
-    });
-    link.call("computers.join", join).await.unwrap();
-
-    let mut link = Link::signed_in(&offer, &stranger).await;
+    let mut link = joined(&pc, &mac).await;
     let from = mac
         .lead(create_project(&mac.client, &mac.env, "api").await)
         .await;
@@ -596,4 +606,103 @@ async fn a_revoked_phone_does_not_come_back_from_a_computer_two_links_away() {
     far.pair(&phone).await;
     middle.until_phones(1).await;
     assert_eq!(near.phones().await, []);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_computer_takes_only_so_much_however_much_another_sends() {
+    let (pc, mac) = linked().await;
+    let site = create_project(&pc.client, &pc.env, "site").await;
+    let to = pc.lead(site).await;
+    pc.client
+        .request(PauseProject { project: site })
+        .await
+        .unwrap();
+    let mut link = joined(&pc, &mac).await;
+    let message = |id: u128, writer: u128, body: &str| {
+        json!({
+            "id": MessageId::from_u128(id),
+            "from": AgentId::from_u128(writer),
+            "sender": {"project": site, "project_name": "api", "agent_name": "Lead"},
+            "to": to,
+            "body": body,
+        })
+    };
+    for body in [" ".to_owned(), "x".repeat(20_001)] {
+        let refused = link.call("computers.deliver", message(1, 1, &body)).await;
+        assert_eq!(refused, code(ErrorCode::Rejected));
+    }
+    for id in 0..240 {
+        let (writer, id) = (1 + id / 60, 1 + id);
+        let taken = link
+            .call("computers.deliver", message(id, writer, "Hi."))
+            .await;
+        assert_eq!(taken, Ok(json!({})), "{id}");
+        if id == 60 {
+            let refused = link.call("computers.deliver", message(900, 1, "Hi.")).await;
+            assert_eq!(refused, code(ErrorCode::Rejected));
+        }
+    }
+    let refused = link.call("computers.deliver", message(901, 9, "Hi.")).await;
+    assert_eq!(refused, code(ErrorCode::Rejected));
+    let again = link.call("computers.deliver", message(60, 1, "Hi.")).await;
+    assert_eq!(again, Ok(json!({})));
+    let held = until(&pc.client, site, "the project", |p| {
+        Some(outside_messages(p).len())
+    })
+    .await;
+    assert_eq!(held, 240);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_to_another_project_waits_for_a_builder_who_decides_everything() {
+    let (pc, mac) = linked().await;
+    let site = create_project(&pc.client, &pc.env, "site").await;
+    let api = create_project(&mac.client, &mac.env, "api").await;
+    let to = mac.lead(api).await;
+    pc.client
+        .change_setting(site, SettingChange::AskMeAbout(AskMeAbout::EveryDecision))
+        .await
+        .unwrap();
+    let computer = pc.computers().await[0].name.clone();
+
+    for (round, decision) in [(1, Decision::Denied), (2, Decision::Approved)] {
+        pc.say(site, format!("ASK\nOther: {to}")).await;
+        let (action, shown) = pc
+            .follow(site, "the message is held", |p| {
+                let held = p.held_actions().next()?;
+                Some((held.action.id, x100_gate::Shown::of(p, held)?))
+            })
+            .await;
+        let goes_to = format!("of api on {computer}.");
+        assert!(shown.why.contains(&goes_to), "{}", shown.why);
+        assert!(
+            shown.what.ends_with("\nWhich port does the API use?"),
+            "{}",
+            shown.what
+        );
+        pc.until_said_times(site, "Asked.", round).await;
+        let arrived = until(&mac.client, api, "the project", |p| {
+            Some(outside_messages(p))
+        })
+        .await;
+        assert_eq!(arrived, []);
+        pc.client
+            .request(DecideAction {
+                project: site,
+                action,
+                decision,
+            })
+            .await
+            .unwrap();
+    }
+    mac.follow(api, "the approved message", |p| {
+        (!outside_messages(p).is_empty()).then_some(())
+    })
+    .await;
+    pc.until_said(site, "The API is on 8080.").await;
+    let sent = until(&pc.client, site, "the project", |p| {
+        Some(outside_messages(p).len())
+    })
+    .await;
+    assert_eq!(sent, 2);
 }

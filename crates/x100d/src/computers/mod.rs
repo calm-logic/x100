@@ -28,6 +28,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
 const LIST_WITHIN: Duration = Duration::from_secs(5);
 
+const DELIVER_WITHIN: Duration = Duration::from_secs(15);
+
 #[derive(Default)]
 pub(crate) struct Computers {
     pub(crate) changing: tokio::sync::Mutex<()>,
@@ -426,15 +428,17 @@ impl Reach for Reaching {
     ) -> Answered<'_, Result<(), String>> {
         Box::pin(async move {
             let hub = self.0.upgrade().ok_or("x100 is stopping")?;
-            match tell(&hub, computer, message).await {
-                Ok(_) => Ok(()),
-                Err(Failed::Answered(error)) => Err(error.message),
-                Err(failed) => Err(format!(
-                    "the message was not sent: that computer cannot be reached now ({}). Try \
-                     again later",
-                    failed.words()
-                )),
-            }
+            let told = tokio::time::timeout(DELIVER_WITHIN, tell(&hub, computer, message)).await;
+            let why = match told {
+                Ok(Ok(_)) => return Ok(()),
+                Ok(Err(Failed::Answered(error))) => return Err(error.message),
+                Ok(Err(failed)) => failed.words(),
+                Err(_) => "it does not answer".to_owned(),
+            };
+            Err(format!(
+                "that computer cannot be reached now ({why}), so the message may not have \
+                 arrived. Try again later"
+            ))
         })
     }
 }

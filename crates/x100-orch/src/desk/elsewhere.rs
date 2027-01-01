@@ -1,22 +1,27 @@
 use std::sync::{Arc, Weak};
 
-use serde_json::json;
+use x100_core::action::{Action, Decision, Risk};
 use x100_core::event::ProjectEvent;
+use x100_core::fold::Project;
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
 use x100_core::run::RunPurpose;
-use x100_core::tool::ToolCall;
+use x100_core::tool::{Recipient, ToolCall};
 
 use super::{Desk, Ticket, fence, noted};
-use crate::Shared;
+use crate::ctx::{Events, ProjectCtx};
 use crate::elsewhere::{self, Computers, Sending};
+use crate::settle::deliver;
 use crate::store::blocking;
 use crate::tools::Tool;
+use crate::{Shared, gate};
+
+const STOPPING: &str = "x100 is stopping: call again after it restarts";
 
 impl Desk {
     fn still_running(&self) -> Result<Arc<Shared>, String> {
         let shared = self.shared.get().and_then(Weak::upgrade);
-        shared.ok_or_else(|| "x100 is stopping: call again after it restarts".into())
+        shared.ok_or_else(|| STOPPING.into())
     }
 
     fn linked_computers(&self) -> Option<&dyn Computers> {
@@ -40,6 +45,26 @@ impl Desk {
         }
     }
 
+    pub(super) async fn goes_to(&self, ticket: &Ticket, call: &ToolCall) -> Option<String> {
+        let ToolCall::Message {
+            to: Recipient::Agent(to),
+            ..
+        } = call
+        else {
+            return None;
+        };
+        let asked_about = ticket.ctx.store.log.with_state(|s| {
+            let asks = |p: &Project| p.settings.ask_me_about.holds(Risk::Low);
+            s.agent(*to).is_none() && s.project().is_some_and(asks)
+        });
+        if !asked_about {
+            return None;
+        }
+        let shared = self.still_running().ok()?;
+        let named = elsewhere::named(&shared, self.linked_computers(), *to).await;
+        Some(named.unwrap_or_else(|| "an agent that cannot be found now".into()))
+    }
+
     pub(super) async fn other_agents(&self, ticket: &Ticket) -> Result<String, String> {
         self.caller(ticket, Tool::OtherAgents).await?;
         let shared = self.still_running()?;
@@ -48,33 +73,52 @@ impl Desk {
         let listed = elsewhere::list(&shared, self.linked_computers(), ticket.ctx.id).await;
         Ok(listed.to_string())
     }
+}
 
-    pub(super) async fn message_outside(
-        &self,
-        ticket: &Ticket,
-        call: ToolCall,
-    ) -> Result<String, String> {
-        let me = self.caller(ticket, Tool::Message).await?;
-        let shared = self.still_running()?;
-        let sending = Sending::of(&call, me)?;
-        let sent = elsewhere::send(&shared, self.linked_computers(), &ticket.ctx, sending).await?;
-        let id = sent.message.id;
-        let (ctx, lease) = (Arc::clone(&ticket.ctx), ticket.lease);
-        blocking(move || {
-            let w = ctx.writer();
-            noted(&w, lease, call)?;
-            w.append(vec![(
-                Actor::Agent(me),
-                ProjectEvent::MessageSent(sent.message),
-            )])
-            .map_err(|e| format!("it arrived, but this project could not record it: {e}"))
-        })
-        .await?;
-        Ok(if sent.paused {
-            json!({ "message": id, "note": "Its project is paused, so it reads this when the builder resumes it." })
-        } else {
-            json!({ "message": id })
+pub(super) struct PendingMessage {
+    pub action: Action,
+    pub sending: Sending,
+    pub tell: bool,
+}
+
+pub(super) async fn finish(
+    ctx: Arc<ProjectCtx>,
+    shared: Option<Arc<Shared>>,
+    computers: Option<Arc<dyn Computers>>,
+    pending: Box<PendingMessage>,
+) -> Result<String, String> {
+    let PendingMessage {
+        action,
+        sending,
+        tell,
+    } = *pending;
+    let sent = match shared {
+        Some(shared) => elsewhere::send(&shared, computers.as_deref(), &ctx, sending).await,
+        None => Err(STOPPING.into()),
+    };
+    blocking(move || {
+        let w = ctx.writer();
+        let (agent, mut events) = (action.agent, Events::new());
+        let arrived = sent.is_ok();
+        let result = sent.map(|sent| {
+            let reply = sent.reply();
+            events.push((Actor::Agent(agent), ProjectEvent::MessageSent(sent.message)));
+            reply
+        });
+        events.push(gate::finished(action.id, result.clone().err()));
+        if tell {
+            let words = match &result {
+                Ok(reply) => reply.clone(),
+                Err(why) => format!("It could not be carried out: {why}"),
+            };
+            let item = x100_gate::tell_agent(action.id, Decision::Approved, Some(words));
+            events.push(deliver(w.clock(), agent, item));
         }
-        .to_string())
-    }
+        w.append(events).map_err(|e| match arrived {
+            true => format!("it arrived, but this project could not record it: {e}"),
+            false => format!("the log refused it: {e}"),
+        })?;
+        result
+    })
+    .await
 }

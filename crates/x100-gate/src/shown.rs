@@ -197,8 +197,10 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         }
         T::Message { to, body, .. } => {
             let Recipient::Agent(a) = to;
-            let to = agent(state, *a);
-            format!("Send {to} a message: {}", shorten(body, 200))
+            match state.agent(*a) {
+                Some(to) => format!("Send {} a message: {}", to.name, shorten(body, 200)),
+                None => format!("Send a message to {a}, an agent of another project:\n{body}"),
+            }
         }
         T::Wait { task, .. } => format!("Waiting on inbox, in {}", title(state, *task)),
         T::Schedule { when, does } => {

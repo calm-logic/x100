@@ -6839,10 +6839,16 @@ than one. The desktop app and the terminal interface show only their own compute
   project, agent and computer at the other end. The receiving daemon names the computer from its link, never from the
   message. It takes the same message once, however often it is sent.
 - The receiver is told that the writer is an agent of another project and not the builder, that it can approve nothing,
-  and how to answer. The message is in the agents' threads and the log, not in the builder's chat.
+  and how to answer. Every line of the message is shown to it after a `>`, and the names of the agent, project and
+  computer are shown on one line, so nothing another project writes can read as a message from the builder or x100.
+  The message is in the agents' threads and the log, not in the builder's chat.
+- The message passes the gate like any other tool call. With `ask_me_about` at every decision it is held, and the
+  builder sees the whole text and whom it goes to. It is sent once approved.
 - No files go along, a message is at most 20,000 bytes, and an agent sends at most 60 an hour, so two agents cannot
-  keep each other busy without end. Known credential values are taken out first, as from every tool call.
-- A computer that is off refuses the message to its sender, which can try again. Nothing is queued.
+  keep each other busy without end. The receiving daemon holds the sender to both, and lets one agent take at most 240
+  an hour from outside its project. Known credential values are taken out first, as from every tool call.
+- A computer that is off refuses the message to its sender, which can try again. Nothing is queued. When a computer
+  stops answering on the way, the sender is told that the message may not have arrived.
 
 Phones and other computers are clients of those daemons, over the builder's own private network. There is no
 x100-operated server. Not decided, and not needed before V2: whether a relay run by the x100 project is acceptable for
