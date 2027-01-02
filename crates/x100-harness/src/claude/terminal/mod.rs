@@ -615,7 +615,7 @@ mod tests {
                     "{key}"
                 );
             }
-            let env = harness.environment(&home, on);
+            let env = harness.environment(&home, on, false);
             let (name, value) = super::CODE_MODE_ENV;
             let set = env.iter().any(|(k, v)| k == name && v == value);
             assert_eq!(set, on);
