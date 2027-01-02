@@ -202,24 +202,14 @@ pub async fn call(
                     daemon: d,
                     files: &files,
                 };
+                let request = &held.action.request;
+                let details = x100_client::wording::request_details(&names, request);
                 Ok(format!(
-                    "{} wants to {}",
+                    "{} wants to {}.{}",
                     p.agent(held.action.agent)
                         .map_or("An agent", |r| r.name.as_str()),
-                    if matches!(
-                        held.action.request,
-                        x100_core::action::Request::EnvironmentHttp(_)
-                            | x100_core::action::Request::Remote(_)
-                    ) {
-                        format!(
-                            "{}\n{}",
-                            x100_client::wording::request(&names, &held.action.request),
-                            x100_client::wording::request_details(&names, &held.action.request)
-                                .join("\n")
-                        )
-                    } else {
-                        x100_client::wording::request(&names, &held.action.request)
-                    }
+                    x100_client::wording::request(&names, request),
+                    view::indented(&details.join("\n"))
                 ))
             })?;
             let decision = if approve {
@@ -231,7 +221,7 @@ pub async fn call(
                 .await
                 .map_err(failed)?;
             Ok(format!(
-                "{} {action}: {what}.",
+                "{} {action}: {what}",
                 if approve { "Approved" } else { "Denied" }
             ))
         }

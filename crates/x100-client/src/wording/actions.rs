@@ -3,9 +3,13 @@ use x100_core::action::{
 };
 use x100_core::comment::Target;
 use x100_core::environment::remote::{RemoteResult, RemoteStream};
-use x100_core::id::ActionId;
+use x100_core::environment::{EnvironmentKind, EnvironmentStatus};
+use x100_core::evidence::Step;
+use x100_core::id::{ActionId, FileId};
+use x100_core::job::Schedule;
+use x100_core::skill::SkillChange;
 use x100_core::task::Verdict;
-use x100_core::tool::{Delegated, Recipient, TaskOp, ToolCall};
+use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, TaskOp, ToolCall};
 
 use super::{Names, quote, snippet};
 use crate::words;
@@ -205,69 +209,251 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
     if let Request::Remote(op) = r {
         return op.command.lines().map(str::to_owned).collect();
     }
-    let Request::Tool { call, .. } = r else {
-        return Vec::new();
-    };
-    let mut lines = Vec::new();
+    match r {
+        Request::Tool { call, .. } => tool_details(n, call),
+        _ => Vec::new(),
+    }
+}
+
+fn tool_details(n: &Names, call: &ToolCall) -> Vec<String> {
     match call {
-        ToolCall::StartThread { body, .. } | ToolCall::Message { body, .. } => {
-            lines.extend(whole("", body));
-        }
+        ToolCall::StartThread { body, .. } => whole("", body),
+        ToolCall::Message {
+            body, attachments, ..
+        } => [whole("", body), attached(n, attachments)].concat(),
+        ToolCall::Comment {
+            text, attachments, ..
+        } => [whole("", text), attached(n, attachments)].concat(),
         ToolCall::Delegate {
             name, task, effort, ..
         } => {
-            lines.push(format!(
+            let to = format!(
                 "To {} \u{b7} effort {}",
                 name.as_deref().unwrap_or("a new agent"),
                 words::effort(*effort)
-            ));
-            if let Delegated::New { ask, .. } = task {
-                lines.extend(asked(ask));
+            );
+            match task {
+                Delegated::New {
+                    ask, attachments, ..
+                } => [vec![to], whole("Ask: ", ask), attached(n, attachments)].concat(),
+                Delegated::Raised(_) | Delegated::Held(_) => vec![to],
             }
         }
-        ToolCall::Schedule { when, does } => {
-            let cadence = match when {
-                x100_core::job::Schedule::Once { .. } => "Once".to_owned(),
-                x100_core::job::Schedule::Every { every, .. } => {
-                    format!("Every {}s", every.get().as_secs())
-                }
+        ToolCall::Schedule { when, does } => scheduled(n, when, does),
+        ToolCall::Review { verdict, .. } => match verdict {
+            Verdict::Accept => Vec::new(),
+            Verdict::SendBack { note, .. } => whole("", note),
+            Verdict::Discard { reason } => whole("", reason),
+        },
+        ToolCall::CannotSee { what, .. } => whole("", what),
+        ToolCall::Report {
+            outcome,
+            summary,
+            no_evidence,
+            evidence,
+            coverage,
+            ..
+        } => {
+            let mut lines = match outcome {
+                AgentOutcome::Completed => Vec::new(),
+                AgentOutcome::Failed { reason } => whole("Failed: ", reason),
             };
-            match does {
-                x100_core::tool::JobRequest::Wake { agent, note } => {
-                    let wakes = format!("{cadence} \u{b7} wake {}: ", n.agent(*agent));
-                    lines.extend(whole(&wakes, note));
-                }
-                x100_core::tool::JobRequest::Delegate {
-                    name,
-                    title,
-                    ask,
-                    effort,
-                    ..
-                } => {
-                    lines.push(format!(
-                        "{cadence} \u{b7} delegate {} to {} ({})",
-                        quote(title),
-                        name.as_deref().unwrap_or("a new agent"),
-                        words::effort(*effort)
-                    ));
-                    lines.extend(asked(ask));
-                }
+            lines.extend(whole("", summary));
+            lines.extend(given("No evidence: ", no_evidence));
+            lines.extend(
+                evidence
+                    .iter()
+                    .flat_map(|e| whole("Evidence: ", &e.summary)),
+            );
+            for c in coverage {
+                let met = if c.met { "Met" } else { "Not met" };
+                lines.extend(whole(&format!("{met}: "), &c.requirement));
+                lines.extend(whole("", &c.how));
             }
+            lines
         }
-        _ => {}
+        ToolCall::Land { summary, paths, .. } => [whole("", summary), paths.clone()].concat(),
+        ToolCall::RecordEvidence { steps, .. } => steps.iter().map(Step::describe).collect(),
+        ToolCall::Task(op) => match op {
+            TaskOp::Raise {
+                ask, attachments, ..
+            } => [whole("Ask: ", ask), attached(n, attachments)].concat(),
+            TaskOp::Cancel { reason, .. } => whole("", reason),
+            TaskOp::Size { why, .. } => whole("", why),
+            TaskOp::Update {
+                progress,
+                effort,
+                specs,
+                ..
+            } => {
+                let mut lines = Vec::new();
+                if let Some(progress) = progress {
+                    lines.extend(whole("", &progress.note));
+                }
+                if let Some(effort) = effort {
+                    lines.push(format!("Effort: {}", words::effort(*effort)));
+                }
+                let specs = specs.iter().flatten();
+                lines.extend(specs.map(|s| format!("Spec: {}", s.as_str())));
+                lines
+            }
+            TaskOp::Read { .. } | TaskOp::Search(_) => Vec::new(),
+        },
+        ToolCall::Ask { text, options, .. } => {
+            let options = options
+                .iter()
+                .flat_map(|o| whole(&format!("{}: ", o.label), &o.description));
+            whole("", text).into_iter().chain(options).collect()
+        }
+        ToolCall::ProposeChange(Proposal::Skill { change, .. }) => match change {
+            SkillChange::EditSkill { body, .. } | SkillChange::NewSkill { body, .. } => {
+                whole("", body)
+            }
+        },
+        ToolCall::LinkProject { environment, .. } => given("Environment: ", environment),
+        ToolCall::UpdateProjectSettings {
+            name,
+            intent,
+            preview,
+            remote_repo: _,
+        } => [
+            given("Name: ", name),
+            given("Intent: ", intent),
+            given("Preview address: ", preview),
+        ]
+        .concat(),
+        ToolCall::AddCodebase {
+            path,
+            default_branch,
+            repository,
+            ..
+        } => [
+            whole("Path: ", path),
+            given("Repository: ", repository),
+            given("Default branch: ", default_branch),
+        ]
+        .concat(),
+        ToolCall::UpsertEnvironment {
+            kind,
+            purpose,
+            url,
+            status,
+            ..
+        } => {
+            let failed = match status {
+                EnvironmentStatus::Failed { reason } => whole("Failed: ", reason),
+                _ => Vec::new(),
+            };
+            let purpose = whole("Purpose: ", words::purpose(*purpose));
+            [purpose, place(kind), given("Address: ", url), failed].concat()
+        }
+        ToolCall::Wait { progress, .. } => whole("", &progress.note),
+        ToolCall::AddEvidence { summary, .. } => whole("", summary),
+        ToolCall::ClassifyBatch {
+            question,
+            options,
+            items,
+        } => {
+            let options = options
+                .iter()
+                .flat_map(|o| whole(&format!("{}: ", o.name), &o.description));
+            let items = items.iter().flat_map(|i| whole("Item: ", i));
+            whole("", question)
+                .into_iter()
+                .chain(options)
+                .chain(items)
+                .collect()
+        }
+        ToolCall::RemoteRun(input) => whole("", &input.command),
+        ToolCall::ReadMergeRequest { .. }
+        | ToolCall::CancelJob { .. }
+        | ToolCall::ReadFile { .. }
+        | ToolCall::AddFile { .. }
+        | ToolCall::SetPreview { .. }
+        | ToolCall::LoadSkill { .. }
+        | ToolCall::StartProcess { .. }
+        | ToolCall::StopProcess { .. }
+        | ToolCall::SearchLog { .. }
+        | ToolCall::Thread { .. }
+        | ToolCall::ReadLog { .. }
+        | ToolCall::ListIntegrations {}
+        | ToolCall::UpsertHomebox { .. }
+        | ToolCall::Deploy { .. }
+        | ToolCall::RequestAccess { .. }
+        | ToolCall::ListSecrets {}
+        | ToolCall::ListCodebases {}
+        | ToolCall::ListEnvironments {}
+        | ToolCall::Environments {}
+        | ToolCall::OtherAgents {}
+        | ToolCall::EnvHttp(_)
+        | ToolCall::RemoteStatus { .. }
+        | ToolCall::RemoteStop { .. } => Vec::new(),
     }
-    lines
 }
 
-fn asked(ask: &str) -> Vec<String> {
-    if ask.trim().is_empty() {
-        return Vec::new();
+fn place(kind: &EnvironmentKind) -> Vec<String> {
+    match kind {
+        EnvironmentKind::Local { workdir, .. } => workdir
+            .iter()
+            .map(|dir| format!("Folder: {}", dir.display()))
+            .collect(),
+        EnvironmentKind::Machine { workdir, .. } => whole("Folder on another machine: ", workdir),
+        EnvironmentKind::Homebox {
+            project_name,
+            environment,
+            ..
+        } => whole(
+            "Homebox project: ",
+            &format!("{project_name} ({environment})"),
+        ),
     }
-    whole("Ask: ", ask)
+}
+
+fn scheduled(n: &Names, when: &Schedule, does: &JobRequest) -> Vec<String> {
+    let cadence = match when {
+        Schedule::Once { .. } => "Once".to_owned(),
+        Schedule::Every { every, .. } => format!("Every {}s", every.get().as_secs()),
+    };
+    match does {
+        JobRequest::Wake { agent, note } => whole(
+            &format!("{cadence} \u{b7} wake {}: ", n.agent(*agent)),
+            note,
+        ),
+        JobRequest::Delegate {
+            name,
+            title,
+            ask,
+            effort,
+            ..
+        } => {
+            let to = format!(
+                "{cadence} \u{b7} delegate {} to {} ({})",
+                quote(title),
+                name.as_deref().unwrap_or("a new agent"),
+                words::effort(*effort)
+            );
+            [vec![to], whole("Ask: ", ask)].concat()
+        }
+    }
+}
+
+fn attached(n: &Names, files: &[FileId]) -> Vec<String> {
+    files
+        .iter()
+        .map(|f| format!("Attached: {}", n.file(*f)))
+        .collect()
+}
+
+fn given(before: &str, text: &Option<String>) -> Vec<String> {
+    text.as_deref().map_or_else(Vec::new, |t| whole(before, t))
 }
 
 fn whole(before: &str, text: &str) -> Vec<String> {
-    format!("{before}{}", text.trim())
+    let text = text.trim();
+    if text.is_empty() {
+        return Vec::new();
+    }
+    format!("{before}{text}")
         .lines()
         .map(str::to_owned)
         .collect()

@@ -293,14 +293,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
 - **The phone's waiting list tells the whole story (2026-12-31).** A merge opened from a thread shows its entry, where
   it used to say that it was not waiting any more. A held action shows how risky it was rated, as `waiting.list` now
-  sends it. The note of a scheduled job, the ask of a delegation and the body of a message are shown whole in every
-  client, where the first two were cut and the others left out. An item of a linked computer that is not connected
+  sends it. The texts of a held call are no longer cut short or left out: messages, comments, asks, reasons,
+  summaries and each changed project setting. The desktop app, the terminal interface and the phone show them up to
+  their own limits, and say so when a text is longer. MCP gives them in `inbox`, `wait` and the answer of `decide`. A
+  new kind of call does not compile until it says what it shows. An item of a linked computer that is not connected
   says "Offline". A phone that a linked computer does not know yet tries by itself at most four times a minute: the
   fifth refusal in a minute made that computer's gateway turn the phone's address away for a minute, seen with the
   app's own code against a real `x100d`. Checked by `mobile/tests/unit/waiting.test.ts`, `computers.test.ts` and
-  `link.test.ts`, and by `x100-client/tests/stack.rs` and `x100d/tests/gateway.rs`. Not checked: a phone, a real
-  model, and iOS. A network request's path is kept to 200 characters when it is recorded, so a longer one still ends
-  in "…" everywhere.
+  `link.test.ts`, and by `x100-client/tests/stack.rs`, `x100-mcp/src/view.rs` and `x100d/tests/gateway.rs`. Not
+  checked: a phone, a real model, and iOS. A delegation does not show the models and the size asked for. A network
+  request's path is kept to 200 characters when it is recorded, so a longer one still ends in "…" everywhere.
 - **Revoking a phone says where it may still get in (2026-12-31).** The linked computers were left to find out by
   themselves, and nothing said so when one could not be reached. Now each is told at once, and `x100 devices revoke`
   names those that did not confirm. A phone is revoked by its key, whatever id another computer knows it by, and the

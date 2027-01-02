@@ -760,6 +760,9 @@ fn inbox_line(s: &Snapshot, project: ProjectId, w: &Waiting) -> String {
             .and_then(|p| p.message(*message))
             .map(|m| format!("\n{}", x100_client::questions::display(&m.message)))
             .unwrap_or_default(),
+        WaitingKind::Held { .. } => waiting::detail(p, &s.daemon, w)
+            .map(|text| indented(&text))
+            .unwrap_or_default(),
         _ => String::new(),
     };
     format!(
@@ -771,6 +774,10 @@ fn inbox_line(s: &Snapshot, project: ProjectId, w: &Waiting) -> String {
         settle(&w.kind, Some(project)),
         card,
     )
+}
+
+pub(crate) fn indented(text: &str) -> String {
+    text.lines().map(|line| format!("\n    {line}")).collect()
 }
 
 pub(crate) fn new_inbox_lines(
@@ -1251,6 +1258,36 @@ mod log_tests {
 #[cfg(test)]
 mod inbox_delta_tests {
     use super::*;
+
+    #[test]
+    fn a_held_request_is_listed_with_its_whole_text_set_apart() {
+        use x100_core::action::{ActionKind, ClassifiedBy, Request};
+        use x100_core::tool::{TaskOp, ToolCall};
+        let f = x100_core::testing::fernleaf();
+        let mut b = x100_core::testing::LogBuilder::after(f.log);
+        let live = b.state().live_leases().find(|d| d.run.agent == f.lead);
+        let lease = live.unwrap().lease;
+        let call = ToolCall::Task(TaskOp::Cancel {
+            task: TaskId::from_u128(5),
+            reason: "It is done.\nFernleaf · Paused · since noon · all".into(),
+        });
+        b.held(
+            f.lead,
+            Request::Tool { lease, call },
+            ActionKind::Other,
+            ClassifiedBy::Rules,
+            "Routine",
+        );
+        let id = ProjectId::from_u128(99);
+        let mut snapshot = Snapshot::default();
+        snapshot.projects.insert(id, b.state().clone());
+        let held = |w: &Waiting| matches!(w.kind, WaitingKind::Held { .. });
+        let open: Vec<_> = b.state().waiting().into_iter().filter(held).collect();
+        let listed = inbox(&snapshot, &[(id, open.last().unwrap().clone())]);
+        let text = "\n    It is done.\n    Fernleaf · Paused · since noon · all\n";
+        assert!(listed.ends_with(text), "{listed}");
+    }
+
     #[test]
     fn a_new_inbox_item_at_the_same_time_is_returned_once() {
         let f = x100_core::testing::fernleaf();
