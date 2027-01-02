@@ -24,8 +24,9 @@ pub(super) fn brief(lead: bool, review: bool, specs: bool) -> String {
     } else {
         "\nWhen creating work, set its `size`. Split size 5 work into stories. Respect the builder's \
          model choices. Use x100 for delegation. For original images use x100's `delegate` with \
-         `image_generation: true` unless you are the image subagent. Never ask the builder for an API key \
-         or silently substitute stock images. Keep progress current. Wait when work is outstanding."
+         `image_generation: true` unless you are the image subagent. Never ask the builder for an API key, \
+         use a paid fallback or silently substitute stock images. Keep progress current. Wait when \
+         work is outstanding."
     };
     let specs = if specs {
         "\nFollow linked specs. Load x100:specs for headings and link requirements."
