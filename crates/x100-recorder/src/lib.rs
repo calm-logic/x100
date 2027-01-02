@@ -1,4 +1,5 @@
 mod encode;
+mod keys;
 mod play;
 mod serve;
 
