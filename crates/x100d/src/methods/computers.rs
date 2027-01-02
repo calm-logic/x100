@@ -212,6 +212,7 @@ pub(crate) async fn read(
         append(hub, DaemonEvent::ComputerMoved { computer, gateway }).await?;
     }
     hub.computers.heard_from(computer);
+    computers::unpair(hub, &p.revoked).await.map_err(internal)?;
     let projects = hub.orch.agents().await;
     Ok(hub.log.with_state(|s| ComputerView {
         name: pairing::this_computer(),
@@ -225,6 +226,13 @@ pub(crate) async fn read(
             })
             .collect(),
         revoked: s.revoked_devices().iter().copied().collect(),
+        revoked_phones: computers::revoked_phones(s),
+        refuses: p
+            .revoked
+            .into_iter()
+            .filter(|p| s.device_with_key(&p.key).is_none())
+            .map(|p| p.device)
+            .collect(),
         projects,
     }))
 }

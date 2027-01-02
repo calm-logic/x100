@@ -14,7 +14,7 @@ use x100_core::credential::{
 };
 use x100_core::decision::{ConfiguredDecisionModel, DecisionProvider};
 use x100_core::effort::{Effort, EffortRange};
-use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq, Upgrade};
+use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Revocation, Seq, Upgrade};
 use x100_core::evidence::{Evidence, Shown, Step};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::git::CommitId;
@@ -1159,6 +1159,14 @@ fn daemon_events() -> Vec<DaemonEvent> {
         },
         D::DeviceRevoked {
             device: DeviceId::from_u128(1),
+            learned: None,
+        },
+        D::DeviceRevoked {
+            device: DeviceId::from_u128(2),
+            learned: Some(Revocation {
+                key: Bytes(vec![4, 1, 2]),
+                at: Timestamp::from_millis(1_794_387_600_000),
+            }),
         },
         D::Upgrade(Upgrade::Started {
             from: "0123456789ab".into(),

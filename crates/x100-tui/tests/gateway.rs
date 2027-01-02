@@ -176,6 +176,25 @@ fn two_computers_are_linked_listed_and_unlinked_from_the_command_line() {
         (id, name, format!("wss://127.0.0.1:{port}").as_str())
     );
 
+    let shown = printed(&pc, &["pair"]);
+    let uri = shown.lines().find(|l| l.starts_with("x100://pair?"));
+    let offer = offer_from(uri.expect("the pairing address"));
+    pc.rt.block_on(async {
+        let mut link = Link::open(&offer).await;
+        let redeemed = link.redeem(offer.secret.expose(), &Phone::new()).await;
+        assert_eq!(redeemed, Ok(json!({})));
+    });
+    let listed = printed(&pc, &["devices"]);
+    let device = fields(&listed)[0];
+    printed(&mac, &["gateway", "off"]);
+    let revoked = printed(&pc, &["devices", "revoke", device]);
+    let (done, missed) = revoked.split_once('\n').expect("two lines");
+    assert_eq!(done, format!("{device}\trevoked"));
+    assert!(
+        missed.starts_with(&format!("warning\t{name} has not confirmed this")),
+        "{revoked}"
+    );
+
     let unknown = x100(&pc, &["computers", "unlink", "no-such-computer"]);
     assert_eq!(unknown.status.code(), Some(1));
     assert_eq!(

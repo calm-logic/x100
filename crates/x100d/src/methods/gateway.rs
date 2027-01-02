@@ -9,11 +9,12 @@ use x100_core::settings::DaemonSetting;
 use x100_orch::new_id;
 use x100_proto::{
     Call, DecideAction, DeviceInfo, DeviceList, Done, ErrorCode, GatewayState, ListDevices,
-    PairGateway, PairingOffer, ProveChallenge, RedeemPairing, RevokeDevice, RpcError, Secret,
-    SetGateway,
+    PairGateway, PairingOffer, ProveChallenge, RedeemPairing, RevokeDevice, RevokedDevice,
+    RpcError, Secret, SetGateway,
 };
 
 use super::{blocking, project, store_error};
+use crate::computers;
 use crate::gateway::auth::{self, CHALLENGE_LEN};
 use crate::gateway::scope::asks_for_a_path;
 use crate::gateway::{self, Guest, Session, pairing};
@@ -145,16 +146,21 @@ pub(crate) fn devices(hub: &Hub, _: ListDevices) -> DeviceList {
     DeviceList { devices }
 }
 
-pub(crate) async fn revoke(hub: &Hub, p: RevokeDevice) -> Result<Done, RpcError> {
-    if hub.log.with_state(|s| s.device(p.device).is_none()) {
-        return Err(RpcError::new(
-            ErrorCode::NotFound,
-            format!("no device {}", p.device),
-        ));
+pub(crate) async fn revoke(hub: &Hub, p: RevokeDevice) -> Result<RevokedDevice, RpcError> {
+    let device = p.device;
+    {
+        let _one_at_a_time = hub.gateway.changing.lock().await;
+        if hub.log.with_state(|s| s.device(device).is_none()) {
+            let why = format!("no device {device}");
+            return Err(RpcError::new(ErrorCode::NotFound, why));
+        }
+        let learned = None;
+        append(hub, DaemonEvent::DeviceRevoked { device, learned }).await?;
+        hub.gateway.end_sessions(Guest::Phone(device));
     }
-    append(hub, DaemonEvent::DeviceRevoked { device: p.device }).await?;
-    hub.gateway.end_sessions(Guest::Phone(p.device));
-    Ok(Done {})
+    Ok(RevokedDevice {
+        still_accepted_on: computers::still_accept(hub, device).await,
+    })
 }
 
 pub(crate) async fn redeem(hub: &Hub, p: RedeemPairing) -> Result<Done, Denial> {

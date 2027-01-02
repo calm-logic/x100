@@ -5,13 +5,12 @@ use std::time::Duration;
 use serde_json::json;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{MessageRecord, ProjectState};
-use x100_core::id::{AgentId, ComputerId, MessageId, ProjectId};
+use x100_core::id::{AgentId, ComputerId, FileId, MessageId, ProjectId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::{Message, Route};
 use x100_core::outside::{ComputerAgents, Outside, OutsideMessage, ProjectAgents};
 use x100_core::party::Actor;
 use x100_core::time::Timestamp;
-use x100_core::tool::{Recipient, ToolCall};
 
 use crate::Shared;
 use crate::ctx::ProjectCtx;
@@ -34,6 +33,8 @@ pub trait Computers: Send + Sync {
 const MOST_BYTES: usize = 20_000;
 
 const MOST_AN_HOUR: usize = 60;
+
+const MOST_TAKEN_AN_HOUR: usize = 240;
 
 const HOUR: Duration = Duration::from_secs(60 * 60);
 
@@ -105,6 +106,9 @@ fn take_in(ctx: &ProjectCtx, message: &OutsideMessage) -> Result<(), String> {
         if !live {
             return (Vec::new(), Err(finished(s, message.to)));
         }
+        if let Err(why) = fits(&message.body).and_then(|()| has_room(s, message, clock.now())) {
+            return (Vec::new(), Err(why));
+        }
         let mut arrived = Message::new(message.id, arriving(message), message.body.clone());
         let original = message
             .in_reply_to
@@ -154,11 +158,44 @@ fn between(
     })
 }
 
-fn sent_lately(s: &ProjectState, agent: AgentId, now: Timestamp) -> usize {
+fn lately(s: &ProjectState, now: Timestamp, of: impl Fn(Route) -> bool) -> usize {
     s.messages()
-        .filter(|m| matches!(m.message.route, Route::ToOutside { from, .. } if from == agent))
+        .filter(|m| of(m.message.route))
         .filter(|m| m.at + HOUR > now)
         .count()
+}
+
+fn fits(body: &str) -> Result<(), String> {
+    if body.trim().is_empty() {
+        return Err("a message needs some text".into());
+    }
+    if body.len() > MOST_BYTES {
+        return Err(format!(
+            "a message to another project is at most {MOST_BYTES} bytes"
+        ));
+    }
+    Ok(())
+}
+
+fn has_room(s: &ProjectState, message: &OutsideMessage, now: Timestamp) -> Result<(), String> {
+    let (writer, reader) = (message.from, message.to);
+    let from_it = lately(
+        s,
+        now,
+        |r| matches!(r, Route::FromOutside { from, .. } if from == writer),
+    );
+    let to_reader = lately(
+        s,
+        now,
+        |r| matches!(r, Route::FromOutside { to, .. } if to == reader),
+    );
+    if from_it >= MOST_AN_HOUR || to_reader >= MOST_TAKEN_AN_HOUR {
+        return Err(format!(
+            "{reader} has had too many messages from other projects in the last hour: write again \
+             later"
+        ));
+    }
+    Ok(())
 }
 
 fn found_among(projects: &[ProjectAgents], to: AgentId) -> Option<(Outside, bool)> {
@@ -216,6 +253,15 @@ async fn find(
     })
 }
 
+pub(crate) async fn named(
+    shared: &Arc<Shared>,
+    computers: Option<&dyn Computers>,
+    agent: AgentId,
+) -> Option<String> {
+    let found = find(shared, computers, agent).await?;
+    Some(found.outside.words())
+}
+
 pub(crate) async fn list(
     shared: &Arc<Shared>,
     computers: Option<&dyn Computers>,
@@ -230,42 +276,58 @@ pub(crate) async fn list(
     json!({ "this_computer": local, "linked_computers": linked })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Sending {
-    pub from: AgentId,
-    pub to: AgentId,
-    pub body: String,
-    pub in_reply_to: Option<MessageId>,
+    from: AgentId,
+    to: AgentId,
+    body: String,
+    in_reply_to: Option<MessageId>,
 }
 
 impl Sending {
-    pub(crate) fn of(call: &ToolCall, from: AgentId) -> Result<Self, String> {
-        let ToolCall::Message {
-            to: Recipient::Agent(to),
-            body,
-            attachments,
-            in_reply_to,
-        } = call
-        else {
-            return Err("this is not a message".into());
-        };
+    pub(crate) fn new(
+        from: AgentId,
+        to: AgentId,
+        body: &str,
+        attachments: &[FileId],
+        in_reply_to: Option<MessageId>,
+    ) -> Result<Self, String> {
         if !attachments.is_empty() {
             return Err(
                 "files do not go to another project: put what matters in the message".into(),
             );
         }
-        if body.trim().is_empty() {
-            return Err("a message needs some text".into());
-        }
-        if body.len() > MOST_BYTES {
-            return Err(format!(
-                "a message to another project is at most {MOST_BYTES} bytes"
-            ));
-        }
+        fits(body)?;
         Ok(Self {
             from,
-            to: *to,
-            body: body.clone(),
-            in_reply_to: *in_reply_to,
+            to,
+            body: body.to_owned(),
+            in_reply_to,
+        })
+    }
+
+    pub(crate) fn checked<'a>(
+        &self,
+        s: &'a ProjectState,
+        now: Timestamp,
+    ) -> Result<Option<&'a MessageRecord>, String> {
+        let (from, to) = (self.from, self.to);
+        let sent = lately(
+            s,
+            now,
+            |r| matches!(r, Route::ToOutside { from: by, .. } if by == from),
+        );
+        if sent >= MOST_AN_HOUR {
+            return Err(format!(
+                "you sent {MOST_AN_HOUR} messages to other projects in the last hour: go on with \
+                 your own work, and write again later"
+            ));
+        }
+        let Some(id) = self.in_reply_to else {
+            return Ok(None);
+        };
+        between(s, id, from, to).map(Some).ok_or_else(|| {
+            format!("message {id} is not between you and {to}, so you cannot reply to it")
         })
     }
 }
@@ -275,45 +337,48 @@ pub(crate) struct Sent {
     pub paused: bool,
 }
 
+impl Sent {
+    pub(crate) fn reply(&self) -> String {
+        let id = self.message.id;
+        let reply = if self.paused {
+            json!({ "message": id, "note": "Its project is paused, so it reads this when the builder resumes it." })
+        } else {
+            json!({ "message": id })
+        };
+        reply.to_string()
+    }
+}
+
 pub(crate) async fn send(
     shared: &Arc<Shared>,
     computers: Option<&dyn Computers>,
     ctx: &Arc<ProjectCtx>,
     sending: Sending,
 ) -> Result<Sent, String> {
+    let now = shared.clock.now();
+    let (sender, thread) = ctx.store.log.with_state(|s| {
+        let original = sending.checked(s, now)?;
+        let project = s.project().ok_or("the project is not in its log")?;
+        let sender = Outside {
+            computer: None,
+            project: ctx.id,
+            project_name: project.name().to_owned(),
+            agent_name: s
+                .agent(sending.from)
+                .map_or_else(String::new, |a| a.name.clone()),
+        };
+        let thread = match original {
+            Some(m) => m.message.thread,
+            None => s.agent_thread(sending.from),
+        };
+        Ok::<_, String>((sender, thread))
+    })?;
     let Sending {
         from,
         to,
         body,
         in_reply_to,
     } = sending;
-    let now = shared.clock.now();
-    let (sender, thread) = ctx.store.log.with_state(|s| {
-        if sent_lately(s, from, now) >= MOST_AN_HOUR {
-            return Err(format!(
-                "you sent {MOST_AN_HOUR} messages to other projects in the last hour: go on with \
-                 your own work, and write again later"
-            ));
-        }
-        let original = match in_reply_to {
-            Some(id) => Some(between(s, id, from, to).ok_or_else(|| {
-                format!("message {id} is not between you and {to}, so you cannot reply to it")
-            })?),
-            None => None,
-        };
-        let project = s.project().ok_or("the project is not in its log")?;
-        let sender = Outside {
-            computer: None,
-            project: ctx.id,
-            project_name: project.name().to_owned(),
-            agent_name: s.agent(from).map_or_else(String::new, |a| a.name.clone()),
-        };
-        let thread = match original {
-            Some(m) => m.message.thread,
-            None => s.agent_thread(from),
-        };
-        Ok((sender, thread))
-    })?;
     let found = find(shared, computers, to)
         .await
         .ok_or_else(|| no_such(to))?;

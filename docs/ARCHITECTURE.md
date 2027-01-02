@@ -6819,7 +6819,12 @@ A command that an agent here runs on another machine is a separate thing and nee
 - **Phones are shared.** A phone paired with one computer may sign in to every computer linked to that one, with the
   same key. It learns their addresses from `computers.list` and connects to each directly, so no project passes
   through another daemon. Only the phones paired with a computer itself are passed on. Revoking a phone anywhere
-  revokes it on every linked computer. A revoked id is kept, so that a computer that was off cannot bring it back.
+  revokes it on every linked computer. Each is told at once and confirms it. `x100 devices revoke` names every computer
+  that did not confirm within 5 seconds, because such a computer may let the phone in until it next reaches this one.
+  The phone's key is kept with the time it was revoked, and passed on with it. So a computer that was off cannot bring the
+  phone back, and neither can one that paired it under another id, even one linked only to a computer in between. The
+  phone is taken again once it is paired after that time. Times of two computers are compared here, so their clocks
+  should agree: a pairing made while one clock is behind may have to be made again.
 - **Ending it.** `x100 computers unlink` ends the link on both sides and unpairs the phones that came with it. A
   computer that was off hears of it when it is refused three times in a row.
 - **What a link is worth.** A linked computer can let its phones in here and write to the agents here. With
@@ -6840,10 +6845,16 @@ than one. The desktop app and the terminal interface show only their own compute
   project, agent and computer at the other end. The receiving daemon names the computer from its link, never from the
   message. It takes the same message once, however often it is sent.
 - The receiver is told that the writer is an agent of another project and not the builder, that it can approve nothing,
-  and how to answer. The message is in the agents' threads and the log, not in the builder's chat.
+  and how to answer. Every line of the message is shown to it after a `>`, and the names of the agent, project and
+  computer are shown on one line, so nothing another project writes can read as a message from the builder or x100.
+  The message is in the agents' threads and the log, not in the builder's chat.
+- The message passes the gate like any other tool call. With `ask_me_about` at every decision it is held, and the
+  builder sees the whole text and whom it goes to. It is sent once approved.
 - No files go along, a message is at most 20,000 bytes, and an agent sends at most 60 an hour, so two agents cannot
-  keep each other busy without end. Known credential values are taken out first, as from every tool call.
-- A computer that is off refuses the message to its sender, which can try again. Nothing is queued.
+  keep each other busy without end. The receiving daemon holds the sender to both, and lets one agent take at most 240
+  an hour from outside its project. Known credential values are taken out first, as from every tool call.
+- A computer that is off refuses the message to its sender, which can try again. Nothing is queued. When a computer
+  stops answering on the way, the sender is told that the message may not have arrived.
 
 Phones and other computers are clients of those daemons, over the builder's own private network. There is no
 x100-operated server. Not decided, and not needed before V2: whether a relay run by the x100 project is acceptable for

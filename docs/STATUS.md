@@ -297,6 +297,18 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
   launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+- **Revoking a phone says where it may still get in (2026-12-31).** The linked computers were left to find out by
+  themselves, and nothing said so when one could not be reached. Now each is told at once, and `x100 devices revoke`
+  names those that did not confirm. A phone is revoked by its key, whatever id another computer knows it by, and the
+  revocation reaches every computer along the links. Checked by `x100d/tests/computers.rs` with up to three daemons on
+  one Mac. Not checked: computers that are really apart, and a real phone.
+- **Messages between projects pass the gate and cannot imitate the builder (2026-12-31).** A message to an agent of
+  another project went out without approval even where the builder decides everything, its text could be laid out as a
+  message from the builder, and its limits were kept only by the sending side. Now it is held like any tool call, shown
+  to its reader with every line quoted, and refused by the receiver when it is too long or one too many. Checked by
+  `x100d/tests/computers.rs` with two linked daemons on one Mac, where the builder denies one message and approves the
+  next, and by unit tests of the quoting and the names. Not checked: two real computers, and how a real model takes
+  quoted text.
 - **Computers are linked, and their agents write to each other (2026-12-28).** `x100 computers link` links two daemons
   with a one-time code. A phone paired with one signs in to both, lists their projects and waiting items together,
   and makes a project on either. An agent finds agents of other projects with `other_agents` and writes to them with
