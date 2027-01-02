@@ -95,7 +95,7 @@ impl Actor_ {
             .and_then(|h| h.models().into_iter().find(|m| m.model == choice.model));
         let given = first.clone();
         let resumed_from = resume.as_ref().map(|r| r.from);
-        let (why, previous, long_cache, purpose, parent, run_task) = self
+        let (why, previous, long_cache, long_history, purpose, parent, run_task) = self
             .read(move |s| {
                 let task = given
                     .iter()
@@ -135,6 +135,7 @@ impl Actor_ {
                     why,
                     s.agent(agent).and_then(|a| a.leases.last().copied()),
                     long_cache,
+                    s.delegates(agent),
                     purpose,
                     parent,
                     s.run_task(agent, run_task),
@@ -270,6 +271,7 @@ impl Actor_ {
                 resume: resume_id.clone(),
                 session_dir: session_dir.clone(),
                 long_cache,
+                long_history,
             },
         );
         let mut handle = match harness.start(spec).await {
@@ -294,6 +296,7 @@ impl Actor_ {
                         resume: None,
                         session_dir: session_dir.clone(),
                         long_cache,
+                        long_history,
                     },
                 );
                 match harness.start(fresh).await {

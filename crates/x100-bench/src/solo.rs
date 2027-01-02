@@ -121,6 +121,7 @@ pub async fn run(
             resume: None,
             session_dir: None,
             long_cache: false,
+            long_history: false,
             code_mode: false,
         })
         .await

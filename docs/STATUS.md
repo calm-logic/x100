@@ -5,6 +5,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent that hands work on keeps a longer history (2027-01-01, issue 202).** Claude Code cut every agent's history
+  at about 135k tokens. In all 19 benchmark builds checked, the lead's was cut before it delivered: it stood still for
+  about 38 seconds, then read its own files again. A connection that starts for an agent that delegates now counts a
+  window of 300k instead of 200k (`LONG_AUTOCOMPACT_WINDOW`); an agent that only builds keeps 200k. Checked by
+  `x100-orch/tests/prompt_cache.rs`, and inside the real Claude Code against the fake provider by
+  `x100-harness/tests/claude_terminal.rs`. In four benchmark builds with it no lead was cut before it delivered. The
+  lead cost $3.59 on average against $3.82 in the four builds before, too small a difference to be sure of. The whole
+  build cost $8.44 against $8.18, as the builders cost more, which may be chance. It took 20.7 minutes against 25.7, but
+  the machine was less busy, so how much of that is the change is not known. Features and looks stayed level.
 - **A page recording can press keys together (2026-12-30, issue 202).** `record_evidence` refused `Shift+ArrowRight`
   and `Control+a`, which cost agents another try in three of four benchmark builds. A press now takes Shift, Control,
   Alt and Meta before the key, and a key that does not exist is named with how to write one. Checked in a real

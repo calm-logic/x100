@@ -1249,7 +1249,13 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   open in a turn ends the turn once the connection is past the share (below). Within a turn the harness's own
   auto-compaction is the backstop: Claude Code compacts at 75% of its window (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`),
   **proposed (2026-12-20)** counted as 200k tokens whatever the model has (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), so at
-  about 150k. The shares x100 judges a connection by still use the model's own window. A worker does its whole job in
+  about 150k at the latest. **proposed (2027-01-01)** For an agent that delegates (`delegates`: the project lead, and an
+  agent whose open run has handed work on) it is counted as 300k, so its history is cut later, at about 225k at the
+  latest. The lead holds the plan, the contract between the parts and what each part reported; in all 19 SVG editor
+  builds checked it was cut before delivery, mostly between minutes 13 and 22, then stood still for about 38 seconds and
+  read its own files again. What is given up: waking such an agent after its cache ran out costs more. It is settled when
+  a connection starts, so an agent that first delegates later keeps 200k until its next connection. The shares x100
+  judges a connection by still use the model's own window. A worker does its whole job in
   one turn and every request sends the history again, so on a model with a 1M window the turn-boundary rules above
   never act and the cost of a long job grows with the square of its length. In the SVG editor benchmark one worker's
   history reached 452k tokens, and four workers used 85M of the build's 108M. Codex compacts at its model's default
