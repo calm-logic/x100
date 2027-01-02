@@ -89,6 +89,7 @@ pub(crate) struct SessionOpts {
     pub resume: Option<String>,
     pub session_dir: Option<PathBuf>,
     pub long_cache: bool,
+    pub long_history: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -128,6 +129,7 @@ pub(crate) fn build(
         resume: session.resume,
         session_dir: session.session_dir,
         long_cache: session.long_cache,
+        long_history: session.long_history,
         code_mode: ctx.code_mode(),
         on_spawn: SpawnHook::new({
             let processes = Arc::clone(&shared.processes);

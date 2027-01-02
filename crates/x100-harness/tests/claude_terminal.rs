@@ -465,6 +465,15 @@ async fn claude_in_a_terminal_compacts_on_request() {
 
 #[tokio::test]
 async fn claude_in_a_terminal_compacts_within_a_long_turn() {
+    compacts_between(6, false, [120_000, 170_000]).await;
+}
+
+#[tokio::test]
+async fn claude_in_a_terminal_with_a_long_history_compacts_later() {
+    compacts_between(7, true, [190_000, 250_000]).await;
+}
+
+async fn compacts_between(n: u128, long: bool, [under, over]: [u64; 2]) {
     let Some(s) = setup().await else { return };
     let step = |context: u64, word: &str| {
         Reply::AtContext(
@@ -476,14 +485,15 @@ async fn claude_in_a_terminal_compacts_within_a_long_turn() {
         )
     };
     for reply in [
-        step(120_000, "under"),
-        step(170_000, "over"),
+        step(under, "under"),
+        step(over, "over"),
         Reply::Text("<analysis>Long.</analysis><summary>Two words said.</summary>".into()),
         Reply::Text("Done.".into()),
     ] {
         s.provider.reply(reply);
     }
-    let mut spec = s.spec(5);
+    let mut spec = s.spec(n);
+    spec.long_history = long;
     spec.model = x100_core::harness::ModelName("claude-sonnet-5-5".into());
     let mut w = s.start(spec).await;
     w.handle.turn("Say two words.").await.unwrap();

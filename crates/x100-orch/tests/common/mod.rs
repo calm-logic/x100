@@ -127,7 +127,14 @@ pub type Endpoints = Arc<Mutex<HashMap<Lease, ToolEndpoint>>>;
 
 pub type Starts = Arc<Mutex<Vec<Lease>>>;
 
-pub type Modes = Arc<Mutex<Vec<bool>>>;
+#[derive(Debug, Clone, Copy)]
+pub struct Mode {
+    pub lease: Lease,
+    pub code_mode: bool,
+    pub long_history: bool,
+}
+
+pub type Modes = Arc<Mutex<Vec<Mode>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
@@ -531,6 +538,10 @@ impl World {
     }
 
     pub fn code_modes(&self) -> Vec<bool> {
+        self.started().iter().map(|m| m.code_mode).collect()
+    }
+
+    pub fn started(&self) -> Vec<Mode> {
         self.modes.lock().expect("modes lock").clone()
     }
 

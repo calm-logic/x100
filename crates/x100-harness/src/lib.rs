@@ -30,6 +30,8 @@ pub const AUTOCOMPACT_PCT: u8 = 75;
 
 pub const AUTOCOMPACT_WINDOW: u64 = 200_000;
 
+pub const LONG_AUTOCOMPACT_WINDOW: u64 = 300_000;
+
 pub use entry::Entry;
 pub use failure::{classify_antigravity, classify_claude, classify_codex, is_prompt_too_long};
 pub use handle::{ConnectionControl, ConnectionHandle, ConnectionInfo, InputError};

@@ -5,6 +5,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent that hands work on keeps a longer history (2027-01-01, issue 202).** Claude Code cut every agent's history
+  at about 135k tokens. In all 19 benchmark builds checked, the lead's was cut before it delivered: it stood still for
+  about 38 seconds, then read its own files again. A connection that starts for an agent that delegates now counts a
+  window of 300k instead of 200k (`LONG_AUTOCOMPACT_WINDOW`); an agent that only builds keeps 200k. Checked by
+  `x100-orch/tests/prompt_cache.rs`, and inside the real Claude Code against the fake provider by
+  `x100-harness/tests/claude_terminal.rs`. Whether it saves time or money is not measured yet.
 - **A part that clashed with main is settled once (2026-12-30, issue 202).** In 9 of 23 benchmark builds a part came
   back because it conflicted with main, and took 0.8 to 7.7 minutes to land. The longest had merged cleanly in one
   minute, then merged and tested again each time other work landed. The guide named "main moved" as a reason a part

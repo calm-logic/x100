@@ -56,6 +56,17 @@ pub(crate) fn cache_ttl(long: bool) -> (String, String) {
     (CACHE_TTL_ENV.into(), ttl.into())
 }
 
+const COMPACT_WINDOW_ENV: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+
+pub(crate) fn compact_window(long: bool) -> (String, String) {
+    let window = if long {
+        crate::LONG_AUTOCOMPACT_WINDOW
+    } else {
+        crate::AUTOCOMPACT_WINDOW
+    };
+    (COMPACT_WINDOW_ENV.into(), window.to_string())
+}
+
 const KEY_ENV: &str = "ANTHROPIC_API_KEY";
 
 #[derive(Debug, Clone)]
@@ -180,7 +191,7 @@ impl ClaudeCode {
         Self { config, clock }
     }
 
-    fn environment(&self, config_dir: &Path) -> Vec<(String, String)> {
+    fn environment(&self, config_dir: &Path, long_history: bool) -> Vec<(String, String)> {
         let mut env: Vec<(String, String)> = self
             .config
             .inherit_env
@@ -193,10 +204,6 @@ impl ClaudeCode {
                 "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
                 crate::AUTOCOMPACT_PCT.to_string(),
             ),
-            (
-                "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-                crate::AUTOCOMPACT_WINDOW.to_string(),
-            ),
             ("MCP_TOOL_TIMEOUT", crate::MCP_TOOL_TIMEOUT_MS.to_string()),
             (
                 "CLAUDE_CODE_MAX_RETRIES",
@@ -204,6 +211,7 @@ impl ClaudeCode {
             ),
         ];
         env.extend(set.into_iter().map(|(k, v)| (k.to_owned(), v)));
+        env.push(compact_window(long_history));
         env.extend(
             QUIET
                 .iter()
@@ -338,7 +346,7 @@ impl Harness for ClaudeCode {
             }
         }
 
-        let mut env = self.environment(&config_dir);
+        let mut env = self.environment(&config_dir, spec.long_history);
         env.push(cache_ttl(spec.long_cache));
         env.extend(spec.env.iter().cloned());
 
@@ -384,26 +392,29 @@ mod tests {
     #[test]
     fn every_claude_code_connection_compacts_by_itself_within_a_turn() {
         let clock = Arc::new(FakeClock::new(Timestamp::from_millis(0)));
-        let headless = super::ClaudeCode::new(super::ClaudeCodeConfig::new(), clock.clone())
-            .environment(Path::new("/config"));
-        let terminal = super::ClaudeTerminal::new(super::ClaudeTerminalConfig::new(), clock)
-            .environment_for_test(Path::new("/home"));
-        for env in [headless, terminal] {
-            let get = |k: &str| {
-                env.iter()
-                    .rev()
-                    .find(|(n, _)| n == k)
-                    .map(|(_, v)| v.clone())
-            };
-            assert_eq!(
-                get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE").as_deref(),
-                Some("75")
-            );
-            assert_eq!(
-                get("CLAUDE_CODE_AUTO_COMPACT_WINDOW").as_deref(),
-                Some("200000")
-            );
-            assert_eq!(get("DISABLE_AUTO_COMPACT"), None);
+        let headless = super::ClaudeCode::new(super::ClaudeCodeConfig::new(), clock.clone());
+        let terminal = super::ClaudeTerminal::new(super::ClaudeTerminalConfig::new(), clock);
+        for (long_history, window) in [(false, "200000"), (true, "300000")] {
+            for env in [
+                headless.environment(Path::new("/config"), long_history),
+                terminal.environment_for_test(Path::new("/home"), long_history),
+            ] {
+                let get = |k: &str| {
+                    env.iter()
+                        .rev()
+                        .find(|(n, _)| n == k)
+                        .map(|(_, v)| v.clone())
+                };
+                assert_eq!(
+                    get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE").as_deref(),
+                    Some("75")
+                );
+                assert_eq!(
+                    get("CLAUDE_CODE_AUTO_COMPACT_WINDOW").as_deref(),
+                    Some(window)
+                );
+                assert_eq!(get("DISABLE_AUTO_COMPACT"), None);
+            }
         }
     }
 
@@ -422,9 +433,9 @@ mod tests {
     fn every_claude_code_connection_starts_with_its_telemetry_off() {
         let clock = Arc::new(FakeClock::new(Timestamp::from_millis(0)));
         let headless = super::ClaudeCode::new(super::ClaudeCodeConfig::new(), clock.clone())
-            .environment(Path::new("/config"));
+            .environment(Path::new("/config"), false);
         let terminal = super::ClaudeTerminal::new(super::ClaudeTerminalConfig::new(), clock)
-            .environment_for_test(Path::new("/home"));
+            .environment_for_test(Path::new("/home"), false);
         for env in [headless, terminal] {
             for (k, v) in super::QUIET.iter().chain(super::HELD) {
                 let last = env.iter().rev().find(|(name, _)| name == k);

@@ -183,11 +183,20 @@ impl ClaudeTerminal {
     }
 
     #[cfg(test)]
-    pub(crate) fn environment_for_test(&self, home: &Path) -> Vec<(String, String)> {
-        self.environment(home, false)
+    pub(crate) fn environment_for_test(
+        &self,
+        home: &Path,
+        long_history: bool,
+    ) -> Vec<(String, String)> {
+        self.environment(home, false, long_history)
     }
 
-    fn environment(&self, home: &Path, code_mode: bool) -> Vec<(String, String)> {
+    fn environment(
+        &self,
+        home: &Path,
+        code_mode: bool,
+        long_history: bool,
+    ) -> Vec<(String, String)> {
         let mut env: Vec<(String, String)> = self
             .config
             .inherit_env
@@ -205,10 +214,6 @@ impl ClaudeTerminal {
             (
                 "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
                 crate::AUTOCOMPACT_PCT.to_string(),
-            ),
-            (
-                "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-                crate::AUTOCOMPACT_WINDOW.to_string(),
             ),
             ("MCP_TOOL_TIMEOUT", crate::MCP_TOOL_TIMEOUT_MS.to_string()),
             ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1".into()),
@@ -228,6 +233,7 @@ impl ClaudeTerminal {
             ),
         ];
         env.extend(set.into_iter().map(|(k, v)| (k.to_owned(), v)));
+        env.push(super::compact_window(long_history));
         env.extend(
             super::QUIET
                 .iter()
@@ -376,7 +382,7 @@ impl Harness for ClaudeTerminal {
             std::fs::create_dir_all(&own).map_err(StartError::Prepare)?;
             make_home(&home, &login.inside, &spec.dir, spec.code_mode)
                 .map_err(StartError::Prepare)?;
-            let mut env = self.environment(&home, spec.code_mode);
+            let mut env = self.environment(&home, spec.code_mode, spec.long_history);
             env.push(super::cache_ttl(spec.long_cache));
             env.extend(spec.env.iter().cloned());
             let reported = self.version(&spec, &env).await?;

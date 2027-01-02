@@ -811,3 +811,24 @@ async fn one_long_pause_and_the_leads_waits_leave_the_short_cache() {
     assert_eq!(paused, [leases(&s, dev)[0].lease]);
     assert!(!s.long_cache(dev));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lead_keeps_a_longer_history_than_the_agent_it_hands_work_to() {
+    let w = World::new(Setup::new(&resume_script(false))).await;
+    let task = w.send("Start: first").await;
+    w.until("the task is done", |s| both_reports_in(s, task, "first"))
+        .await;
+    w.settle().await;
+    let s = w.state();
+    let started = w.started();
+    let long = |role: &str| {
+        let mine = leases(&s, agent(&s, role));
+        let of = |l: &&LeaseRecord| started.iter().find(|m| m.lease == l.lease);
+        mine.iter()
+            .map(|l| of(l).expect("it was started").long_history)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(long("Lead"), [true]);
+    assert_eq!(long("Dev"), [false]);
+    w.finish().await;
+}
