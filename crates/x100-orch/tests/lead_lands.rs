@@ -8,7 +8,7 @@ use x100_core::agent::AgentEvent;
 use x100_core::codebase::BranchStatus;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::TaskId;
+use x100_core::id::{AgentId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
@@ -18,7 +18,7 @@ use x100_core::run::RunPurpose;
 use x100_core::stuck::StuckWork;
 use x100_core::task::TaskState;
 use x100_core::thread::{InputKind, ItemBody};
-use x100_core::time::Clock;
+use x100_core::time::{Clock, Timestamp};
 
 const HEAD: &str = r#"
 [harness]
@@ -35,6 +35,13 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "PURPOSE: review\n", initial_context_contains = "This is the one review this work gets" }
 steps = [
   { call = { comment = { on = "{{input:Report on}}", text = "One picture, with nothing over anything else." } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "A report on Build it" }
+steps = [
+  { call = { comment = { on = "{{input:Report on}}", text = "No picture to open." } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
 ]
 
@@ -104,13 +111,17 @@ fn refusals_of(w: &World, request: &str) -> Vec<Option<String>> {
 }
 
 fn told(w: &World) -> Vec<InboxItem> {
+    told_to(w, w.lead)
+}
+
+fn told_to(w: &World, whom: AgentId) -> Vec<InboxItem> {
     w.log()
         .into_iter()
         .filter_map(|e| match e.event {
             ProjectEvent::Agent {
                 agent,
                 event: AgentEvent::Delivered { what, .. },
-            } if agent == w.lead => Some(what),
+            } if agent == whom => Some(what),
             _ => None,
         })
         .collect()
@@ -668,8 +679,7 @@ async fn four_minutes_after_the_page(agents: AgentsReview) -> (World, tempfile::
 }
 
 fn lead_items(w: &World) -> Vec<ItemBody> {
-    let items = w.store.threads.read_agent(w.lead, None, 1_000).unwrap();
-    items.into_iter().map(|(_, i)| i.body).collect()
+    items_of(w, w.lead)
 }
 
 fn unreported(w: &World) -> usize {
@@ -713,11 +723,8 @@ async fn a_lead_still_at_work_four_minutes_after_the_last_part_is_told_once_in_i
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn where_every_part_is_reviewed_a_lead_at_work_is_told_nothing() {
     let (w, _dir) = four_minutes_after_the_page(AgentsReview::EveryPart).await;
-    w.until("the whole is reported", |s| {
-        s.tasks()
-            .any(|t| t.task.parent.is_none() && matches!(t.state, TaskState::InReview(..)))
-    })
-    .await;
+    w.until("the whole is reviewed", |s| is_done(s, "Build it"))
+        .await;
     assert_eq!(unreported(&w), 0);
     w.finish().await;
 }
@@ -735,5 +742,231 @@ async fn a_word_from_the_builder_after_the_last_part_ends_the_ask_for_a_first_ve
     assert!(w.state().every_part_in_since(whole).is_some());
     w.send("Smoother please").await;
     assert_eq!(w.state().every_part_in_since(whole), None);
+    w.finish().await;
+}
+
+const ALONE: &str = r#"[[turn]]
+when = { start_pack_contains = "NAME: Slow\n" }
+steps = [
+  { call = { task = { search = { status = ["open"] } } } },
+  { run = "until [ -e 'GO' ]; do sleep 0.05; done" },
+  { call = { task = { search = { status = ["open"] } } } },
+  { write = "slow.txt", content = "a list" },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is there." } } },
+]"#;
+
+async fn one_part_left(agents: AgentsReview) -> (World, tempfile::TempDir, AgentId, Timestamp) {
+    one_part_at(ALONE, agents).await
+}
+
+async fn one_part_at(
+    alone: &str,
+    agents: AgentsReview,
+) -> (World, tempfile::TempDir, AgentId, Timestamp) {
+    let dir = tempfile::tempdir().unwrap();
+    let go = dir.path().join("go");
+    let turns = POLISH.replace("OTHER", SLOW).replace("AGAIN", "").replace(
+        "input_contains = \"The page\"",
+        "input_contains = \"never\"",
+    );
+    let from = turns
+        .find("[[turn]]\nwhen = { start_pack_contains = \"NAME: Slow")
+        .unwrap();
+    let to = from + turns[from..].find("\n\n").unwrap();
+    let slow = alone.replace("GO", &go.display().to_string());
+    let head = HEAD.replacen(
+        "name = \"fake-lead-lands\"\n",
+        "name = \"fake-lead-lands\"\nsupports = { holds_calls = true }\n",
+        1,
+    );
+    let script = format!("{head}{}{slow}{}{REST}", &turns[..from], &turns[to..]);
+    let mut setup = Setup::new(&script);
+    setup.serial = false;
+    let w = World::new(setup).await;
+    set(&w, SettingChange::AgentsReview(agents));
+    w.send("Build it").await;
+    w.until("the page is in", |s| is_done(s, "The page")).await;
+    let s = w.state();
+    let part = titled(&s, "The list").unwrap();
+    let slow = s
+        .task(part)
+        .unwrap()
+        .state
+        .assignment()
+        .expect("the list is given out")
+        .assignee;
+    let works = |b: &ItemBody| {
+        matches!(b, ItemBody::ToolCall { .. }) && format!("{b:?}").contains("until [")
+    };
+    while !items_of(&w, slow).iter().any(works) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let started = w.state().task_run(slow, part).unwrap().opened;
+    (w, dir, slow, started)
+}
+
+fn items_of(w: &World, agent: AgentId) -> Vec<ItemBody> {
+    let items = w.store.threads.read_agent(agent, None, 1_000).unwrap();
+    items.into_iter().map(|(_, i)| i.body).collect()
+}
+
+fn told_it_is_last(w: &World, holder: AgentId) -> usize {
+    told_to(w, holder)
+        .iter()
+        .filter(|i| {
+            matches!(i, InboxItem::Stuck { work, .. }
+                if matches!(work[..], [StuckWork::LastPart { .. }]))
+        })
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_last_part_at_work_is_told_once_in_its_turn_that_the_others_are_in() {
+    let (w, dir, slow, started) = one_part_left(AgentsReview::FinishedWork).await;
+    w.clock_to(started + Duration::from_secs(8 * 60 - 1)).await;
+    assert_eq!(
+        told_it_is_last(&w, slow),
+        0,
+        "a part gets eight minutes first"
+    );
+    w.clock_to(started + Duration::from_secs(8 * 60)).await;
+    std::fs::write(dir.path().join("go"), "").unwrap();
+    w.until("the list is in", |s| is_done(s, "The list")).await;
+    assert_eq!(told_it_is_last(&w, slow), 1);
+    let said: Vec<_> = items_of(&w, slow)
+        .into_iter()
+        .filter_map(|b| match b {
+            ItemBody::Input {
+                kind: InputKind::Steer,
+                text,
+                ..
+            } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("Every other part is in")
+            && said[0].contains("\"The list\"")
+            && said[0].contains("report it now")
+            && !said[0].contains("stuck"),
+        "{said:?}"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn where_every_part_is_reviewed_the_last_part_at_work_is_told_nothing() {
+    let (w, dir, slow, started) = one_part_left(AgentsReview::EveryPart).await;
+    w.clock_to(started + Duration::from_secs(9 * 60)).await;
+    std::fs::write(dir.path().join("go"), "").unwrap();
+    w.until("the list is in", |s| is_done(s, "The list")).await;
+    assert_eq!(told_it_is_last(&w, slow), 0);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_part_is_the_last_only_when_another_was_handed_out_and_is_in() {
+    let turns = POLISH.replace("OTHER", SLOW).replace("AGAIN", "").replace(
+        "input_contains = \"The page\"",
+        "input_contains = \"never\"",
+    );
+    let w = world(&turns, AgentsReview::FinishedWork).await;
+    w.send("Build it").await;
+    w.until("the list is at work", |s| {
+        titled(s, "The list")
+            .and_then(|t| s.task(t))
+            .is_some_and(|t| matches!(t.state, TaskState::InProgress(..)))
+    })
+    .await;
+    w.until("the page is in", |s| is_done(s, "The page")).await;
+    let s = w.state();
+    assert!(
+        s.last_part_since(titled(&s, "The list").unwrap()).is_some(),
+        "the page is in and the list is not"
+    );
+    assert_eq!(s.last_part_since(titled(&s, "The page").unwrap()), None);
+    w.finish().await;
+
+    let w = world(
+        &POLISH
+            .replace("name = \"Page\", task", "name = \"Slow\", task")
+            .replace("OTHER", "")
+            .replace("AGAIN", ""),
+        AgentsReview::FinishedWork,
+    )
+    .await;
+    w.send("Build it").await;
+    w.until("the only part is out", |s| titled(s, "The page").is_some())
+        .await;
+    let s = w.state();
+    assert_eq!(
+        s.last_part_since(titled(&s, "The page").unwrap()),
+        None,
+        "the lead's own landing is no part that others wait with"
+    );
+    w.finish().await;
+}
+
+const CLASHES: &str = r#"[[turn]]
+when = { start_pack_contains = "NAME: Slow\n", input_contains = "Its merge failed" }
+steps = [
+  { call = { task = { search = { status = ["open"] } } } },
+  { run = "until [ -e 'GO-again' ]; do sleep 0.05; done" },
+  { call = { task = { search = { status = ["open"] } } } },
+  { run = "git -c user.name=b -c user.email=b@x merge main; printf 'both' > list.txt; git add -A; git -c user.name=b -c user.email=b@x commit -m both" },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Both are there." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Slow\n" }
+steps = [
+  { run = "until [ -e 'GO' ]; do sleep 0.05; done" },
+  { write = "list.txt", content = "the list" },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is there." } } },
+]"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_last_part_sent_back_by_a_clash_is_told_to_settle_it_once_and_that_the_others_are_in() {
+    let (w, dir, slow, started) = one_part_at(CLASHES, AgentsReview::FinishedWork).await;
+    std::fs::write(w.project_dir().join("list.txt"), "another list").unwrap();
+    git(&w, &["add", "list.txt"]);
+    let who = ["-c", "user.name=b", "-c", "user.email=b@x"];
+    git(&w, &[&who[..], &["commit", "-qm", "Another list"]].concat());
+    std::fs::write(dir.path().join("go"), "").unwrap();
+    w.until("the clash sends the list back", |s| {
+        titled(s, "The list")
+            .and_then(|t| s.task(t))
+            .is_some_and(|t| t.conflict.is_some())
+    })
+    .await;
+    let waits = |b: &ItemBody| {
+        matches!(b, ItemBody::ToolCall { .. }) && format!("{b:?}").contains("go-again")
+    };
+    while !items_of(&w, slow).iter().any(waits) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    w.clock_to(started + Duration::from_secs(8 * 60)).await;
+    std::fs::write(dir.path().join("go-again"), "").unwrap();
+    w.until("the list is in", |s| is_done(s, "The list")).await;
+    assert_eq!(told_it_is_last(&w, slow), 1);
+    let said: Vec<_> = items_of(&w, slow)
+        .into_iter()
+        .filter_map(|b| match b {
+            ItemBody::Input { kind, text, .. } => Some((kind, text)),
+            _ => None,
+        })
+        .collect();
+    let has = |of: InputKind, words: &str| {
+        said.iter()
+            .filter(|(kind, text)| *kind == of && text.contains(words))
+            .count()
+    };
+    assert_eq!(has(InputKind::Delivery, "Merge main once"), 1, "{said:?}");
+    assert_eq!(
+        has(InputKind::Steer, "Every other part is in"),
+        1,
+        "{said:?}"
+    );
     w.finish().await;
 }

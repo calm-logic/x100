@@ -597,6 +597,12 @@ piece of stuck work under it, urgent before normal before later, then the oldest
   builder has no version yet. Told to the lead in its running turn, as a steer. It wakes nobody: if the turn ends
   first, it waits for the next one. The lead's own landings are not parts (`ProjectState::every_part_in_since`).
   From the same moment `delegate` is refused once for a new part, and the same call made again goes through.
+- `StuckWork::LastPart { task, since }` (**proposed, 2026-12-30**, issue 202): where agents review only finished
+  work, one part is still at work and every other part handed out is finished. Told to the agent that holds it, in
+  its running turn, as a steer: report if the part does what its task asks, else do only what is missing. It comes
+  `LAST_ALONE` (1 minute) after the others came in, and not before the part has had `LAST_HAS_HAD` (8 minutes).
+  Like the one above it wakes nobody, and it is told once (`ProjectState::last_part_since`). A part that x100 sent
+  back, for a conflict or a failed check, is still at work.
 
 The builder is told none of these: the project lead's own waits, and reports the builder has not reviewed, are on
 the builder's list instead. A task the builder stopped, or an agent a stop holds, is not stuck.
@@ -829,7 +835,9 @@ connection setup. The run shows them separately, followed by the input that star
   already quoted in full without files. A change of conversation brings a short excerpt from the
   destination. The lead gets its current task from that conversation, with the project board shared. Further turns and steers use the same session without repeating the setup.
 
-The agent can ask `load_skill` for `x100:workflow` (the full guide for its role) and `x100:specs`
+The agent can ask `load_skill` for `x100:workflow` (the full guide for its role, ending with the models it can
+delegate to, and short enough together that Claude Code shows all of it when it is read with other results;
+**proposed, 2026-12-30**, issue 202) and `x100:specs`
 (heading links and the rules for linking tasks). A lead or worker can also ask for `x100:models`
 (the project's allowed models and effort levels) and `x100:activity` (recent work, calls and discussion).
 The description of `delegate` points to the live catalogue, so a model change does not rewrite the tool
@@ -1953,7 +1961,7 @@ and its task open (tsk_01M8JJVSTY92NFNZE6SKAFR9BD, `x100d/tests/done_on_main.rs`
 
 **As built (2026-12-16)** A steer is a builder or supervisor comment on the running task, a direct builder
 message to the agent, a message from above it in the run lineage, or the watchdog's word that every part is in
-(`StuckWork::Unreported`). Builder messages to the lead can steer
+(`StuckWork::Unreported`) or that the agent's own part is the last one out (`StuckWork::LastPart`). Builder messages to the lead can steer
 its current conversation. Other conversations and private turns stay separate. The project loop tells the busy connection
 when a comment or message arrives and when the project resumes. Both Codex adapters announce `SteerReady`
 once `turn/start` gives the turn id. A user item that completed first confirms input only if the id matches.
@@ -6805,7 +6813,12 @@ A command that an agent here runs on another machine is a separate thing and nee
 - **Phones are shared.** A phone paired with one computer may sign in to every computer linked to that one, with the
   same key. It learns their addresses from `computers.list` and connects to each directly, so no project passes
   through another daemon. Only the phones paired with a computer itself are passed on. Revoking a phone anywhere
-  revokes it on every linked computer. A revoked id is kept, so that a computer that was off cannot bring it back.
+  revokes it on every linked computer. Each is told at once and confirms it. `x100 devices revoke` names every computer
+  that did not confirm within 5 seconds, because such a computer may let the phone in until it next reaches this one.
+  The phone's key is kept with the time it was revoked, and passed on with it. So a computer that was off cannot bring the
+  phone back, and neither can one that paired it under another id, even one linked only to a computer in between. The
+  phone is taken again once it is paired after that time. Times of two computers are compared here, so their clocks
+  should agree: a pairing made while one clock is behind may have to be made again.
 - **Ending it.** `x100 computers unlink` ends the link on both sides and unpairs the phones that came with it. A
   computer that was off hears of it when it is refused three times in a row.
 - **What a link is worth.** A linked computer can let its phones in here and write to the agents here. With
@@ -6826,10 +6839,16 @@ than one. The desktop app and the terminal interface show only their own compute
   project, agent and computer at the other end. The receiving daemon names the computer from its link, never from the
   message. It takes the same message once, however often it is sent.
 - The receiver is told that the writer is an agent of another project and not the builder, that it can approve nothing,
-  and how to answer. The message is in the agents' threads and the log, not in the builder's chat.
+  and how to answer. Every line of the message is shown to it after a `>`, and the names of the agent, project and
+  computer are shown on one line, so nothing another project writes can read as a message from the builder or x100.
+  The message is in the agents' threads and the log, not in the builder's chat.
+- The message passes the gate like any other tool call. With `ask_me_about` at every decision it is held, and the
+  builder sees the whole text and whom it goes to. It is sent once approved.
 - No files go along, a message is at most 20,000 bytes, and an agent sends at most 60 an hour, so two agents cannot
-  keep each other busy without end. Known credential values are taken out first, as from every tool call.
-- A computer that is off refuses the message to its sender, which can try again. Nothing is queued.
+  keep each other busy without end. The receiving daemon holds the sender to both, and lets one agent take at most 240
+  an hour from outside its project. Known credential values are taken out first, as from every tool call.
+- A computer that is off refuses the message to its sender, which can try again. Nothing is queued. When a computer
+  stops answering on the way, the sender is told that the message may not have arrived.
 
 Phones and other computers are clients of those daemons, over the builder's own private network. There is no
 x100-operated server. Not decided, and not needed before V2: whether a relay run by the x100 project is acceptable for

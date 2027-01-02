@@ -61,6 +61,15 @@ pub struct ComputerJoined {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadComputer {
     pub gateway: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revoked: Vec<RevokedPhone>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevokedPhone {
+    pub device: DeviceId,
+    pub key: Bytes,
+    pub at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +84,10 @@ pub struct ComputerView {
     pub name: String,
     pub phones: Vec<SharedPhone>,
     pub revoked: Vec<DeviceId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revoked_phones: Vec<RevokedPhone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refuses: Vec<DeviceId>,
     pub projects: Vec<ProjectAgents>,
 }
 

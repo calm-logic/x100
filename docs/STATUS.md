@@ -5,6 +5,22 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A part that clashed with main is settled once (2026-12-30, issue 202).** In 9 of 23 benchmark builds a part came
+  back because it conflicted with main, and took 0.8 to 7.7 minutes to land. The longest had merged cleanly in one
+  minute, then merged and tested again each time other work landed. The guide named "main moved" as a reason a part
+  comes back, which it is not: x100 joins the work to the latest main itself. The guide no longer says so, and a part
+  that comes back with a conflict is told to merge once, check once and report. Whether it saves time is not measured
+  yet. Checked by `x100-orch/tests/lead_lands.rs`.
+- **The guide an agent reads first is a quarter shorter, and the last part out is told so (2026-12-30, issue 202).**
+  Claude Code shows the first 18,000 and the last 12,000 characters of a long result. A lead reads its guide and the
+  model list together, so in four benchmark builds the end of the guide and part of the list were cut out. The guide
+  now ends with the models, and a test holds the two under 18,000 characters. Also, where agents review only finished
+  work, an agent whose part is the only one still out is told once, after eight minutes, that the others are in: in
+  past builds the last part ran alone for 3.4 minutes on average and 12.6 at worst. Four builds with both cost $8.18
+  on average against $8.63 for the four before, with 84.8 features against 85.5 and 25.7 minutes against 24.7: within
+  what one build differs from the next. In two of the four the last part had come back with a conflict, which the word
+  did not cover then and does now. Checked by
+  `x100-orch/tests/lead_lands.rs` and `x100d/tests/handoff_restart.rs`.
 - **An agent that starts a server as an ordinary command gets its turn back after two minutes (2026-12-28, issue
   217).** In 2 of 14 benchmark builds an agent sat behind `python3 -m http.server` for more than nine minutes, until
   the command's own limit. A command that runs on is now moved to the background, and the agent is still told when it
@@ -285,6 +301,18 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `link.test.ts`, and by `x100-client/tests/stack.rs` and `x100d/tests/gateway.rs`. Not checked: a phone, a real
   model, and iOS. A network request's path is kept to 200 characters when it is recorded, so a longer one still ends
   in "…" everywhere.
+- **Revoking a phone says where it may still get in (2026-12-31).** The linked computers were left to find out by
+  themselves, and nothing said so when one could not be reached. Now each is told at once, and `x100 devices revoke`
+  names those that did not confirm. A phone is revoked by its key, whatever id another computer knows it by, and the
+  revocation reaches every computer along the links. Checked by `x100d/tests/computers.rs` with up to three daemons on
+  one Mac. Not checked: computers that are really apart, and a real phone.
+- **Messages between projects pass the gate and cannot imitate the builder (2026-12-31).** A message to an agent of
+  another project went out without approval even where the builder decides everything, its text could be laid out as a
+  message from the builder, and its limits were kept only by the sending side. Now it is held like any tool call, shown
+  to its reader with every line quoted, and refused by the receiver when it is too long or one too many. Checked by
+  `x100d/tests/computers.rs` with two linked daemons on one Mac, where the builder denies one message and approves the
+  next, and by unit tests of the quoting and the names. Not checked: two real computers, and how a real model takes
+  quoted text.
 - **Computers are linked, and their agents write to each other (2026-12-28).** `x100 computers link` links two daemons
   with a one-time code. A phone paired with one signs in to both, lists their projects and waiting items together,
   and makes a project on either. An agent finds agents of other projects with `other_agents` and writes to them with

@@ -3768,9 +3768,9 @@ Errors: none
 
 ### `devices.revoke`
 
-Unpairs a phone and closes its connections.
+Unpairs a phone and closes its connections, here and on every linked computer. `still_accepted_on` names the linked computers that have not confirmed it within a few seconds. Such a computer may let the phone in until it next reaches this one.
 
-Params type `RevokeDevice`, result type `Done`.
+Params type `RevokeDevice`, result type `RevokedDevice`.
 
 Errors: not_found
 
@@ -3781,7 +3781,11 @@ Errors: not_found
 ```
 
 ```json result
-{}
+{
+  "still_accepted_on": [
+    "mac"
+  ]
+}
 ```
 
 ### `computers.list`
@@ -3905,7 +3909,7 @@ Errors: not_found, invalid_request, rejected
 
 ### `computers.read`
 
-What a linked computer may know: this one's name, its paired and revoked phones, and the agents of its projects that can be written to. Only for a linked computer.
+What a linked computer may know: this one's name, its paired and revoked phones, and the agents of its projects that can be written to. A phone is revoked by its key, whatever id it has here, unless it was paired later than `at`. The caller may name phones it has just revoked: they are unpaired here first, and `refuses` confirms each. Only for a linked computer.
 
 Params type `ReadComputer`, result type `ComputerView`.
 
@@ -3913,7 +3917,14 @@ Errors: rejected
 
 ```json params
 {
-  "gateway": "wss://192.168.1.20:8443"
+  "gateway": "wss://192.168.1.20:8443",
+  "revoked": [
+    {
+      "at": 1794387601000,
+      "device": "dev_01M74XBRM00000000000000003",
+      "key": "BAECAw=="
+    }
+  ]
 }
 ```
 
@@ -3943,8 +3954,18 @@ Errors: rejected
       "project": "prj_01M74XBRM00000000000000001"
     }
   ],
+  "refuses": [
+    "dev_01M74XBRM00000000000000003"
+  ],
   "revoked": [
     "dev_01M74XBRM00000000000000002"
+  ],
+  "revoked_phones": [
+    {
+      "at": 1794387601000,
+      "device": "dev_01M74XBRM00000000000000002",
+      "key": "BAECAw=="
+    }
   ]
 }
 ```

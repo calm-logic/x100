@@ -19,6 +19,7 @@ use x100_core::task::{Phase, TaskState};
 use x100_core::task_search::TaskStatus;
 use x100_store::{Git, ProjectStore};
 
+pub(crate) use items::quoted;
 pub use items::{describe, turn_input, turn_input_within};
 pub(crate) use why::{last_turn, moved_on};
 
@@ -398,7 +399,7 @@ fn head_split(
         }
 
         if purpose != RunPurpose::Review {
-            sys.push_str("\nUse `load_skill` with x100:activity for recent work and x100:models for delegation options.\n");
+            sys.push_str("\nUse `load_skill` with x100:activity for recent work. x100:workflow ends with the models you can delegate to; x100:models gives that list alone.\n");
         }
         let _ = writeln!(sys, "\nNAME: {}", a.name);
         let _ = writeln!(sys, "PURPOSE: {}", purpose_word(purpose));
