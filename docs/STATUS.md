@@ -11,6 +11,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   window of 300k instead of 200k (`LONG_AUTOCOMPACT_WINDOW`); an agent that only builds keeps 200k. Checked by
   `x100-orch/tests/prompt_cache.rs`, and inside the real Claude Code against the fake provider by
   `x100-harness/tests/claude_terminal.rs`. Whether it saves time or money is not measured yet.
+- **A page recording can press keys together (2026-12-30, issue 202).** `record_evidence` refused `Shift+ArrowRight`
+  and `Control+a`, which cost agents another try in three of four benchmark builds. A press now takes Shift, Control,
+  Alt and Meta before the key, and a key that does not exist is named with how to write one. Checked in a real
+  Chromium on Linux by `x100-recorder/tests/record.rs`.
 - **A part that clashed with main is settled once (2026-12-30, issue 202).** In 9 of 23 benchmark builds a part came
   back because it conflicted with main, and took 0.8 to 7.7 minutes to land. The longest had merged cleanly in one
   minute, then merged and tested again each time other work landed. The guide named "main moved" as a reason a part

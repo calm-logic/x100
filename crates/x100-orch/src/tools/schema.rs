@@ -1077,7 +1077,9 @@ fn evidence_step() -> Value {
             ),
             variant(
                 "press",
-                text("A key to press on what has focus, such as Enter or Tab."),
+                text(
+                    "A key to press on what has focus, such as Enter, Shift+ArrowRight or Control+a.",
+                ),
             ),
             variant(
                 "wait",

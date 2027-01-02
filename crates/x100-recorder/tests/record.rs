@@ -238,3 +238,77 @@ async fn a_narrow_recording_uses_the_requested_size_from_the_first_frame() {
     assert_eq!((w, h), (390, 844));
     assert!(frames > 0);
 }
+
+const KEYS: &str = r#"<!doctype html><input id="text" autofocus><script>
+const text = document.getElementById('text');
+addEventListener('keydown', e => {
+  const held = ['alt', 'ctrl', 'meta', 'shift'].filter(m => e[m + 'Key']).join('-');
+  fetch('/key?' + held + ':' + e.key);
+});
+text.addEventListener('input', () => fetch('/text?' + encodeURIComponent(text.value)));
+</script>"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_is_pressed_with_the_keys_held_before_it() {
+    let Some(chromium) = browser() else { return };
+    let (port, seen) = server(KEYS.into()).await;
+    let press = |k: &str| Step::Press(k.into());
+    let steps = vec![
+        Step::Click("#text".into()),
+        press("a"),
+        press("Shift+b"),
+        press("+"),
+        press("Shift+ArrowLeft"),
+        press("Control+k"),
+        press("Control+Shift+z"),
+        press("Backspace"),
+        press("Enter"),
+        Step::Wait(300),
+    ];
+    chromium
+        .record(Start::Url(format!("http://127.0.0.1:{port}/")), steps)
+        .await
+        .unwrap();
+    let asked: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l.split(' ').nth(1).map(str::to_owned))
+        .collect();
+    let has = |path: &str| asked.iter().any(|a| a == path);
+    for path in [
+        "/key?:a",
+        "/key?shift:B",
+        "/key?:+",
+        "/key?shift:ArrowLeft",
+        "/key?ctrl:k",
+        "/key?ctrl-shift:Z",
+        "/key?:Enter",
+        "/text?a",
+        "/text?aB",
+        "/text?aB%2B",
+    ] {
+        assert!(has(path), "{path} in {asked:#?}");
+    }
+    let last = asked.iter().rfind(|a| a.starts_with("/text?")).unwrap();
+    assert_eq!(last, "/text?aB", "what Shift+ArrowLeft selected is deleted");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_that_does_not_exist_is_named() {
+    let Some(chromium) = browser() else { return };
+    let (port, _) = server("<p>Keys</p>".into()).await;
+    for (words, named) in [("Shift+Rigth", "no key Rigth"), ("Hyper+a", "no key Hyper")] {
+        let why = chromium
+            .record(
+                Start::Url(format!("http://127.0.0.1:{port}/")),
+                vec![Step::Press(words.into())],
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            why.contains(named) && why.contains("Shift+ArrowRight"),
+            "{why}"
+        );
+    }
+}
