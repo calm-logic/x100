@@ -16,9 +16,9 @@ use x100_core::wait::WaitEnd;
 use super::why::times;
 use crate::tools::who;
 
-const SETTLE_ONCE: &str = "\nMerge main once, settle what conflicts and commit. Then check that your \
-     part still works beside what you merged, and report. If main moves on again meanwhile, leave \
-     it: x100 joins your work to the latest main when it lands.";
+const SETTLE_ONCE: &str = "\nIf that is a conflict, merge main once, settle what conflicts and commit. \
+     Then check that your part still works beside what you merged, and report. If main moves on again \
+     meanwhile, leave it: x100 joins your work to the latest main when it lands.";
 
 pub fn turn_input(
     state: &ProjectState,

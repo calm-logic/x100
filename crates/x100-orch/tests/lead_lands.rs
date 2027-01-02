@@ -962,7 +962,7 @@ async fn the_last_part_sent_back_by_a_clash_is_told_to_settle_it_once_and_that_t
             .filter(|(kind, text)| *kind == of && text.contains(words))
             .count()
     };
-    assert_eq!(has(InputKind::Delivery, "Merge main once"), 1, "{said:?}");
+    assert_eq!(has(InputKind::Delivery, "merge main once"), 1, "{said:?}");
     assert_eq!(
         has(InputKind::Steer, "Every other part is in"),
         1,
