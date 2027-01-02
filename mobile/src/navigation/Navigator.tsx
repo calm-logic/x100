@@ -19,6 +19,7 @@ import { UsageScreen } from '../screens/UsageScreen';
 import { WaitingEntryScreen } from '../screens/WaitingEntryScreen';
 import { WaitingScreen } from '../screens/WaitingScreen';
 import { useTheme } from '../theme/ThemeProvider';
+import { addressKey } from '../waiting/items';
 import { InProject } from '../link/context';
 import { projectOf } from './projectOf';
 import type { Routes, TabRoutes } from './routes';
@@ -67,7 +68,7 @@ export function Navigator() {
         <Stack.Screen name="Specs" component={SpecsScreen} />
         <Stack.Screen name="Spec" component={SpecScreen} />
         <Stack.Screen name="Usage" component={UsageScreen} />
-        <Stack.Screen name="WaitingEntry" component={WaitingEntryScreen} getId={({ params }) => params.id} />
+        <Stack.Screen name="WaitingEntry" component={WaitingEntryScreen} getId={({ params }) => addressKey(params)} />
         <Stack.Screen name="NewProject" component={NewProjectScreen} options={{ animation: 'slide_from_bottom' }} />
       </Stack.Navigator>
     </NavigationContainer>

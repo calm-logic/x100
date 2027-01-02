@@ -25,6 +25,7 @@ const FIXTURE: WaitingItem[] = [
     title: 'Tech wants to run a command on build-box (deploying), starting in /srv/fernleaf',
     detail: 'docker compose pull\ndocker compose up -d --remove-orphans --wait --wait-timeout 120',
     why: 'It changes what runs in production.',
+    risk: 'high',
   }),
   item(FERNLEAF, 2, { merge: { action: 'act_2', task: 'tsk_4', agent: 'agt_1' } }, {
     label: 'Merge to review',

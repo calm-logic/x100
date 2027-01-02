@@ -401,6 +401,7 @@ pub fn samples() -> Vec<Sample> {
                     title: "Tech wants to run git push origin main".into(),
                     detail: None,
                     why: Some("A push leaves this machine.".into()),
+                    risk: Some(x100_core::action::Risk::Medium),
                     asks_for_a_path: false,
                     cut: false,
                 }],

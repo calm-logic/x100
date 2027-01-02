@@ -19,12 +19,18 @@ import { Empty, Problem } from '../ui/Notice';
 import { Screen } from '../ui/Screen';
 import { RowSkeleton } from '../ui/Skeleton';
 import { Tap } from '../ui/Tap';
-import { Text } from '../ui/Text';
+import { Text, type Tone } from '../ui/Text';
 import { useToast } from '../ui/Toast';
 import { Typing } from '../ui/Typing';
-import type { WaitingEntry, Way } from '../waiting/items';
+import { entryAt, type Risk, type WaitingEntry, type Way } from '../waiting/items';
 import { MAX_NOTE_CHARS, NOT_WAITING, sendBack, settle, settleProblem } from '../waiting/settle';
 import { ConnectionLine } from './ConnectionLine';
+
+const RISKS: Record<Risk, { word: string; tone: Tone }> = {
+  low: { word: 'Low risk', tone: 'muted' },
+  medium: { word: 'Medium risk', tone: 'ask' },
+  high: { word: 'High risk', tone: 'error' },
+};
 
 const SETTLED: Record<string, string> = { Approve: 'Approved', Deny: 'Denied', 'Check again': 'Checking again', Resume: 'Resumed' };
 
@@ -82,6 +88,11 @@ function Entry({ entry, waits, onSettled, onRefused }: { entry: WaitingEntry; wa
         ) : (
           <Text kind="code" tone="body" selectable style={styles.literal}>
             {entry.detail}
+          </Text>
+        )}
+        {entry.risk === null ? null : (
+          <Text kind="row" tone={RISKS[entry.risk].tone}>
+            {RISKS[entry.risk].word}
           </Text>
         )}
         {entry.why === null ? null : (
@@ -144,7 +155,7 @@ export function WaitingEntryScreen({ route, navigation }: ScreenProps<'WaitingEn
   const { refresh: refreshProjects } = useLink();
   const { say } = useToast();
   const seen = useRef<WaitingEntry | null>(null);
-  const live = value?.find((held) => held.id === route.params.id) ?? null;
+  const live = entryAt(value ?? [], route.params);
   seen.current = live ?? seen.current;
   const entry = seen.current;
   return (

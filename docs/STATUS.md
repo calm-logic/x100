@@ -275,6 +275,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   test `the_profile_alone_refuses_launchd_with_the_bootstrap_port_kept` shows the profile refuses `launchd` without the
   launcher's help. Not checked: a run through the daemon, which can't choose Seatbelt yet and must set
   `PLAYWRIGHT_BROWSERS_PATH` to `Sandbox::browsers` when it can, other browsers, and Linux.
+- **The phone's waiting list tells the whole story (2026-12-31).** A merge opened from a thread shows its entry, where
+  it used to say that it was not waiting any more. A held action shows how risky it was rated, as `waiting.list` now
+  sends it. The note of a scheduled job, the ask of a delegation and the body of a message are shown whole in every
+  client, where the first two were cut and the others left out. An item of a linked computer that is not connected
+  says "Offline". A phone that a linked computer does not know yet tries by itself at most four times a minute: the
+  fifth refusal in a minute made that computer's gateway turn the phone's address away for a minute, seen with the
+  app's own code against a real `x100d`. Checked by `mobile/tests/unit/waiting.test.ts`, `computers.test.ts` and
+  `link.test.ts`, and by `x100-client/tests/stack.rs` and `x100d/tests/gateway.rs`. Not checked: a phone, a real
+  model, and iOS. A network request's path is kept to 200 characters when it is recorded, so a longer one still ends
+  in "…" everywhere.
 - **Computers are linked, and their agents write to each other (2026-12-28).** `x100 computers link` links two daemons
   with a one-time code. A phone paired with one signs in to both, lists their projects and waiting items together,
   and makes a project on either. An agent finds agents of other projects with `other_agents` and writes to them with

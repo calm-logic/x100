@@ -210,7 +210,9 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
     };
     let mut lines = Vec::new();
     match call {
-        ToolCall::StartThread { body, .. } => lines.extend(body.lines().map(str::to_owned)),
+        ToolCall::StartThread { body, .. } | ToolCall::Message { body, .. } => {
+            lines.extend(whole("", body));
+        }
         ToolCall::Delegate {
             name, task, effort, ..
         } => {
@@ -220,10 +222,7 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
                 words::effort(*effort)
             ));
             if let Delegated::New { ask, .. } = task {
-                let ask = clip_detail(ask, 200);
-                if !ask.is_empty() {
-                    lines.push(format!("Ask: {ask}"));
-                }
+                lines.extend(asked(ask));
             }
         }
         ToolCall::Schedule { when, does } => {
@@ -233,35 +232,45 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
                     format!("Every {}s", every.get().as_secs())
                 }
             };
-            let action = match does {
+            match does {
                 x100_core::tool::JobRequest::Wake { agent, note } => {
-                    format!("wake {}: {}", n.agent(*agent), clip_detail(note, 180))
+                    let wakes = format!("{cadence} \u{b7} wake {}: ", n.agent(*agent));
+                    lines.extend(whole(&wakes, note));
                 }
                 x100_core::tool::JobRequest::Delegate {
                     name,
                     title,
+                    ask,
                     effort,
                     ..
-                } => format!(
-                    "delegate {} to {} ({})",
-                    quote(title),
-                    name.as_deref().unwrap_or("a new agent"),
-                    words::effort(*effort)
-                ),
-            };
-            lines.push(format!("{cadence} \u{b7} {action}"));
+                } => {
+                    lines.push(format!(
+                        "{cadence} \u{b7} delegate {} to {} ({})",
+                        quote(title),
+                        name.as_deref().unwrap_or("a new agent"),
+                        words::effort(*effort)
+                    ));
+                    lines.extend(asked(ask));
+                }
+            }
         }
         _ => {}
     }
     lines
 }
 
-fn clip_detail(s: &str, max_chars: usize) -> String {
-    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    match flat.char_indices().nth(max_chars) {
-        Some((end, _)) => format!("{}\u{2026}", flat[..end].trim_end()),
-        None => flat,
+fn asked(ask: &str) -> Vec<String> {
+    if ask.trim().is_empty() {
+        return Vec::new();
     }
+    whole("Ask: ", ask)
+}
+
+fn whole(before: &str, text: &str) -> Vec<String> {
+    format!("{before}{}", text.trim())
+        .lines()
+        .map(str::to_owned)
+        .collect()
 }
 
 pub(super) fn action_event(n: &Names, action: ActionId, event: &ActionEvent) -> String {

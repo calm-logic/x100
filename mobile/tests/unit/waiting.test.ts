@@ -4,7 +4,7 @@ import type { GatewayClient, Status } from '../../src/gateway/client';
 import { GatewayError } from '../../src/gateway/errors';
 import { METHOD_NOT_FOUND_CODE, WRONG_STATE_CODE, type WaitingItem } from '../../src/gateway/protocol';
 import { forgetLoaded, heldValue, Loader, NOT_LOADED, OLD_DAEMON, type LoadState } from '../../src/project/loader';
-import { readWaiting, type Way } from '../../src/waiting/items';
+import { entryAt, readWaiting, type Way } from '../../src/waiting/items';
 import { NOT_WAITING, sendBack, settle, settleProblem } from '../../src/waiting/settle';
 
 const PROJECT = 'prj_1';
@@ -92,6 +92,31 @@ describe('what waits for the builder', () => {
       { method: 'actions.decide', params: { project: PROJECT, action: 'act_2', decision: 'approved' } },
       { method: 'merges.send_back', params: { project: PROJECT, task: 'tsk_1', note: 'Keep one row.' } },
     ]);
+  });
+
+  it('is found by its action from a thread, a merge as well as a held action', () => {
+    const entries = [item(HELD), item(MERGE), item('paused')].map(readWaiting);
+    const found = (project: string, action: string) => entryAt(entries, { project, action })?.label ?? null;
+    assert.equal(entryAt(entries, { project: PROJECT, action: 'act_1' })?.kind, 'held');
+    assert.equal(entryAt(entries, { project: PROJECT, action: 'act_2' })?.kind, 'merge');
+    assert.equal(found('prj_2', 'act_2'), null);
+    assert.equal(found(PROJECT, 'act_3'), null);
+    for (const entry of entries) {
+      assert.equal(entryAt(entries, { id: entry.id }), entry);
+    }
+  });
+
+  it('says so when the report of a merge is longer than shown', () => {
+    assert.equal(readWaiting(item(MERGE)).note, null);
+    const { ways, note } = readWaiting(item(MERGE, { cut: true }));
+    assert.deepEqual(names(ways), ['Approve', 'send_back']);
+    assert.match(note ?? '', /longer than this/);
+  });
+
+  it('carries the rated risk, and none from a daemon that does not send it or sends another', () => {
+    assert.equal(readWaiting(item(HELD, { risk: 'high' })).risk, 'high');
+    assert.equal(readWaiting(item(HELD)).risk, null);
+    assert.equal(readWaiting(item(HELD, { risk: 'extreme' })).risk, null);
   });
 
   it('offers what a phone may do for the rest, and names the desktop for what it may not', () => {

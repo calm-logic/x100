@@ -508,3 +508,68 @@ fn a_held_conversation_shows_the_title_and_opening_note_in_every_chat() {
         );
     }
 }
+
+#[test]
+fn what_an_agent_asks_for_is_shown_to_its_last_word() {
+    use x100_core::effort::Effort;
+    use x100_core::id::AgentId;
+    use x100_core::job::{Interval, Schedule};
+    use x100_core::tool::{JobRequest, Recipient, ToolCall};
+    let f = fernleaf();
+    let daemon = DaemonState::fold(&daemon_log(x100_core::testing::START)).unwrap();
+    let mut b = LogBuilder::after(f.log);
+    let lease = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == f.lead)
+        .unwrap()
+        .lease;
+    let long = format!("{}\nand then the last word", "Look again. ".repeat(60));
+    let often = Schedule::Every {
+        first: Timestamp::from_millis(0),
+        every: Interval::new(Duration::from_secs(60)).unwrap(),
+    };
+    let calls = [
+        ToolCall::Schedule {
+            when: often,
+            does: JobRequest::Wake {
+                agent: f.lead,
+                note: long.clone(),
+            },
+        },
+        ToolCall::Schedule {
+            when: often,
+            does: JobRequest::Delegate {
+                name: None,
+                reuse: None,
+                title: "Look".into(),
+                ask: long.clone(),
+                effort: Effort::Low,
+            },
+        },
+        ToolCall::Message {
+            to: Recipient::Agent(AgentId::from_u128(77)),
+            body: long.clone(),
+            attachments: vec![],
+            in_reply_to: None,
+        },
+    ];
+    for call in calls {
+        let action = b.held(
+            f.lead,
+            Request::Tool { lease, call },
+            ActionKind::Spend,
+            ClassifiedBy::Rules,
+            "It costs money",
+        );
+        let items = stack::items(b.state(), &daemon);
+        let shown = items
+            .iter()
+            .find(|i| i.key == Key::Action(action))
+            .and_then(Item::approval)
+            .expect("it is in the stack")
+            .details
+            .join("\n");
+        assert!(shown.ends_with(&long), "{shown}");
+    }
+}

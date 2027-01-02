@@ -239,10 +239,31 @@ describe('link session: a linked computer', () => {
     assert.equal(session.state.phase, 'retrying');
     assert.equal(session.state.unpaired, null);
     assert.equal(early.closes, 1);
-    await clock.advance(1000);
+    await clock.advance(5000);
     assert.equal(session.state.problem, 'certificate');
     await clock.advance(2000);
     assert.equal(session.state.phase, 'connected');
+    session.stop();
+  });
+});
+
+describe('link session: a linked computer that learns the phone late', () => {
+  it('is never refused five times in a minute, which would block the phone there', async () => {
+    const refusing = Array.from({ length: 20 }, () => {
+      const client = connected();
+      client.refuseSignIn = true;
+      return client;
+    });
+    const { session, clock, connects } = harness(refusing, undefined, true);
+    session.start();
+    await settle();
+    await clock.advance(5 * 60_000);
+    assert.equal(session.state.phase, 'retrying');
+    assert.ok(connects.length > 5);
+    for (const from of connects) {
+      const inTheMinute = connects.filter((at) => at >= from && at < from + 60_000).length;
+      assert.ok(inTheMinute < 5, `${inTheMinute} in a minute`);
+    }
     session.stop();
   });
 });

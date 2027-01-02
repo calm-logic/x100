@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use x100_core::action::Decision;
+use x100_core::action::{Decision, Risk};
 use x100_core::capacity::Priority;
 use x100_core::comment::Target;
 use x100_core::effort::Effort;
@@ -129,6 +129,8 @@ pub struct WaitingItem {
     pub title: String,
     pub detail: Option<String>,
     pub why: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk: Option<Risk>,
     pub asks_for_a_path: bool,
     pub cut: bool,
 }

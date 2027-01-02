@@ -39,6 +39,7 @@ fn item(
         WaitingKind::Held { action, .. } => project.action(action),
         _ => None,
     };
+    let classified = held.and_then(|a| a.classification.as_ref());
     let (title, title_cut) = shorten(title(Some(project), daemon, &waiting));
     let (detail, detail_cut) = match waiting.kind {
         WaitingKind::Merge { task, .. } => reported(project, task),
@@ -52,9 +53,8 @@ fn item(
         label: label(&waiting).to_owned(),
         title,
         detail,
-        why: held
-            .and_then(|a| a.classification.as_ref())
-            .map(|c| c.why.clone()),
+        why: classified.map(|c| c.why.clone()),
+        risk: classified.map(|c| c.risk),
         asks_for_a_path: held.is_some_and(|a| asks_for_a_path(&a.action)),
         cut: title_cut || detail_cut.unwrap_or(false),
         waiting,

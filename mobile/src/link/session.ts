@@ -7,6 +7,7 @@ export const CLIENT_NAME = 'x100-mobile';
 export const STAND_IN_BUILD = 'standin-gateway';
 export const BACKOFF_BASE_MS = 1_000;
 export const BACKOFF_MAX_MS = 30_000;
+export const REFUSED_BACKOFF_BASE_MS = 5_000;
 export const REFRESH_MS = 10_000;
 export const CLOSE_REFRESH_MS = 3_000;
 
@@ -50,8 +51,8 @@ export const INITIAL_SNAPSHOT: LinkSnapshot = {
   client: null,
 };
 
-export function backoffMs(failures: number): number {
-  return Math.min(BACKOFF_BASE_MS * 2 ** (failures - 1), BACKOFF_MAX_MS);
+export function backoffMs(failures: number, baseMs = BACKOFF_BASE_MS): number {
+  return Math.min(baseMs * 2 ** (failures - 1), BACKOFF_MAX_MS);
 }
 
 function isRefusal(error: unknown): boolean {
@@ -272,7 +273,7 @@ export class LinkSession {
     this.generation++;
     this.closeClient();
     this.failures++;
-    const delay = backoffMs(this.failures);
+    const delay = backoffMs(this.failures, isRefusal(error) ? REFUSED_BACKOFF_BASE_MS : BACKOFF_BASE_MS);
     this.clearTimer();
     this.cancelTimer = this.deps.later(() => this.attempt(), delay);
     this.set({

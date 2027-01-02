@@ -135,6 +135,7 @@ export const TASK_ROWS: ThreadItem[] = [
   item(5, 22, { type: 'evidence', summary: '12 tests pass' }, { author: 'Parser' }),
   item(6, 21, { type: 'report', outcome: 'completed', summary: 'The parser keeps the last line in both cases.' }, { author: 'Parser' }),
   item(7, 20, { type: 'review', verdict: 'accept' }, { author: 'Lead' }),
+  item(8, 19, { type: 'action', action: 'act_2', brief: { kind: 'merge', text: 'Merge the work on T-004 into main' }, steps: [{ step: { type: 'held' } }] }),
 ];
 
 const task = (number: number, title: string, more: Partial<TaskRow>): TaskRow => ({
