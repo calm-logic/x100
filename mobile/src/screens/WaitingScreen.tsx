@@ -20,7 +20,7 @@ function EntryRow({ entry, onOpen }: { entry: PlacedEntry; onOpen: () => void })
   return (
     <Row
       title={entry.label}
-      label={`${entry.label}, ${place(entry)}`}
+      label={[entry.label, place(entry), entry.away ? 'Offline' : null].filter(Boolean).join(', ')}
       time={moment(entry.since, Date.now())}
       line={
         <View style={styles.lines}>
@@ -31,6 +31,13 @@ function EntryRow({ entry, onOpen }: { entry: PlacedEntry; onOpen: () => void })
             {place(entry)}
           </Text>
         </View>
+      }
+      end={
+        entry.away ? (
+          <Text kind="small" tone="muted">
+            Offline
+          </Text>
+        ) : undefined
       }
       chevron
       onPress={onOpen}

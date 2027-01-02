@@ -8,8 +8,12 @@ export type Way =
   | { way: 'send_back'; merge: OfTask }
   | { way: 'chat'; message: string | null };
 
+export type Risk = 'low' | 'medium' | 'high';
+export type WaitingAddress = { id: string } | { project: string; action: string };
+
 export type WaitingEntry = {
   id: string;
+  action: string | null;
   kind: string;
   project: string;
   task: string | null;
@@ -19,12 +23,15 @@ export type WaitingEntry = {
   title: string;
   detail: string | null;
   why: string | null;
+  risk: Risk | null;
   ways: Way[];
   note: string | null;
 };
 
 const ON_THE_DESKTOP = 'Settle this on the desktop.';
 const SHARES_A_PATH = 'This shares a folder with the agents. Approve it on the desktop.';
+const REPORT_NOT_WHOLE = 'The report is longer than this. The rest is on the desktop.';
+const RISKS: readonly string[] = ['low', 'medium', 'high'] satisfies Risk[];
 const NOT_SHOWN_WHOLE = 'This is too long to show here. Approve it on the desktop.';
 
 type Settling = { ways: Way[]; note: string | null };
@@ -68,7 +75,7 @@ function settling(item: WaitingItem, kind: string, fields: Record<string, unknow
     return { ways: [approve, deny], note: null };
   }
   if (kind === 'merge') {
-    return { ways: [approve, sendBack], note: null };
+    return { ways: [approve, sendBack], note: item.cut ? REPORT_NOT_WHOLE : null };
   }
   if (kind === 'check') {
     const again: Way = { way: 'ask', label: 'Check again', request: { method: 'merges.check_again', params: { project, task } } };
@@ -83,11 +90,25 @@ function settling(item: WaitingItem, kind: string, fields: Record<string, unknow
   return { ways: [], note: ON_THE_DESKTOP };
 }
 
+function isRisk(value: unknown): value is Risk {
+  return typeof value === 'string' && RISKS.includes(value);
+}
+
+export function addressKey(address: WaitingAddress): string {
+  return 'id' in address ? address.id : `${address.project}/${address.action}`;
+}
+
+export function entryAt(entries: WaitingEntry[], address: WaitingAddress): WaitingEntry | null {
+  const at = (entry: WaitingEntry) => ('id' in address ? entry.id === address.id : entry.project === address.project && entry.action === address.action);
+  return entries.find(at) ?? null;
+}
+
 export function readWaiting(item: WaitingItem): WaitingEntry {
   const { kind, fields } = kindOf(item);
   const of = text(fields.action) || text(fields.task) || text(fields.message) || text(fields.agent);
   return {
     id: `${item.project}/${kind}/${of || JSON.stringify(fields.target ?? null)}`,
+    action: text(fields.action) || null,
     kind,
     project: item.project,
     task: text(fields.task) || null,
@@ -97,6 +118,7 @@ export function readWaiting(item: WaitingItem): WaitingEntry {
     title: item.title,
     detail: item.detail,
     why: item.why,
+    risk: isRisk(item.risk) ? item.risk : null,
     ...settling(item, kind, fields),
   };
 }

@@ -2,6 +2,7 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { ChatTarget, ThreadKey } from '../gateway/protocol';
+import type { WaitingAddress } from '../waiting/items';
 
 export type TabRoutes = { Projects: undefined; Waiting: undefined; Settings: undefined };
 
@@ -18,7 +19,7 @@ export type Routes = {
   Specs: { project: string };
   Spec: { project: string; path: string };
   Usage: { project: string };
-  WaitingEntry: { id: string };
+  WaitingEntry: WaitingAddress;
   NewProject: undefined;
 };
 

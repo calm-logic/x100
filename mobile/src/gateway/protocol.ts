@@ -47,6 +47,7 @@ export type WaitingItem = {
   title: string;
   detail: string | null;
   why: string | null;
+  risk?: string;
   asks_for_a_path: boolean;
   cut: boolean;
 };

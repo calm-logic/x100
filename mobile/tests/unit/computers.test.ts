@@ -76,6 +76,19 @@ describe('the lists of every computer', () => {
     assert.equal(everyProject([link('pc', 'connecting', null), link('mac', 'connected', [])])?.length, 0);
   });
 
+  it('mark what comes from a computer that is not connected, also while it is tried again', () => {
+    const away = (phase: LinkPhase, attempt: number) => {
+      const mac = link('mac', phase, [], [entry('b', 2)]);
+      const waiting = everyWaiting([link('pc', 'connected', [], [entry('a', 1)]), { ...mac, snapshot: { ...mac.snapshot, attempt } }]);
+      return waiting?.map((placed) => placed.away);
+    };
+    assert.deepEqual(away('retrying', 2), [false, true]);
+    assert.deepEqual(away('connecting', 2), [false, true]);
+    assert.deepEqual(away('failed', 1), [false, true]);
+    assert.deepEqual(away('connecting', 1), [false, false]);
+    assert.deepEqual(away('connected', 0), [false, false]);
+  });
+
   it('put what waits longest first, whichever computer it is on', () => {
     const waiting = everyWaiting([link('pc', 'connected', [], [entry('a', 1), entry('c', 3)]), link('mac', 'connected', [], [entry('b', 2)])]);
     assert.deepEqual(
@@ -93,6 +106,7 @@ describe('the project a screen is about', () => {
   it('comes from its project or from the id of a waiting item', () => {
     assert.equal(projectOf({ project: 'prj_1', task: 'tsk_1' }), 'prj_1');
     assert.equal(projectOf({ id: 'prj_2/held/act_1' }), 'prj_2');
+    assert.equal(projectOf({ project: 'prj_3', action: 'act_1' }), 'prj_3');
     assert.equal(projectOf(undefined), null);
   });
 });

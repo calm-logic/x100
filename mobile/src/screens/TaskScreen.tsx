@@ -160,7 +160,7 @@ export function TaskScreen({ route, navigation }: ScreenProps<'Task'>) {
         }
       },
       onThread: (to, title) => navigation.navigate('Thread', { project, thread: to, title }),
-      onAction: (action) => navigation.navigate('WaitingEntry', { id: `${project}/held/${action}` }),
+      onAction: (action) => navigation.navigate('WaitingEntry', { project, action }),
       onWaiting: () => navigation.navigate('Tabs', { screen: 'Waiting' }),
     }),
     [navigation, project, tasks, id],

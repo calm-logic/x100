@@ -778,7 +778,7 @@ Errors: not_found
 
 ### `waiting.list`
 
-Lists everything that waits for the builder in every project that is not archived, oldest first, in the words the clients show: held actions, merges to review, checks that could not run, questions and the cards of `needs.open`. `detail` is what a held action would do, how much a merge changes and what the agent reported of it, or the end of a check's output. `why` is why an action is held. `cut` says that a text was over 4,000 characters and ends early. `asks_for_a_path` marks a request that a paired phone may deny and not approve.
+Lists everything that waits for the builder in every project that is not archived, oldest first, in the words the clients show: held actions, merges to review, checks that could not run, questions and the cards of `needs.open`. `detail` is what a held action would do, how much a merge changes and what the agent reported of it, or the end of a check's output. `why` is why an action is held, and `risk` how risky it was rated. `cut` says that a text was over 4,000 characters and ends early. `asks_for_a_path` marks a request that a paired phone may deny and not approve.
 
 Params type `ListWaiting`, result type `WaitingList`.
 
@@ -798,6 +798,7 @@ Errors: none
       "label": "Held action",
       "name": "Fernleaf",
       "project": "prj_01M74XBRM00000000000000001",
+      "risk": "medium",
       "title": "Tech wants to run git push origin main",
       "waiting": {
         "kind": {

@@ -508,3 +508,81 @@ fn a_held_conversation_shows_the_title_and_opening_note_in_every_chat() {
         );
     }
 }
+
+#[test]
+fn what_an_agent_asks_for_is_shown_to_its_last_word() {
+    use serde_json::json;
+    use x100_core::tool::ToolCall;
+    let f = fernleaf();
+    let daemon = DaemonState::fold(&daemon_log(x100_core::testing::START)).unwrap();
+    let mut b = LogBuilder::after(f.log);
+    let lease = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == f.lead)
+        .unwrap()
+        .lease;
+    let long = format!("{}\nand then the last word", "Look again. ".repeat(60));
+    let (task, lead) = (x100_core::id::TaskId::from_u128(5), f.lead);
+    let on = x100_core::comment::Target::Task(task);
+    let often = json!({"every": {"first": 0, "every": {"secs": 60, "nanos": 0}}});
+    let calls = [
+        json!({"schedule": {"when": often, "does": {"wake": {"agent": lead, "note": long}}}}),
+        json!({"schedule": {"when": often, "does": {"delegate": {
+            "title": "TITLE", "ask": long, "effort": "low"}}}}),
+        json!({"message": {"to": {"agent": lead}, "body": long}}),
+        json!({"start_thread": {"title": "TITLE", "body": long}}),
+        json!({"comment": {"on": on, "text": long}}),
+        json!({"delegate": {"effort": "low", "task": {"new": {
+            "title": "TITLE", "ask": long, "attachments": []}}}}),
+        json!({"task": {"raise": {"title": "TITLE", "ask": long, "part": null, "attachments": []}}}),
+        json!({"task": {"cancel": {"task": task, "reason": long}}}),
+        json!({"review": {"task": task, "verdict": {"send_back": {"note": long, "effort": null}}}}),
+        json!({"review": {"task": task, "verdict": {"discard": {"reason": long}}}}),
+        json!({"cannot_see": {"task": task, "what": long}}),
+        json!({"land": {"title": "TITLE", "summary": long, "paths": ["PATH-A", "PATH-B"]}}),
+        json!({"ask": {"text": long, "header": "Pick", "options": [
+            {"label": "LABEL-A", "description": "WHAT-A"},
+            {"label": "LABEL-B", "description": "WHAT-B"}]}}),
+        json!({"report": {"task": task, "outcome": {"failed": {"reason": "REASON"}},
+            "summary": long, "no_evidence": "NONE"}}),
+        json!({"add_codebase": {"name": "NAME", "path": "PATH",
+            "default_branch": "BRANCH", "repository": "REPOSITORY"}}),
+        json!({"link_project": {"homebox_project": "HOMEBOX", "environment": "STAGE"}}),
+        json!({"update_project_settings": {"name": "NAME", "intent": long,
+            "preview": "PREVIEW", "remote_repo": true}}),
+        json!({"update_project_settings": {"name": "NAME", "intent": long}}),
+    ];
+    for call in calls {
+        let written = texts(&call);
+        let call: ToolCall = serde_json::from_value(call.clone())
+            .unwrap_or_else(|e| panic!("{call} is not a call: {e}"));
+        let action = b.held(
+            f.lead,
+            Request::Tool { lease, call },
+            ActionKind::Spend,
+            ClassifiedBy::Rules,
+            "It costs money",
+        );
+        let items = stack::items(b.state(), &daemon);
+        let approval = items
+            .iter()
+            .find(|i| i.key == Key::Action(action))
+            .and_then(Item::approval)
+            .expect("it is in the stack");
+        let shown = format!("{}\n{}", approval.what, approval.details.join("\n"));
+        for text in &written {
+            assert!(shown.contains(text), "{text} is not in {shown}");
+        }
+    }
+}
+
+fn texts(call: &serde_json::Value) -> Vec<String> {
+    use serde_json::Value;
+    match call {
+        Value::String(s) if s.contains("last word") || s.to_uppercase() == *s => vec![s.clone()],
+        Value::Array(all) => all.iter().flat_map(texts).collect(),
+        Value::Object(all) => all.values().flat_map(texts).collect(),
+        _ => Vec::new(),
+    }
+}

@@ -44,7 +44,7 @@ export function ThreadScreen({ route, navigation }: ScreenProps<'Thread'>) {
       },
       onThread: (to, name) => navigation.push('Thread', { project, thread: to, title: name }),
       onCall: (call, name) => navigation.push('Thread', { project, thread: { agent: thread.agent, run: thread.run, call }, title: name }),
-      onAction: (action) => navigation.navigate('WaitingEntry', { id: `${project}/held/${action}` }),
+      onAction: (action) => navigation.navigate('WaitingEntry', { project, action }),
     }),
     [navigation, project, tasks, thread.agent, thread.run],
   );

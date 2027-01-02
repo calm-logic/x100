@@ -89,7 +89,7 @@ describe('a diff', () => {
   });
 });
 
-const waits = (id: string): WaitingEntry => ({ id, kind: 'held', project: id.split('/')[0], task: null, projectName: 'P', since: 0, label: 'Held action', title: '**Run** it', detail: null, why: null, ways: [], note: null });
+const waits = (id: string): WaitingEntry => ({ id, action: null, kind: 'held', project: id.split('/')[0], task: null, projectName: 'P', since: 0, label: 'Held action', title: '**Run** it', detail: null, why: null, risk: null, ways: [], note: null });
 
 describe('notifications', () => {
   it('tells only what is new since the app was last open', () => {

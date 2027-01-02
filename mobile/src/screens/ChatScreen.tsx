@@ -126,7 +126,7 @@ function Chat({ project, target, onTarget, kept, message }: ChatProps) {
           go.navigate('Thread', { project, thread: { agent: overview.lead, run: overview.run, call }, title });
         }
       },
-      onAction: (action) => go.navigate('WaitingEntry', { id: `${project}/held/${action}` }),
+      onAction: (action) => go.navigate('WaitingEntry', { project, action }),
     }),
     [go, project, tasks, overview?.lead, overview?.run],
   );

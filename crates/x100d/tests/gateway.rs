@@ -830,6 +830,17 @@ async fn a_phone_can_give_the_agents_no_path() {
     assert_eq!(item["label"], "Held action");
     assert_eq!(item["waiting"]["kind"]["held"]["action"], json!(action));
     assert_eq!(item["asks_for_a_path"], true);
+    let rated = d.client.project(project).unwrap();
+    let rated = rated
+        .action(action)
+        .unwrap()
+        .classification
+        .clone()
+        .unwrap();
+    assert_eq!(
+        (&item["risk"], &item["why"]),
+        (&json!(rated.risk), &json!(rated.why))
+    );
     let title = item["title"].as_str().unwrap();
     assert!(title.contains(&folder.display().to_string()), "{title}");
 
